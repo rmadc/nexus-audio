@@ -27,10 +27,28 @@ function Get-Sha([string]$Path) {
   if (Test-Path -LiteralPath $Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() } else { '' }
 }
 
+function Stop-Matching([string]$Image, [string]$Pattern, [string]$What) {
+  Get-CimInstance Win32_Process -Filter "Name='$Image'" |
+    Where-Object { $_.CommandLine -like $Pattern -and $_.ProcessId -ne $PID } |
+    ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId 2>$null | Out-Null; Write-Host "Stopped $What $($_.ProcessId)" }
+}
+# Nothing may run while files are replaced: a loaded renderer locks its program
+# file. Stopping a task can leave its processes running.
+function Stop-Client {
+  if ($NoRestart) { return }
+  Stop-ScheduledTask -TaskName NexusNativeSyncAdapter
+  Stop-Matching 'powershell.exe' '*start-nexus-adapter.ps1*' 'the old adapter launcher'
+  Stop-Matching 'node.exe' '*home-v2-adapter.mjs*' 'the old adapter'
+  # A renderer left behind would keep playing.
+  Get-Process nexus-live-wasapi -ErrorAction SilentlyContinue | Stop-Process -Force
+  Start-Sleep -Milliseconds 500
+}
+
 if ($Rollback) {
   $backup = Get-ChildItem -LiteralPath $backups -Directory -ErrorAction SilentlyContinue |
     Where-Object Name -match '^\d{8}-\d{9}$' | Sort-Object Name | Select-Object -Last 1
   if (!$backup) { throw 'Nothing to roll back' }
+  Stop-Client
   foreach ($name in $managed) {
     $saved = Join-Path $backup.FullName $name
     $target = Get-InstallPath $name
@@ -76,6 +94,7 @@ if ($Rollback) {
     $current = Get-InstallPath $name
     if (Test-Path -LiteralPath $current) { Copy-Item -LiteralPath $current -Destination $saveTo }
   }
+  Stop-Client
   $record = [ordered]@{ commit = $commit; installedAt = (Get-Date -Format o); files = [ordered]@{} }
   foreach ($name in $install) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Get-InstallPath $name) -Force
@@ -100,17 +119,8 @@ if ($Rollback) {
 }
 
 if ($NoRestart) { return }
-# The agent is part of the setup only before the pipe design.
+# 3. The agent is part of the setup only before the pipe design.
 $wantsAgent = !(Test-Path -LiteralPath (Join-Path $Lab 'renderer-process.mjs'))
-function Stop-Matching([string]$Image, [string]$Pattern, [string]$What) {
-  Get-CimInstance Win32_Process -Filter "Name='$Image'" |
-    Where-Object { $_.CommandLine -like $Pattern -and $_.ProcessId -ne $PID } |
-    ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId 2>$null | Out-Null; Write-Host "Stopped $What $($_.ProcessId)" }
-}
-# 3. Stop what runs now. Stopping a task can leave its processes running.
-Stop-ScheduledTask -TaskName NexusNativeSyncAdapter
-Stop-Matching 'powershell.exe' '*start-nexus-adapter.ps1*' 'the old adapter launcher'
-Stop-Matching 'node.exe' '*home-v2-adapter.mjs*' 'the old adapter'
 $task = Get-ScheduledTask -TaskName $agentTask -ErrorAction SilentlyContinue
 if ($task -and !$wantsAgent) {
   Stop-ScheduledTask -TaskName $agentTask
@@ -118,9 +128,6 @@ if ($task -and !$wantsAgent) {
   Stop-Matching 'powershell.exe' '*nexus-agent.ps1*' 'the old agent'
   Write-Host "Disabled $agentTask"
 }
-# A renderer left behind would keep playing.
-Get-Process nexus-live-wasapi -ErrorAction SilentlyContinue | Stop-Process -Force
-Start-Sleep -Milliseconds 500
 if ($task -and $wantsAgent) {
   Enable-ScheduledTask -TaskName $agentTask | Out-Null
   Start-ScheduledTask -TaskName $agentTask
