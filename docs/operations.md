@@ -26,10 +26,8 @@ server. It is kept for now.
 
 ## Speaker PCs
 
-- Folder: `%USERPROFILE%\Code
-exus-wasapi-lab`. The client scripts,
-  `client.json` and the renderer `bin
-exus-live-wasapi.exe` come from this
+- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The client scripts,
+  `client.json` and the renderer `bin\nexus-live-wasapi.exe` come from this
   repository. `installed.json` records the commit and hashes. The other files
   there are still from the lab. `deploy-client.ps1` builds the renderer on the
   PC that runs it, so that PC needs CMake and the MSVC build tools.
