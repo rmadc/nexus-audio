@@ -135,6 +135,12 @@ State on 2026-11-29. Evidence is in the
       three times per start. Untested on speakers.
     - A speaker stops its own audio after 15 s without HOME. This does not help
       while an adapter is stuck. Untested on speakers.
+    Heard on 2026-11-30 at `7453cfe` (user): everything better, volume seems
+    to work, and delay seemed to do nothing. At the last start INTEL's start
+    time was exactly 30 ms after THINKPAD's, so a delay does reach the
+    renderers at a start. A change during playback waits for the next play,
+    resume or seek, and nothing says so at the time. Not verified by ear with a
+    large delay.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up
