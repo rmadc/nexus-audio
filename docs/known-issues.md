@@ -122,6 +122,14 @@ State on 2026-11-29. Evidence is in the
     Seen again the same day during a cast to the HOME container: both adapter
     tasks stopped (result 0 on INTEL, 1 on THINKPAD) and one renderer on each
     PC kept playing.
+    Seen again on 2026-11-29 at `b6da93b`: INTEL's adapter stopped answering
+    about 3 s into a prepare that followed the first automatic next song. Its
+    task ended with result 0; its log, which includes stderr, showed no error,
+    and no matching Windows event was found. Cause unknown. HOME started
+    THINKPAD alone, but the next pause failed on INTEL and stopped every
+    speaker, and later plays failed at INTEL's capability check. So one dead
+    speaker still stops playback (not fixed). The song-end report worked: HOME
+    moved to the next song.
 7e. **A client install could leave the old adapter running** (fixed 2026-11-29).
     Stopping the task left `node.exe` on port 32129, and the install took that as
     success. It now stops that process and requires a new one. Adapter changes
