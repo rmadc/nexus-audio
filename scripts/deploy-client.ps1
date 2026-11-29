@@ -3,11 +3,13 @@
 # (bin\nexus-live-wasapi.exe) and the scheduled tasks must already exist.
 # Usage: pwsh scripts/deploy-client.ps1 -ClientId INTEL        (this PC)
 #        pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target <ssh host>
+#        If its name does not resolve: -Target <user>@<ip> -HostKeyAlias <ssh name>
 # Roll back the last install: add -Rollback.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
   [ValidatePattern('^[\w.@-]*$')][string]$Target,
+  [ValidatePattern('^[w.-]*$')][string]$HostKeyAlias,  # when -Target is an IP address
   [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
@@ -56,16 +58,18 @@ Write-Host "Release $commit for $ClientId ($($hashes.Count) files) in $release"
 # 3. Install here, or copy to the target PC and install there. apply-client.ps1
 #    verifies the hashes before it changes anything.
 $switches = @(if ($Rollback) { '-Rollback' })
+$ssh = @('-o', 'BatchMode=yes')
+if ($HostKeyAlias) { $ssh += '-o', "HostKeyAlias=$HostKeyAlias", '-o', 'StrictHostKeyChecking=yes' }
 if (!$Target) {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $release 'apply-client.ps1') @switches
   Assert-Success 'Installing'
 } else {
   $remote = "nexus-audio/client-releases/$commit-$ClientId"
-  ssh -o BatchMode=yes $Target "powershell -NoProfile -Command New-Item -ItemType Directory -Force $remote | Out-Null"
+  ssh @ssh $Target "powershell -NoProfile -Command New-Item -ItemType Directory -Force $remote | Out-Null"
   Assert-Success 'Creating the release folder'
-  scp -o BatchMode=yes -q -r "$release/." "${Target}:$remote/"
+  scp @ssh -q -r "$release/." "${Target}:$remote/"
   Assert-Success 'scp'
-  ssh -o BatchMode=yes $Target "powershell -NoProfile -ExecutionPolicy Bypass -File $remote/apply-client.ps1 $switches"
+  ssh @ssh $Target "powershell -NoProfile -ExecutionPolicy Bypass -File $remote/apply-client.ps1 $switches"
   Assert-Success 'Installing'
 }
 Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"
