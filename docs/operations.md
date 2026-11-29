@@ -60,10 +60,11 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It restarts the adapter task, and the agent
 task only if the agent script changed. It does not stop a running renderer.
 
-Installed on 2026-11-29: INTEL at `0f6148a`, THINKPAD at `45ade7a` (the client
-files are the same in both). Both adapters then listened on 32129 and answered
-the HOME container. Install and rollback were tested on a copy of INTEL's client
-folder; no rollback was run on a speaker. Observations from both speakers
+Installed on 2026-11-29: both speakers at `451a910`, with the renderer. A silent
+check then prepared a song 200 s in on each (ready in about 5.5 s) and stopped
+it. Both adapters listen on 32129 and answer the HOME container. Install and
+rollback were tested earlier on a copy of INTEL's client folder; no rollback was
+run on a speaker, and rollback of the renderer is untested. Observations from both speakers
 reach the new HOME during playback, but its sync monitor cannot use them (known
 issue 3b).
 
