@@ -23,7 +23,7 @@
   <div class="heading"><h2 id="clients-title">Speakers</h2><span id="client-count" class="subtle">Waiting for clients</span></div>
   <div id="clients" aria-label="Available playback clients"></div>
   <div class="client-control-legend"><span>ON</span><span>SPEAKER</span><span>MUTE</span><span>VOL · dB</span><span>DELAY · ms</span></div>
-  <p class="hint">Use +/− to adjust volume by 1 dB or delay by 10 ms. Tap a number to enter an exact value. Muting keeps the speaker synchronized.</p>
+  <p class="hint">Use +/− to adjust volume by 1 dB or delay by 10 ms. Tap a number to enter an exact value. Muting keeps the speaker synchronized. A higher delay makes that speaker play later, from the next play, resume or seek.</p>
   <p id="message" role="status" aria-live="polite"></p>
 </section>
 <section class="card" aria-labelledby="log-title">
@@ -42,7 +42,7 @@
     <div class="scope-controls"><label class="scope-check"><input id="scope-show" type="checkbox" checked> Live</label><label>Y scale <select id="scope-y-mode"><option value="symlog">Sym-log</option><option value="linear">Linear</option></select></label><label>History <select id="scope-time-window"><option value="60000">1 min</option><option value="120000">2 min</option><option value="300000">5 min</option><option value="600000">10 min</option></select></label></div>
     <div class="graph-area"><canvas id="sync-canvas" aria-label="Live measured software playback drift" role="img"></canvas></div>
     <div id="scope-legend" class="scope-legend"></div>
-    <div class="scope-foot"><span id="scope-time-label">PAST 60 SECONDS · ms FROM REFERENCE</span><span id="scope-scale">SYMMETRIC LOG · ±100 ms</span></div>
+    <div class="scope-foot"><span id="scope-time-label">PAST 60 SECONDS · ms OFF SCHEDULE · MUTES BEYOND ±5</span><span id="scope-scale">SYMMETRIC LOG · ±100 ms</span></div>
     <div id="scope-event" class="scope-event" aria-live="polite">No corrections observed</div>
     <p class="mobile-orientation-hint">Rotate your phone for a wider graph.</p>
    </div>

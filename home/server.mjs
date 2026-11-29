@@ -2,7 +2,7 @@ import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
-import {calibrateClock} from './native-clock-alignment.mjs';
+import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 // Native IDs must be explicitly provided: NEXUS_NATIVE_CLIENT_IDS=ID1,ID2
@@ -12,7 +12,10 @@ const backendRouter=createHomeBackends({knownNativeIds:nativeIds,send:(c,action,
  try{const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return await r.json();}
  catch(e){eventLog.add(c.id,`capability check failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;}
 }});
-const nativeGroup=createNativeGroup({backends:backendRouter,calibrateClientClock:process.env.NEXUS_NATIVE_CLOCK_CALIBRATE==='1'?c=>calibrateClock(c.url,{samples:5}):null,startLeadMs:1800});
+const nativeGroup=createNativeGroup({backends:backendRouter,clockNs:()=>{
+  const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
+  return readClockNs(host,Number(port||48790));
+},startLeadMs:500});
 // Isolated HOME v2 experiment. Does NOT bind the existing 32124/32125 ports.
 // No audio output and no communication with legacy Chrome receivers.
 import http from 'node:http';
@@ -158,8 +161,12 @@ function queueDispatch(action,args={}) {
             volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
             fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0]))
           });
-          groupHealth={ok:true,phase:'starting',epoch:args.epoch,failures:[],at:nativeResult.at};
-          emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:selected.map(c=>c.id)});
+          const failures=nativeResult.failed.map(x=>`${x.id} ${x.error}`);
+          // HOME follows one speaker's reports, so it must be one that started.
+          if(!nativeResult.started.includes(leaderId))leaderId=nativeResult.started[0];
+          groupHealth={ok:!failures.length,phase:'starting',epoch:args.epoch,failures,at:nativeResult.at};
+          if(failures.length)emit('speaker-start-failed',{failures});
+          emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
           return true;
         }catch(e){console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
       }
@@ -231,6 +238,14 @@ function syncSnapshot(now=Date.now()){
    const clockOk=Number.isFinite(clk?.offsetMs)&&Number.isFinite(clk?.uncertaintyMs)&&clockAge!==null&&clockAge<120000;
    const fresh=age!==null&&age>=0&&age<3500&&Number.isFinite(obs?.clientSampledAt)&&Number.isFinite(obs?.position);
    const sameTrack=!!obs?.videoId&&obs.videoId===playback.videoId&&obs.epoch===playback.epoch;
+   if(Number.isFinite(obs?.errorMs)){
+     const valid=age!==null&&age>=0&&age<3500&&sameTrack;
+     return {native:true,ageMs:age,position:obs.position,duration:obs.duration,event:obs.event,
+       muted:obs.muted,mutes:obs.mutes,correction:t.correction||null,correctionAt:t.lastCorrectionAt||null,
+       driftMs:valid?Math.round(obs.errorMs*100)/100:null,targetDriftMs:0,valid,
+       status:!valid?'stale-telemetry':obs.muted?'muted':Math.abs(obs.errorMs)>=5?'drifting':'in-sync',
+       reason:valid?null:'stale-telemetry'};
+   }
    const sampleHome=fresh&&clockOk?obs.clientSampledAt-clk.offsetMs:null;
    const projected=sampleHome!==null?obs.position+(!obs.paused?Math.max(0,now-sampleHome)/1000:0):null;
    return {ageMs:age,clockAgeMs:clockAge,clockOffsetMs:clk?.offsetMs??null,uncertaintyMs:clk?.uncertaintyMs??null,
@@ -242,6 +257,7 @@ function syncSnapshot(now=Date.now()){
  const ref=measurements[leader];
  for(const c of selected){
   const m=measurements[c.id];
+  if(m.native)continue;
   if(c.id===leader){m.status=m.valid?'reference':m.reason;m.driftMs=m.valid?0:null;continue;}
   if(!m.valid||!ref?.valid){m.status=m.reason||'reference-unavailable';m.driftMs=null;continue;}
   const quality=m.uncertaintyMs+ref.uncertaintyMs;
@@ -547,6 +563,14 @@ const server=http.createServer(async(req,res)=>{
       position:incoming.position,duration:incoming.duration,paused:incoming.paused,
       clientSampledAt:Number.isFinite(incoming.sampledAt)?incoming.sampledAt:null,
       receivedAt:Date.now()};
+    if(Number.isFinite(incoming.errorMs)){
+      Object.assign(measured,{errorMs:incoming.errorMs,muted:incoming.muted===true,mutes:Number(incoming.mutes)||0});
+      const before=clientTiming[incoming.clientId]?.last;
+      if(measured.mutes>(before?.epoch===incoming.epoch?before.mutes||0:0)){
+        eventLog.add(client.id,`muted to get back in sync (${measured.mutes} in this start)`,'error');
+        clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],correction:'muted to resync',lastCorrectionAt:Date.now()};
+      }
+    }
     clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],last:measured};
     if(incoming.event==='playing'){
       const key=`${incoming.epoch}:${incoming.clientId}:${incoming.videoId}`;

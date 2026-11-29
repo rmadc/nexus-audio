@@ -5,11 +5,13 @@ State on 2026-11-29. Evidence is in the
 
 ## Synchronization
 
-1. **Clients get different start values.** INTEL's target was 2.853 ms later
-   than THINKPAD's in one playback and 0.237 ms later in another. Phase error cannot show this, because each
-   client measures against its own target. The audible offset was not measured.
-2. **Per-speaker delay does nothing for native clients.** HOME passes
-   `delayMs` to the native group, which never applies it. Both values were 0.
+1. **Clients got different start values** (fixed in source 2026-11-29, see 6a).
+   Phase error could not show this, because each client measures against its
+   own target.
+2. **Per-speaker delay did nothing for native clients** (fixed in source
+   2026-11-29). It now moves that speaker's start time, once, from the next
+   play, resume or seek. The graph shows each speaker against its own schedule,
+   so it does not show the delay.
 3. **Phase error spikes on INTEL (dropped 2026-11-29).** Not seen again in the
    short checks after a reboot of INTEL, so no more work unless it comes back.
    The cause was never proven. History: seen in two playbacks with different clock
@@ -24,9 +26,9 @@ State on 2026-11-29. Evidence is in the
    at each jump. Why it stalled is not proven. Leads: nothing raises the
    renderer's priority (THINKPAD runs the same way without stalls), other load on
    INTEL, and its audio driver.
-3b. **HOME's sync monitor never gets a usable sample.** The adapter sends no
-    `sampledAt`, so HOME marks every native observation `stale-telemetry` and
-    measures no drift.
+3b. **HOME's sync monitor never got a usable sample** (fixed in source
+    2026-11-29): the adapter sends no `sampledAt`. Native speakers now report
+    their own phase error and mute state, which the dashboard graphs.
 3a. **Starting partway through a song** was refused until 2026-11-29. It is now
     implemented (see 6); not yet tested by ear.
 3c. **A restarted adapter made HOME stop every song** about 10 s after the
@@ -83,6 +85,17 @@ State on 2026-11-29. Evidence is in the
    the song as playing. If a speaker rejects pause, HOME stops all speakers.
    On 2026-11-29, playing from the phone, the user reported the speakers in
    sync, asked to include resume and seek. Heard by one listener, not measured.
+6a. **Start timing was redesigned** (2026-11-29). Before, a start waited 1.8 s,
+    the adapter rejected less than 1.1 s (no recorded basis), the renderer less
+    than 0.5 s, each adapter command launched PowerShell, and each client
+    converted a Windows time itself: committed start times differed by 1.3, 2.9
+    and 12.3 ms between speakers. On a cast at `5be2aed` a new song took about
+    6 s from HOME's send to the scheduled start and a seek about 2.6 s. Now see
+    [architecture](architecture.md). The 5 ms limit, 200 ms hold and 0.5 s wait
+    are starting values, to be tuned by ear. A failed speaker is tried again at
+    the next play, resume or seek, not in the middle of a song. Selecting a
+    speaker mid-song still does not join it to a native group. The dashboard
+    graph samples each speaker once a second; the Events column counts mutes.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up

@@ -9,9 +9,10 @@ export function normalizeHomeVolume(value){
 }
 export class GroupStartError extends Error {constructor(message,details={}){super(message);this.name='GroupStartError';this.details=details;}}
 const distinct=clients=>Array.isArray(clients)&&clients.length>0&&clients.every(c=>typeof c?.id==='string'&&c.id.length>0)&&new Set(clients.map(c=>c.id)).size===clients.length;
-export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),startLeadMs=2500,prepareTimeoutMs=120000,calibrateClientClock=null}={}){
+export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new Promise(r=>setTimeout(r,ms)),startLeadMs=500,prepareTimeoutMs=120000,clockNs}={}){
  if(!backends?.dispatch||!backends?.resolve)throw new TypeError('Native backend router required');
- if(!Number.isFinite(startLeadMs)||startLeadMs<1100||!Number.isFinite(prepareTimeoutMs)||prepareTimeoutMs<=0)throw new TypeError('Invalid timing');
+ if(typeof clockNs!=='function')throw new TypeError('Clock reader required');
+ if(!Number.isFinite(startLeadMs)||startLeadMs<0||!Number.isFinite(prepareTimeoutMs)||prepareTimeoutMs<=0)throw new TypeError('Invalid timing');
  let active=false;
  async function stopAll(clients){return Promise.allSettled(clients.map(c=>backends.dispatch(c,'stop',{})));}
  async function start({clients,videoId,epoch,position=0,volumeById={},fixedDelayMsById={}}){
@@ -27,20 +28,29 @@ export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new P
    // Parallel preparation is required: a slow Wi-Fi receiver must not cause a staggered start.
    const pending=members.map(c=>backends.dispatch(c,'prepare',{videoId,epoch,position}));
    const outcomes=await Promise.allSettled(pending.map(p=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('prepare timeout')),prepareTimeoutMs);Promise.resolve(p).then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)});})));
-   const failed=outcomes.map((r,i)=>({r,id:members[i].id})).filter(x=>x.r.status==='rejected'||x.r.value?.ok!==true||x.r.value?.ready!==true);
-   if(failed.length)throw new GroupStartError('Native PREPARE/READY failed',{failed:failed.map(x=>({id:x.id,error:String(x.r.reason?.message||'not ready')}))});
+   // One speaker that fails does not stop the others: it is stopped and left out.
+   const failed=[];
+   const drop=async(c,step,error)=>{failed.push({id:c.id,error:`${step}: ${error}`});await stopAll([c]);};
+   const settle=async(group,step,results,ok)=>{
+     const kept=[];
+     for(let i=0;i<group.length;i++){const r=results[i];
+       if(r.status==='fulfilled'&&ok(r.value))kept.push(group[i]);
+       else await drop(group[i],step,String(r.reason?.message||'not acknowledged'));}
+     if(!kept.length)throw new GroupStartError(`Native ${step} failed`,{failed});
+     return kept;
+   };
+   let playing=await settle(members,'prepare',outcomes,v=>v?.ok===true&&v.ready===true);
    state.phase='READY'; console.log('HOME native timing:',JSON.stringify({phase:'ready',at:clock()}));
-   await Promise.all(members.filter(c=>volumeById[c.id]!==undefined).map(c=>backends.dispatch(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])})));
-   // Absolute HOME command timestamp shared across clients; individual fixed acoustic delays
-   // must not shift this group epoch. HOME applies those independently on the output side.
-   // Calibrate after both clients are READY. The PLL remains governed by HOME's
-   // monotonic clock; this only translates the absolute scheduling envelope.
-   const mappings=calibrateClientClock ? await Promise.all(members.map(c=>calibrateClientClock(c))) : null;
+   const volumes=await Promise.allSettled(playing.map(async c=>volumeById[c.id]===undefined?{ok:true}:backends.dispatch(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])})));
+   playing=await settle(playing,'volume',volumes,v=>v?.ok===true);
+   // The start is a time on the clock server, the same for every speaker, plus
+   // that speaker's own delay. One that gets it late joins in step.
+   const startNs=(await clockNs())+BigInt(Math.round(startLeadMs*1e6));
    const at=clock()+startLeadMs;
    state.phase='COMMITTING';state.at=at; console.log('HOME native timing:',JSON.stringify({phase:'committing',at:clock(),scheduledAt:at}));
-   const commits=await Promise.allSettled(members.map((c,i)=>backends.dispatch(c,'startAt',{epoch,at:at+(mappings?.[i]?.offsetMs||0),position})));
-   const rejected=commits.map((r,i)=>({r,id:members[i].id})).filter(x=>x.r.status==='rejected'||x.r.value?.ok!==true);
-   if(rejected.length)throw new GroupStartError('Native START commit failed',{failed:rejected.map(x=>({id:x.id,error:String(x.r.reason?.message||'not acknowledged')}))});
+   const commits=await Promise.allSettled(playing.map(c=>backends.dispatch(c,'startAt',{epoch,at,position,startHomeNs:String(startNs+BigInt(Math.round((fixedDelayMsById[c.id]||0)*1e6)))})));
+   playing=await settle(playing,'startAt',commits,v=>v?.ok===true);
+   state.started=playing.map(c=>c.id);state.failed=failed;
    state.phase='PLAYING';return {...state,fixedDelayMsById:{...fixedDelayMsById}};
   }catch(e){state.phase='ROLLBACK';const stopResults=await stopAll(members);throw new GroupStartError(e.message,{...(e.details||{}),rollback:stopResults.map((r,i)=>({id:members[i].id,ok:r.status==='fulfilled'&&r.value?.ok===true}))});}
   finally{active=false;}

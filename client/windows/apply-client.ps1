@@ -8,7 +8,7 @@ param(
   [switch]$NoRestart  # copy files only; for testing against a scratch folder
 )
 $ErrorActionPreference = 'Stop'
-$managed = 'home-v2-adapter.mjs', 'native-start-bridge.mjs', 'nexus-agent.ps1',
+$managed = 'home-v2-adapter.mjs', 'nexus-agent.ps1',
   'nexus-agent-command.ps1', 'play-youtube-stream.ps1', 'start-nexus-adapter.ps1',
   'client.json', 'nexus-live-wasapi.exe', 'installed.json'
 $backups = Join-Path $Lab 'nexus-backups'

@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {Adapter,parseRendererTelemetry} from '../home-v2-adapter.mjs';
-test('passes a start position to the agent and requires the same one at start',async()=>{const sent=[];const a=new Adapter({commandRunner:()=>{}});a.agentAccept=async(action,args)=>{sent.push([action,args]);};Object.defineProperty(a,'status',{get:()=>({phase:'READY'})});Object.defineProperty(a,'readyState',{get:()=>({homeNs:1n,writtenAtMs:Date.now()})});await a.command('prepare',{videoId:'abcdefghijk',epoch:2,position:93.5});assert.equal(sent[0][1].positionMs,93500);await assert.rejects(a.command('startAt',{epoch:2,at:Date.now()+3000,position:0}),/differs/);await assert.rejects(a.command('prepare',{videoId:'abcdefghijk',epoch:3,position:-1}),/Invalid start position/);await assert.rejects(a.command('seek',{}),/not implemented/);});
+test('passes a start position to the agent and requires the same one at start',async()=>{const sent=[];const a=new Adapter({commandRunner:()=>{}});a.agentAccept=async(action,args)=>{sent.push([action,args]);};Object.defineProperty(a,'status',{get:()=>({phase:'READY'})});Object.defineProperty(a,'readyState',{get:()=>({homeNs:1n,writtenAtMs:Date.now()})});await a.command('prepare',{videoId:'abcdefghijk',epoch:2,position:93.5});assert.equal(sent[0][1].positionMs,93500);await assert.rejects(a.command('startAt',{epoch:2,startHomeNs:'5',position:0}),/differs/);await assert.rejects(a.command('startAt',{epoch:2,at:5,position:93.5}),/Invalid start time/);await a.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});assert.deepEqual(sent.at(-1),['START',{homeNs:'451000000000000001',positionMs:93500}]);await assert.rejects(a.command('prepare',{videoId:'abcdefghijk',epoch:3,position:-1}),/Invalid start position/);await assert.rejects(a.command('seek',{}),/not implemented/);});
 test('rejects stale and nonexistent start',async()=>{const a=new Adapter({commandRunner:()=>{}});await assert.rejects(a.command('startAt',{epoch:1,at:Date.now()+3000}),/Not READY/);});
 test('validates volume and stages gain when idle',async()=>{const a=new Adapter({commandRunner:()=>{}});assert.equal((await a.command('volume',{volume:{level:50,muted:false}})).applied,'next-prepare');assert.equal((await a.command('volume',{volume:{level:0,muted:true}})).gain,0);});
 
@@ -34,3 +34,15 @@ test('read-only preflight reports missing files and never pretends integration i
  assert.equal(p.productionUnaffected,true);
 });
 test('prepare reuses a loaded song and ignores telemetry from an earlier start',async()=>{const sent=[];let telemetry={started:true,clockReady:true,streamDone:true,decodedSamples:48000*200,position:5,duration:200,startHomeNs:'1'};const a=new Adapter({commandRunner:()=>{},observationUrl:'http://home',post:async()=>({ok:true,json:async()=>({ok:true})})});a.agentAccept=async action=>{sent.push(action);};Object.defineProperty(a,'status',{get:()=>({phase:'PAUSED',rendererAlive:true})});Object.defineProperty(a,'readyState',{get:()=>({homeNs:1n,writtenAtMs:Date.now()})});Object.defineProperty(a,'rendererTelemetry',{get:()=>telemetry});a.current={...a.current,videoId:'abcdefghijk',epoch:1,phase:'PAUSED'};const r=await a.command('prepare',{videoId:'abcdefghijk',epoch:2,position:90});assert.equal(r.reused,true);assert.deepEqual(sent,['PAUSE']);a.current={...a.current,phase:'PLAYING',startHomeNs:'2'};assert.equal(await a.pollObservation(),null);telemetry={...telemetry,startHomeNs:'2'};assert.equal((await a.pollObservation()).payload.event,'playing');assert.equal(a.canReuse('abcdefghijk',250000),false);assert.equal(a.canReuse('zzzzzzzzzzz',0),false);});
+
+test('writes agent commands itself, without rounding, in increasing order',async()=>{
+ const fs=await import('node:fs'),os=await import('node:os'),path=await import('node:path');
+ const lab=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-lab-'));
+ try{
+  const a=new Adapter({lab});const read=()=>fs.readFileSync(path.join(lab,'agent','command.json'),'utf8');
+  const first=await a.invoke('START',{homeNs:'451000000000000001',positionMs:93500});const text=read();
+  assert.ok(text.includes('"homeNs":451000000000000001,'));assert.ok(text.includes(`"seq":${first},`));
+  assert.equal(JSON.parse(text).action,'START');assert.equal(JSON.parse(text).positionMs,93500);
+  assert.ok(await a.invoke('GAIN',{gain:0.5})>first);assert.equal(JSON.parse(read()).gain,0.5);
+ }finally{fs.rmSync(lab,{recursive:true,force:true});}
+});

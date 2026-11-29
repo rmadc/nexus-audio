@@ -50,17 +50,16 @@ phase-locked loop (PLL).
 ## Playback start today
 
 1. HOME sends `prepare` to every selected client. Each one prebuffers.
-2. While waiting, each renderer publishes the current clock server time in a
-   `READY` marker.
-3. HOME picks a start time in Windows clock time, adds a measured clock offset
-   per client, and sends `startAt`.
-4. Each adapter converts that value into clock server nanoseconds
-   (`native-start-bridge.mjs`).
-5. The renderer treats that value as the moment of the song's first sample.
+2. HOME reads the clock server's time, adds 0.5 s and sends that one value,
+   plus each speaker's delay, in `startAt`. No client converts it.
+3. The renderer treats it as the moment of the song's first sample. A renderer
+   that gets it late starts at the point the song should have reached.
+4. A speaker that fails a step is stopped; the others start.
 
-Steps 3 and 4 give clients **different** start values. This is a defect; see
-[known issues](known-issues.md). The intended design is that HOME picks one
-value in clock server time and sends the same value to every client.
+**In sync or silent.** Each renderer compares its position with that schedule.
+Beyond 5 ms it fades out, jumps while silent and fades in after 200 ms within
+the limit. It also mutes after 2 s without a usable clock. This covers what the
+software can measure, not fixed delays in sound devices.
 
 ## Clock protocol
 

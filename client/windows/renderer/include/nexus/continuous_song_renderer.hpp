@@ -51,8 +51,8 @@ class ContinuousSongRenderer {
   struct Stats {
     double position_frames=0, phase_error_ms=0, correction_ppm=0;
     uint64_t resets=0, corrections=0, clock_missing=0, holdover_blocks=0,
-             recovery_blocks=0, large_error_blocks=0;
-    bool locked=false, started=false, clock_holdover=false;
+             recovery_blocks=0, large_error_blocks=0, gate_mutes=0;
+    bool locked=false, started=false, clock_holdover=false, muted=false;
   };
   explicit ContinuousSongRenderer(const std::vector<float>& pcm,int64_t grid_id,double gain)
       : pcm_(pcm),start_ns_(static_cast<long double>(grid_id)*song_grid_period_ns),gain_(gain){}
@@ -85,6 +85,18 @@ class ContinuousSongRenderer {
       stats_.started=true;
       stats_.locked=true;
     }
+    // In sync or silent. Past the limit the output fades out, the cursor jumps
+    // to the right place while silent, and it fades in once the error has stayed
+    // small. A late join starts at the right place too, so it never catches up
+    // audibly.
+    if(valid){
+      lost_frames_=0;
+      if(std::abs(target-position_)>gate_limit_frames)close_gate();
+      if(hold_frames_>0&&envelope_<1e-6L&&std::abs(target-position_)>48.L){position_=target;correction_=0;}
+    }else{
+      lost_frames_+=frames;
+      if(lost_frames_>clock_loss_limit_frames)close_gate();
+    }
     if(!valid){
       ++stats_.clock_missing;
       ++stats_.holdover_blocks;
@@ -92,6 +104,7 @@ class ContinuousSongRenderer {
       // Keep the output running through transient network clock loss.
       // Decay rate correction gently; do NOT mute or freeze the audio cursor.
       correction_*=.95L;
+      stats_.phase_error_ms=0;
     }else{
       stats_.clock_holdover=false;
       const long double error=target-position_;
@@ -118,6 +131,7 @@ class ContinuousSongRenderer {
     const auto& samples=stream_?stream_->pcm_:pcm_;
     for(size_t i=0;i<frames;++i){
       float v=0;
+      envelope_=std::clamp(envelope_+(hold_frames_>0?-1.L:1.L)/480.L,0.L,1.L);
       if(position_>=offset_ && position_<static_cast<long double>(samples.size())){
         const size_t index=static_cast<size_t>(position_);
         const long double frac=position_-static_cast<long double>(index);
@@ -126,15 +140,25 @@ class ContinuousSongRenderer {
         // Fade in on actual audio start, even if the first block arrives late.
         // This also avoids an abrupt transient from a nonzero first PCM sample.
         const long double fade=std::clamp((position_-offset_)/480.L,0.L,1.L);
-        v=static_cast<float>((a+(b-a)*frac)*gain_*fade);
+        v=static_cast<float>((a+(b-a)*frac)*gain_*fade*envelope_);
       }
       for(unsigned c=0;c<channels;++c)dst[i*channels+c]=v;
       position_+=step;
     }
     stats_.position_frames=static_cast<double>(position_);
+    // The mute lasts until the clock is usable and the error is small again.
+    if(hold_frames_>0&&valid&&std::abs(target-(position_-static_cast<long double>(frames)))<=gate_limit_frames)
+      hold_frames_=hold_frames_>frames?hold_frames_-frames:0;
+    stats_.muted=hold_frames_>0;
   }
   Stats stats()const{return stats_;}
+  static constexpr long double gate_limit_frames=240.L;   // 5 ms
+  static constexpr size_t gate_hold_frames=9600;           // 200 ms in sync before unmuting
+  static constexpr size_t clock_loss_limit_frames=96000;   // 2 s without a usable clock
  private:
+  void close_gate(){if(hold_frames_==0)++stats_.gate_mutes;hold_frames_=gate_hold_frames;}
+  size_t hold_frames_=0,lost_frames_=0;
+  long double envelope_=1;
   static void silence(float* dst,size_t frames,unsigned channels){std::fill_n(dst,frames*channels,0.0f);}
   const std::vector<float> empty_pcm_{};
   const std::vector<float>& pcm_;

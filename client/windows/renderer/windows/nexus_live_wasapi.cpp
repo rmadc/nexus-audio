@@ -279,8 +279,10 @@ int main(int argc,char**argv){try{
    const auto snap=net.snapshot();const auto local=nexus::steady_ns();
    if(!nexus::usable(snap,local))throw std::runtime_error("HOME clock not ready at START commit");
    const auto home=snap.map.to_home_ns(local);
-   if(home+500000000.0>=static_cast<double>(a.start_home_ns>=0?a.start_home_ns:a.song_start_id*nexus::song_grid_period_ns))
-     throw std::runtime_error("HOME START epoch already passed or less than 1 s away: abort rather than restart at 0");
+   // A start that has already passed is fine for an absolute start: the cursor
+   // begins where the song should be by now. A grid start still needs lead time.
+   if(a.start_home_ns<0&&home+500000000.0>=static_cast<double>(a.song_start_id*nexus::song_grid_period_ns))
+     throw std::runtime_error("HOME START epoch already passed or too close: abort rather than restart at 0");
  }
  if(!a.stream_track.empty()){
    if(a.start_home_ns>=0) song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,a.start_home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
@@ -525,6 +527,8 @@ int main(int argc,char**argv){try{
     <<" songClockHoldover="<<song_renderer->stats().clock_holdover
     <<" songStarted="<<(!held&&song_renderer->stats().started)
     <<" startHomeNs="<<playing_home_ns
+    <<" gateMuted="<<song_renderer->stats().muted
+    <<" gateMutes="<<song_renderer->stats().gate_mutes
     <<" transportHeld="<<held
     <<" schedulerMode="<<last_decision.reason
     <<" schedulerCalibrated="<<last_decision.calibrated

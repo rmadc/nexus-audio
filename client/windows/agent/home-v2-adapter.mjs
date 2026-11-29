@@ -1,10 +1,8 @@
-import {mapNativeStart} from './native-start-bridge.mjs';
 // Experimental HOME v2 adapter. Separate port; never intercepts production commands.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
 const defaults={port:32129,lab:path.join(os.homedir(),'Code','nexus-wasapi-lab'),deviceId:os.hostname()};
@@ -25,7 +23,7 @@ export function parseRendererTelemetry(line){
  const startHomeNs=fields.startHomeNs;
  const started=num('songStarted')===1, position=Math.max(0,num('songCursorFrames')/48000);
  const duration=Number.isFinite(num('streamSamples'))&&num('streamDone')===1?Math.max(0,num('streamSamples')/48000):0;
- return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
+ return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),errorMs:num('songPhaseErrorMs'),muted:num('gateMuted')===1,mutes:num('gateMutes'),streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
 }
 
 const json=(res,status,obj)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(obj));};
@@ -39,7 +37,7 @@ export const NATIVE_CAPABILITIES=Object.freeze({
 });
 
 export class Adapter {
- constructor(options={}){this.opt={...defaults,...options};this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,sequence:0};this.busy=Promise.resolve();this.ps=options.commandRunner||this.invoke.bind(this);this.observationSequence=0;this.observedPlaying=false;this.telemetryEpoch=-1;this.preparedAtMs=0;this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;}
+ constructor(options={}){this.opt={...defaults,...options};this.lastSeq=0n;this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,sequence:0};this.busy=Promise.resolve();this.ps=options.commandRunner||this.invoke.bind(this);this.observationSequence=0;this.observedPlaying=false;this.telemetryEpoch=-1;this.preparedAtMs=0;this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;}
  get capabilities(){return NATIVE_CAPABILITIES;}
  get preflight(){
    const items={};
@@ -71,7 +69,7 @@ export class Adapter {
    // After a resume or seek, older lines still describe the previous start.
    if(t.startHomeNs!==undefined&&t.startHomeNs!==this.current.startHomeNs)return null;
    const event=this.observedPlaying?'timeupdate':'playing';
-   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false};
+   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false,...(Number.isFinite(t.errorMs)?{errorMs:t.errorMs,muted:t.muted,mutes:t.mutes}:{})};
    const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
    if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
    const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
@@ -84,23 +82,31 @@ export class Adapter {
    const wanted=positionMs*48;
    return t.streamDone?t.decodedSamples>wanted:t.decodedSamples>=wanted+48000;
  }
- invoke(action,args={}){
-   const script=path.join(this.opt.lab,'nexus-agent-command.ps1');
-   const argv=['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Action',action];
-   if(args.track)argv.push('-Track',args.track);
-   if(args.homeNs)argv.push('-HomeNs',String(args.homeNs));
-   if(args.positionMs)argv.push('-PositionMs',String(args.positionMs));
-   if(args.seconds)argv.push('-Seconds',String(args.seconds));
-   if(args.volume!==undefined)argv.push('-Volume',String(args.volume));
-   if(args.gain!==undefined)argv.push('-Gain',String(args.gain));
-   const result=spawnSync('powershell.exe',argv,{encoding:'utf8',timeout:5000,windowsHide:true});
-   if(result.error||result.status!==0)throw Error(`Resident agent command failed: ${result.error?.message||result.stderr||result.stdout}`);
+ // Writes the agent's command file. The agent runs only the newest command, so
+ // the caller waits until the agent's status reaches this sequence number.
+ async invoke(action,args={}){
+   const dir=path.join(this.opt.lab,'agent');fs.mkdirSync(dir,{recursive:true});
+   // .NET ticks, like nexus-agent-command.ps1, and always increasing.
+   const now=BigInt(ms())*10000n+621355968000000000n;
+   this.lastSeq=now>this.lastSeq?now:this.lastSeq+10000n;
+   const fields={action,track:args.track||'',homeNs:'HOME_NS',seconds:3600,volume:args.volume??0.05,gain:args.gain??1,positionMs:args.positionMs||0};
+   // Both large integers go in as digits: a JavaScript number would round them.
+   const body=`{"seq":${this.lastSeq},`+JSON.stringify(fields).slice(1).replace('"HOME_NS"',String(args.homeNs||0));
+   const pending=path.join(dir,'command.pending'),file=path.join(dir,'command.json');
+   fs.writeFileSync(pending,body,'ascii');
+   // The replace fails while the agent has the file open.
+   for(let attempt=1;;attempt++){
+     try{fs.renameSync(pending,file);break;}catch(error){if(attempt>=40)throw error;await sleep(25);}
+   }
+   return this.lastSeq;
  }
  async agentAccept(action,args={}){
-   this.ps(action,args);
+   const seq=await this.ps(action,args);
    const started=ms();
-   while(ms()-started<7000){const s=this.status;if(s&&s.phase==='ERROR')throw Error(s.error||'Native player failed');if(s&&s.phase!=='IDLE'&&action==='PREPARE'&&s.track===args.track)return;if(s&&action==='START'&&s.phase==='PLAYING')return;if(s&&action==='PAUSE'&&(s.phase==='PAUSED'||s.phase==='READY'))return;if(s&&action==='STOP'&&s.phase==='IDLE')return;
-    if(s&&action==='GAIN'&&Math.abs(s.gain-args.gain)<0.0001)return;await sleep(100);}
+   while(ms()-started<7000){const s=this.status;
+    // An older status says nothing about this command.
+    if(s&&(seq===undefined||s.seq>=Number(seq))){if(s.phase==='ERROR')throw Error(s.error||'Native player failed');if(s.phase!=='IDLE'&&action==='PREPARE'&&s.track===args.track)return;if(action==='START'&&s.phase==='PLAYING')return;if(action==='PAUSE'&&(s.phase==='PAUSED'||s.phase==='READY'))return;if(action==='STOP'&&s.phase==='IDLE')return;
+    if(action==='GAIN'&&Math.abs(s.gain-args.gain)<0.0001)return;}await sleep(20);}
    throw Error(`Agent failed to acknowledge ${action}`);
  }
  async command(action,args={}){
@@ -137,18 +143,13 @@ export class Adapter {
   }
   if(action==='startAt'){
     if(args.epoch!==this.current.epoch||this.current.phase!=='READY')throw Error('Not READY for requested epoch');
-    if(typeof args.at!=='number'||!Number.isFinite(args.at))throw Error('Invalid start time');
+    // HOME sends the clock server's time, the same value to every speaker, so no
+    // speaker converts it. A start that has already passed joins in step.
+    if(typeof args.startHomeNs!=='string'||!/^[1-9][0-9]{0,18}$/.test(args.startHomeNs))throw Error('Invalid start time');
     if(startPositionMs(args.position)!==(this.current.positionMs||0))throw Error('Start position differs from the prepared position');
-    const ready=this.readyState;
-    if(!ready)throw Error('Missing HOME mapping');
-    // HOME v2 sends client-clock-adjusted at. The READY file contains an NCLK1
-    // HOME estimate sampled by the actual audio renderer. Wall milliseconds are
-    // only used for a short relative interval, never for cross-PC sync.
-    const mapped=mapNativeStart({atMs:args.at,nowMs:ms(),readyHomeNs:ready.homeNs,readyAgeMs:ms()-ready.writtenAtMs});
-    const homeNs=BigInt(mapped.homeNs);
-    await this.agentAccept('START',{homeNs:homeNs.toString(),positionMs:this.current.positionMs||0});
-    this.current.phase='PLAYING';this.current.startHomeNs=homeNs.toString();
-    return {ok:true,scheduled:true,homeNs:homeNs.toString(),estimatedTimingErrorMs:'marker-write jitter uncalibrated'};
+    await this.agentAccept('START',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0});
+    this.current.phase='PLAYING';this.current.startHomeNs=args.startHomeNs;
+    return {ok:true,scheduled:true,homeNs:args.startHomeNs};
   }
   if(action==='pause'){
     // Nothing to hold when no renderer is loaded.

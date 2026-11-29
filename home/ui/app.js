@@ -230,7 +230,9 @@ function feedScope(data){
  for(const id of scopeHistory.keys())if(!sel.some(c=>c.id===id))scopeHistory.delete(id);
  const lock=$('scope-lock');let status='AWAITING TELEMETRY';
  if(sel.length===1)status='SINGLE SPEAKER';
- else if(sel.length>1){const valid=sel.every(c=>mon.measurements?.[c.id]?.valid);
+ else if(sel.length>1&&sel.some(c=>mon.measurements?.[c.id]?.native)){const all=sel.map(c=>mon.measurements?.[c.id]);
+  status=all.some(m=>!m?.valid)?'TELEMETRY UNAVAILABLE':all.some(m=>m.muted)?'MUTED TO RESYNC':all.some(m=>m.status==='drifting')?'DRIFT DETECTED':'SOFTWARE SYNC';
+ }else if(sel.length>1){const valid=sel.every(c=>mon.measurements?.[c.id]?.valid);
   const followers=sel.slice(1).map(c=>mon.measurements[c.id]);
   status=!valid?'TELEMETRY UNAVAILABLE':followers.some(m=>m.status==='out-of-sync')?'OUT OF SYNC':
    followers.some(m=>m.status==='low-clock-confidence'||m.status==='unsynchronized-observations')?'LOW CONFIDENCE':
@@ -249,13 +251,13 @@ function drawScope(){
  const now=Date.now(),pad=43,compact=w<650,rightPad=compact?15:Math.min(175,Math.max(120,w*0.23)),top=15,bottom=h-40,usable=bottom-top;
  const clients=(scopeCurrent.clients||[]).filter(c=>c.selected);
  const vals=clients.flatMap(c=>(scopeHistory.get(c.id)||[]).filter(p=>p.y!==null).map(p=>Math.abs(p.y)));
- const maxVal=Math.max(20,...vals);
+ const maxVal=Math.max(5,...vals);
  // Signed logarithmic mapping: linear near zero; logarithmic on either side.
  // Unlike a plain log axis, this supports negative drift and an exact zero line.
- const knee=20,linTicks=[10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
+ const knee=2,linTicks=[10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
  const range=scopeScaleMode==='symlog'
-   ? Math.max(100,linTicks.find(v=>v>=maxVal*1.1)||Math.ceil(maxVal/1000)*1000)
-   : Math.max(100,Math.ceil(maxVal*1.1/50)*50);
+   ? (linTicks.find(v=>v>=maxVal*1.1)||Math.ceil(maxVal/1000)*1000)
+   : Math.ceil(maxVal*1.1/10)*10;
  $('scope-scale').textContent=`${scopeScaleMode==='symlog'?'SYMMETRIC LOG':'LINEAR'} · ±${range} ms`;
  const transform=v=>scopeScaleMode==='symlog'?Math.sign(v)*Math.log1p(Math.abs(v)/knee):v;
  const span=transform(range);
@@ -264,7 +266,7 @@ function drawScope(){
  const py=v=>top+(span-transform(v))/(2*span)*usable;
  ctx.lineWidth=1;ctx.font='11px monospace';ctx.textAlign='right';
  const tickValues=scopeScaleMode==='symlog'
-   ? [0,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
+   ? [0,1,2,5,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
    : Array.from({length:11},(_,i)=>i*range/5).filter(v=>v<=range);
  const ticks=[...tickValues.flatMap(v=>v===0?[0]:[-v,v])].sort((a,b)=>a-b);
  const labelMinimum=14;let lastLabeledY=Infinity;
@@ -282,6 +284,9 @@ function drawScope(){
   if(i%(compact?4:2)===0){ctx.fillStyle='#22313d';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
  }
 
+ ctx.save();ctx.setLineDash([6,4]);ctx.strokeStyle='#b00020';ctx.lineWidth=1;
+ for(const limit of [-5,5]){ctx.beginPath();ctx.moveTo(pad,py(limit));ctx.lineTo(plotRight,py(limit));ctx.stroke();}
+ ctx.restore();
  clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
   for(const p of pts){if(p.y===null){begun=false;continue;}const x=px(p.x),y=py(p.y);if(!begun){ctx.moveTo(x,y);begun=true;}else ctx.lineTo(x,y);}
   ctx.stroke();
@@ -305,13 +310,13 @@ function drawScope(){
  ctx.font='bold 11px monospace';ctx.textAlign='left';
  if(!compact)for(const p of endpoints){
   ctx.strokeStyle=p.color;ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(plotRight+2,p.y);ctx.lineTo(plotRight+8,p.labelY);ctx.stroke();ctx.globalAlpha=1;
-  ctx.fillStyle=p.color;ctx.fillText(`${p.id} (${p.value>0?'+':''}${Math.round(p.value)} ms)`,plotRight+12,p.labelY+4);
+  ctx.fillStyle=p.color;ctx.fillText(`${p.id} (${p.value>0?'+':''}${p.value.toFixed(1)} ms)`,plotRight+12,p.labelY+4);
  }
  const legend=$('scope-legend');legend.replaceChildren();clients.forEach((c,i)=>{const el=document.createElement('span');el.textContent=`● ${c.id} (${Number.isFinite(scopeCurrent.syncMonitor?.measurements?.[c.id]?.driftMs)?`${scopeCurrent.syncMonitor.measurements[c.id].driftMs>0?'+':''}${scopeCurrent.syncMonitor.measurements[c.id].driftMs} ms`:'—'})` ;el.style.color=scopeColors[i%scopeColors.length];legend.append(el);});
 }
 let scopeScaleMode='symlog';
 $('scope-y-mode').addEventListener('change',e=>{scopeScaleMode=e.target.value;drawScope();});
-$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · ms FROM REFERENCE`;drawScope();});
+$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · ms OFF SCHEDULE · MUTES BEYOND ±5`;drawScope();});
 function expandGraph(yes){
  const shell=$('scope-shell');shell.classList.toggle('is-expanded',yes);
  document.body.classList.toggle('graph-open',yes);
