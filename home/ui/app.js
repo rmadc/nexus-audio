@@ -93,7 +93,7 @@ function setClientField(id, field, value){
 }
 function renderClients(data){
  if(data.revision===revision)return;
- revision=data.revision;current=data.clients||[];
+ revision=data.revision;current=data.clients||[];const volumes=data.volumes||{};
  $('client-count').textContent=`${current.filter(c=>c.selected).length}/${current.length} on`;
  const root=$('clients');root.replaceChildren();
  for(const c of current){
@@ -126,6 +126,23 @@ function renderClients(data){
    group.append(minus,input,plus,suffix);return group;
   };
   const gain=makeControl('volumeDb',c.volumeDb??0,VOLUME_STEP_DB,-30,12,'dB');
+  // The box shows the volume the speaker gets: the phone's volume with this
+  // speaker's dB offset, at most 100. + and - still move the offset.
+  const level=volumes[c.id];
+  if(Number.isFinite(level)){
+   const [,old,plus,suffix]=gain.children,offset=c.volumeDb??0;
+   const box=old.cloneNode();box.value=String(level);box.min='0';box.max='100';box.step='1';box.inputMode='numeric';
+   box.setAttribute('aria-label',`${c.id} volume in percent`);old.replaceWith(box);suffix.textContent='%';
+   gain.title=`${c.id} volume ${level} % · offset ${offset>0?'+':''}${offset} dB from the phone volume${c.muted?' · muted':''}`;
+   // More offset would be kept but could not be heard.
+   plus.disabled=level>=100;
+   // A typed percentage becomes the offset that gives it at this phone volume.
+   box.addEventListener('change',()=>{
+    const wanted=Number(box.value),master=level>0?level/Math.pow(10,offset/20):0;
+    if(!Number.isFinite(wanted)||wanted<=0||!master){box.value=String(level);return;}
+    setClientField(c.id,'volumeDb',Math.max(-30,Math.min(12,Math.round(40*Math.log10(Math.min(100,wanted)/master))/2)));
+   });
+  }
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
   const details=document.createElement('div');details.className='client-detail-fields';details.hidden=true;
   const label=document.createElement('label');label.textContent='Address';

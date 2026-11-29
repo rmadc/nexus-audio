@@ -335,7 +335,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,leader,measurements};
 }
-function state(){return {ok:true,kind:'HOME v2 standalone Windows playback trial',pairingCode:code,phoneCount:connected,error:err,playback:{...playback,position:currentPosition()},clients:config.clients,revision:seq,recent,clientHealth,clientTiming,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,kind:'HOME v2 standalone Windows playback trial',pairingCode:code,phoneCount:connected,error:err,playback:{...playback,position:currentPosition()},clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,recent,clientHealth,clientTiming,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;recent.unshift({type,at:new Date().toISOString(),...data});recent.length=Math.min(recent.length,25);
   const payload=`data: ${JSON.stringify(state())}\n\n`;
