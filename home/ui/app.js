@@ -209,7 +209,7 @@ const events=new EventSource('/api/events');events.onmessage=e=>render(JSON.pars
 fetch('/api/state').then(r=>r.json()).then(render).catch(e=>$('message').textContent=e.message);
 
 // Graph history exists in the viewer only; HOME never stores chart samples.
-const scopeHistory=new Map(),scopeColors=['#15937c','#93156f','#936d15','#153193','#932e15','#469315','#158393','#701593'];
+const scopeHistory=new Map(),scopeColors=['#0d584a','#580d43','#58410d','#0d1d58','#581c0d','#2a580d','#0d4f58','#430d58'];
 const scopeSeenCorrections=new Map();let scopeCurrent=null,scopeFramePending=false;
 let scopeWindow=60000;
 function feedScope(data){
@@ -270,16 +270,16 @@ function drawScope(){
  const labelMinimum=14;let lastLabeledY=Infinity;
  for(const tick of ticks){
   const y=py(tick);
-  ctx.strokeStyle=tick===0?'#16928699':Math.abs(tick)<=50?'#aabcc950':'#aabcc930';
+  ctx.strokeStyle=tick===0?'#0d5850e6':Math.abs(tick)<=50?'#28353eb0':'#28353e80';
   ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(plotRight,y);ctx.stroke();
-  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#385165';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
+  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#22313d';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
  }
  ctx.font='10px monospace';ctx.textAlign='center';
  const divisions=scopeWindow===600000?10:scopeWindow===300000?10:scopeWindow===120000?12:12;
  for(let i=0;i<=divisions;i++){
   const x=pad+(plotRight-pad)*i/divisions;
-  ctx.strokeStyle=i%2===0?'#aabcc938':'#aabcc91a';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
-  if(i%(compact?4:2)===0){ctx.fillStyle='#385165';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
+  ctx.strokeStyle=i%2===0?'#28353e90':'#28353e55';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+  if(i%(compact?4:2)===0){ctx.fillStyle='#22313d';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
  }
 
  clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
@@ -333,7 +333,7 @@ setInterval(async()=>{if(document.hidden||scopePolling||!$('scope-show').checked
 
 // Events from HOME, the clock and the speakers: one column each, newest on top.
 const logEvents=[],logColumns=new Map(),LOG_ROWS=200;
-let logAfter=0,logBoot=null,logProblemsOnly=false,logPolling=false;
+let logAfter=0,logBoot=null,logProblemsOnly=false,logPolling=false,logLoaded=false;
 const logTime=at=>{const d=new Date(at),p=(n,w=2)=>String(n).padStart(w,'0');return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${Math.floor(d.getMilliseconds()/100)}`;};
 const logShows=e=>!logProblemsOnly||e.level!=='info';
 function logElement(tag,className,text=''){const node=document.createElement(tag);node.className=className;node.textContent=text;return node;}
@@ -348,21 +348,21 @@ function logColumn(source){
  return column;
 }
 // A column at the top follows new events. A scrolled column stays where it is.
-function logPrepend(column,e){
+function logPrepend(column,e,isNew=false){
  const list=column.list,following=list.scrollTop<4,height=list.scrollHeight;
- const row=logElement('div','log-row');row.dataset.level=e.level;
+ const row=logElement('div',isNew?'log-row log-new':'log-row');row.dataset.level=e.level;
  row.append(logElement('span','log-time',logTime(e.at)),logElement('span','log-text',e.text));
  list.prepend(row);
  while(list.childElementCount>LOG_ROWS)list.lastElementChild.remove();
  if(!following)list.scrollTop+=list.scrollHeight-height;
 }
-function addLogEvents(events){
+function addLogEvents(events,isNew=false){
  for(const source of ['HOME','CLOCK',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
  for(const e of events){
   const column=logColumn(e.source);
   logEvents.push(e);
   if(logEvents.filter(x=>x.source===e.source).length>LOG_ROWS)logEvents.splice(logEvents.findIndex(x=>x.source===e.source),1);
-  if(logShows(e))logPrepend(column,e);
+  if(logShows(e))logPrepend(column,e,isNew);
  }
 }
 function resetLogColumns(){logColumns.clear();$('log-columns').replaceChildren();}
@@ -374,7 +374,7 @@ async function pollLog(){
   const data=await r.json();
   if(data.boot!==logBoot){const restarted=logBoot!==null;logBoot=data.boot;logEvents.length=0;resetLogColumns();if(restarted){logAfter=0;return;}}
   logAfter=data.last;
-  addLogEvents(data.events);
+  addLogEvents(data.events,logLoaded);logLoaded=true;
  }catch{}finally{logPolling=false;}
 }
 $('log-problems').onclick=()=>{
