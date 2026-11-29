@@ -83,16 +83,26 @@ if ($NoRestart) { return }
 # 3. Restart the adapter. Restart the agent only if its script changed.
 $tasks = @('NexusNativeSyncAdapter')
 if ((Get-Sha $agentFile) -ne $agentBefore) { $tasks += 'NexusNativeSyncAgent' }
+$restartedAt = Get-Date
 foreach ($task in $tasks) {
   Stop-ScheduledTask -TaskName $task
+  if ($task -eq 'NexusNativeSyncAdapter') {
+    # Stopping the task can leave its Node process running. It would keep the
+    # port, so the new adapter could not start and the old code would stay live.
+    Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
+      Where-Object CommandLine -like '*home-v2-adapter.mjs*' |
+      ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Write-Host "Stopped the old adapter process $($_.ProcessId)" }
+    Start-Sleep -Milliseconds 500
+  }
   Start-ScheduledTask -TaskName $task
   Write-Host "Restarted $task"
 }
 for ($try = 0; $try -lt 20; $try++) {
   Start-Sleep -Seconds 1
-  if (Get-NetTCPConnection -LocalPort 32129 -State Listen -ErrorAction SilentlyContinue) {
-    Write-Host 'The adapter listens on 32129'
+  $listener = Get-NetTCPConnection -LocalPort 32129 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($listener -and (Get-Process -Id $listener.OwningProcess).StartTime -ge $restartedAt) {
+    Write-Host 'A new adapter process listens on 32129'
     return
   }
 }
-throw 'The adapter did not start listening on 32129. To go back, run again with -Rollback.'
+throw 'No new adapter process listens on 32129. To go back, run again with -Rollback.'

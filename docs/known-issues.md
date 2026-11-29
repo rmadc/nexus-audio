@@ -66,6 +66,10 @@ State on 2026-11-29. Evidence is in the
     Seen again the same day during a cast to the HOME container: both adapter
     tasks stopped (result 0 on INTEL, 1 on THINKPAD) and one renderer on each
     PC kept playing.
+7e. **A client install could leave the old adapter running** (fixed 2026-11-29).
+    Stopping the task left `node.exe` on port 32129, and the install took that as
+    success. It now stops that process and requires a new one. Adapter changes
+    installed earlier that day may not have been live until a reboot.
 7c. **A command right after an agent error can report the old error.** A `stop`
     returned HTTP 409 with the previous error, although the agent then went
     idle. Likely a race in `agentAccept`; the same may affect `prepare`.
