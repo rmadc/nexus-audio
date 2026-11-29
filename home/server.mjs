@@ -1,5 +1,6 @@
 import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
+import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {calibrateClock} from './native-clock-alignment.mjs';
 
@@ -42,7 +43,6 @@ try{const previous=JSON.parse(await readFile(configFile,'utf8'));
   for(const c of previous.clients||[])if(!c.url)c.url='http://192.168.1.37:32128';
   config=validate(previous);}catch(e){if(e.code!=='ENOENT')throw e;config={clients:[]};}
 let code=null,err=null,connected=0,seq=0;
-let playbackQueue=Promise.resolve();
 const clientHealth={};
 const clientTiming={};
 // Keep a stable reference during joins. Choosing the first checkbox afresh on each
@@ -105,9 +105,10 @@ async function apiClient(c,action,args={}) {
 function apiClientRaw(c,action,args={}) {
   return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);clientHealth[c.id]={ok:true,at:Date.now()};return x;}).catch(e=>{clientHealth[c.id]={ok:false,error:String(e.message),at:Date.now()};throw e;});
 }
+const dispatchQueue=createDispatchQueue();
 function queueDispatch(action,args={}) {
   const receivedAt=Date.now();
-  playbackQueue=playbackQueue.catch(()=>{}).then(async()=>{
+  return dispatchQueue(async()=>{
     const dispatchStartedAt=Date.now();
     console.log('HOME trace:',JSON.stringify({event:'dispatch-start',action,receivedAt,dispatchStartedAt,queueWaitMs:dispatchStartedAt-receivedAt}));
     const selected=selectedClients();
@@ -187,8 +188,12 @@ function queueDispatch(action,args={}) {
     const dispatchFinishedAt=Date.now();
     emit('dispatch',{action,queueMs:dispatchFinishedAt-receivedAt,queueWaitMs:dispatchStartedAt-receivedAt,workMs:dispatchFinishedAt-dispatchStartedAt,online:selected.filter(c=>clientHealth[c.id]?.ok).map(c=>c.id)});
     return succeeded;
+  },e=>{
+    // Without this, one unreachable speaker could end HOME. The group failure
+    // also sends stop to each speaker on its own.
+    console.log('HOME dispatch failure:',JSON.stringify({action,message:e.message}));
+    return groupFailure(action,selectedClients(),[e.message]);
   });
-  return playbackQueue;
 }
 
 let playback={videoId:null,title:'',artist:'',queuePosition:null,position:0,duration:0,paused:true,volume:{level:100,muted:false},updatedAt:Date.now(),observedAt:Date.now(),epoch:Date.now()};
