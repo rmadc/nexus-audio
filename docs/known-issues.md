@@ -62,13 +62,13 @@ State on 2026-11-29. Evidence is in the
    It built and its 20 tests passed. Deployed to both speakers at
    `5d98a13`; silent PREPARE then took 3.3-3.5 s on INTEL (three runs) and
    3.6 and 4.1 s on THINKPAD (one in each of two runs). No cast since.
-4a. **The agent can exit during a prepare.** On 2026-11-29 a test script on
-    THINKPAD read `agentstatus.json` every 50 ms, then every 500 ms. Both
-    times the first PREPARE worked and the agent exited at the second; its task
-    result was 1 after the first time and no error was logged. Four prepares
-    without those reads all worked. Likely cause, not captured: replacing the
-    file fails while it is open, and `Write-Status` is outside the error
-    handling. The adapter also reads this file. Not fixed.
+4a. **The agent could exit during a prepare** (fixed in source 2026-11-29, not
+    deployed). A test script on THINKPAD read `agentstatus.json` with
+    `Get-Content`, and the agent exited at the second PREPARE, twice. Replacing
+    the file fails while such a reader has it open, and `Write-Status` did not
+    catch it. In a scratch folder with that reader, the old agent exited within
+    seconds and the fixed one ran 40 s. A Node reader, like the adapter, caused
+    no failures in 1500 writes. The fixed agent skips a failed write.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
 6. **Pause, resume, seek and mid-song start.** Pause holds the speakers: the

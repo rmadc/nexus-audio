@@ -22,8 +22,12 @@ function Write-Status {
      $script:phase='ERROR';$script:lastError='Renderer exited unexpectedly; inspect m28-stream log'
   }
   $obj=[ordered]@{seq=$lastSeq;phase=$phase;track=$track;ready=$buffered;rendererAlive=$alive;gain=$gainValue;error=$lastError;agentPid=$PID;updated=(Get-Date).ToString('o')}
-  $tmp="$status.tmp"; $obj | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding ASCII
-  Move-Item -LiteralPath $tmp -Destination $status -Force
+  # The replace fails while a reader such as Get-Content has the file open. The
+  # loop writes again in 100 ms, so skip this write instead of ending the agent.
+  try {
+    $tmp="$status.tmp"; $obj | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding ASCII
+    Move-Item -LiteralPath $tmp -Destination $status -Force
+  } catch { }
 }
 # The renderer reads the start file all the time. Set-Content fails while another
 # process has it open; this write allows readers, and retries the rest.
