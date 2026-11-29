@@ -1,0 +1,16 @@
+# Builds HOME from source. Node 24 matches the version the lab setup used.
+FROM node:24-bookworm-slim
+ENV NODE_ENV=production HOME_DATA_DIR=/data
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY *.mjs ./
+COPY ui ./ui
+# A new volume copies this folder's owner, so HOME can write to it.
+RUN mkdir /data && chown node:node /data
+USER node
+# Unhealthy when HOME does not answer or reports a pairing or receiver error.
+# The pairing code in the reply is read but never printed.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --start-interval=2s \
+  CMD ["node", "-e", "fetch(`http://127.0.0.1:${process.env.HOME_PORT||32127}/api/state`,{signal:AbortSignal.timeout(4000)}).then(r=>r.json()).then(s=>process.exit(s.pairingCode&&!s.error?0:1),()=>process.exit(1))"]
+CMD ["node", "server.mjs"]

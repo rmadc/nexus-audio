@@ -22,7 +22,7 @@ other documents win. Do not read it unless the task needs history.
 
 - Checks: `pwsh scripts/check.ps1 [-Only node,renderer,clock]`. A pass does not
   prove that audio, phone pairing or synchronization work.
-- Deploy the clock: `pwsh scripts/deploy-clock.ps1 -Target <ssh host>`
+- Deploy a Linux service: `pwsh scripts/deploy.ps1 -Service clock|home -Target <ssh host>`
 
 ## Rules
 

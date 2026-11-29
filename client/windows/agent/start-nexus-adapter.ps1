@@ -2,7 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$NodeExe,[string]$Lab=(Join-Path $HOME 'Code\nexus-wasapi-lab'))
 $ErrorActionPreference='Stop'
 $env:NEXUS_ADAPTER_PORT='32129'
-$env:NEXUS_HOME_OBSERVATION_URL='http://192.168.1.37:32127/api/observation'
+$env:NEXUS_HOME_OBSERVATION_URL='http://192.168.1.81:32127/api/observation'
 $env:NEXUS_OBSERVATION_CLIENT_ID='INTEL'
 $adapter=Join-Path $Lab 'home-v2-adapter.mjs'
 if(!(Test-Path -LiteralPath $NodeExe)){throw "Node runtime not found: $NodeExe"}

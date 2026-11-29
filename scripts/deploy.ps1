@@ -1,13 +1,16 @@
-# Builds a release of the clock server from the current commit, copies it to the
-# Linux host and starts it. Only the nexus-audio Compose project is touched.
-# The copy on the host is never edited by hand.
-# Usage: pwsh scripts/deploy-clock.ps1 -Target <ssh host>
+# Builds a release of one Linux service from the current commit, copies it to the
+# Linux host and starts it. Only that service of the nexus-audio Compose project
+# is touched. The copy on the host is never edited by hand.
+# Usage: pwsh scripts/deploy.ps1 -Service clock|home -Target <ssh host>
 # Roll back: check out an earlier commit and run this script again.
 [CmdletBinding()]
-param([Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target)
+param(
+  [Parameter(Mandatory)][ValidateSet('clock', 'home', IgnoreCase = $false)][string]$Service,
+  [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target
+)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = 'clock', 'compose.yaml'
+$paths = $Service, 'compose.yaml'
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -21,10 +24,10 @@ $commit = git -C $root rev-parse HEAD
 Assert-Success 'git rev-parse'
 
 # 2. Build the release folder from the commit and record hashes.
-$release = Join-Path $root 'release/nexus-clock'
+$release = Join-Path $root "release/nexus-$Service"
 if (Test-Path $release) { Remove-Item -LiteralPath $release -Recurse -Force }
 New-Item -ItemType Directory -Path $release -Force | Out-Null
-$archive = Join-Path $root 'release/nexus-clock.tar'
+$archive = Join-Path $root "release/nexus-$Service.tar"
 git -C $root archive --format=tar --output=$archive $commit -- $paths
 Assert-Success 'git archive'
 tar -xf $archive -C $release
@@ -40,7 +43,7 @@ $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach
 Write-Host "Release $commit ($($hashes.Count) files) in $release"
 
 # 3. Copy to a new folder named after the commit, then verify the copy.
-$remote = "nexus-audio/releases/$commit"
+$remote = "nexus-audio/releases/$Service/$commit"
 ssh -o BatchMode=yes $Target "test ! -e $remote || echo exists" | Tee-Object -Variable existing | Out-Null
 Assert-Success 'ssh'
 if ($existing -ne 'exists') {
@@ -53,9 +56,20 @@ ssh -o BatchMode=yes $Target "cd $remote && sha256sum --quiet -c FILES.sha256 &&
 Assert-Success 'Hash verification on the host'
 Write-Host 'Hashes verified on the host'
 
-# 4. Build and start; wait for the healthcheck. Then record the deployment.
-ssh -o BatchMode=yes $Target "cd $remote && NEXUS_COMMIT=$commit docker compose up -d --build --wait --wait-timeout 120 clock"
+# 4. Build. For HOME, give an empty volume the client list from the commit. An
+#    existing home-config.json holds dashboard settings and is left alone.
+$compose = "NEXUS_COMMIT=$commit docker compose"
+ssh -o BatchMode=yes $Target "cd $remote && $compose build $Service"
+Assert-Success 'docker compose build'
+if ($Service -eq 'home') {
+  $seed = 'if test -e /data/home-config.json; then cat >/dev/null; else cat > /data/home-config.json; fi'
+  ssh -o BatchMode=yes $Target "cd $remote && $compose run --rm --no-deps -T home sh -c '$seed' < home/home-config.example.json"
+  Assert-Success 'Seeding home-config.json'
+}
+
+# 5. Start and wait for the healthcheck. Then record the deployment.
+ssh -o BatchMode=yes $Target "cd $remote && $compose up -d --no-deps --wait --wait-timeout 120 $Service"
 Assert-Success 'docker compose up'
-ssh -o BatchMode=yes $Target "echo `"`$(date -Is) clock $commit`" >> nexus-audio/deployments.log && docker ps --filter label=com.docker.compose.project=nexus-audio --format '{{.Names}} {{.Image}} {{.Status}}'"
+ssh -o BatchMode=yes $Target "echo `"`$(date -Is) $Service $commit`" >> nexus-audio/deployments.log && docker ps --filter label=com.docker.compose.project=nexus-audio --format '{{.Names}} {{.Image}} {{.Status}}'"
 Assert-Success 'Recording the deployment'
-Write-Host "Deployed clock $commit to $Target"
+Write-Host "Deployed $Service $commit to $Target"

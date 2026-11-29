@@ -1,4 +1,5 @@
 import {createHomeBackends} from './home-backends.mjs';
+import {dataPaths} from './home-paths.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {calibrateClock} from './native-clock-alignment.mjs';
 
@@ -14,7 +15,8 @@ import http from 'node:http';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
 
-const root=new URL('./',import.meta.url), stateDir=new URL('./.home-state/',root);
+const root=new URL('./',import.meta.url);
+const {stateDir,configFile,configTmpFile}=dataPaths(root,process.env.HOME_DATA_DIR);
 await mkdir(stateDir,{recursive:true});
 class Store extends DataStore {
   async get(key){try{return JSON.parse(await readFile(new URL(`${encodeURIComponent(key)}.json`,stateDir),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
@@ -22,7 +24,6 @@ class Store extends DataStore {
   async clear(){throw Error('Delete pairing state manually with HOME stopped');}
 }
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
-const configFile=new URL('./home-config.json',root);
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
 function validate(body){
   if(!body || !Array.isArray(body.clients)||body.clients.length>24)throw Error('Invalid clients');
@@ -610,7 +611,7 @@ const server=http.createServer(async(req,res)=>{
     if(!prior&&config.clients.length>=24){json(res,409,{error:'Client limit reached'});return;}
     if(changed){
       const candidate={clients:prior?config.clients.map(c=>c.id===registration.id?{...c,url}:c):[...config.clients,{id:registration.id,url,selected:false,delayMs:0,volumeDb:0,muted:false}]};
-      const updated=validate(candidate),tmp=new URL('./home-config.json.tmp',root);
+      const updated=validate(candidate),tmp=configTmpFile;
       await writeFile(tmp,JSON.stringify(updated,null,2)+'\n',{mode:0o600});await rename(tmp,configFile);
       config=updated;emit(prior?'client-address-updated':'client-registered',{clientId:registration.id});
     }
@@ -622,7 +623,7 @@ const server=http.createServer(async(req,res)=>{
     const incoming=await body(req),next=validate(incoming);
     const before=new Map(config.clients.map(c=>[c.id,c]));
     const previousLeader=leaderId;
-    const tmp=new URL('./home-config.json.tmp',root);
+    const tmp=configTmpFile;
     await writeFile(tmp,JSON.stringify(next,null,2)+'\n',{mode:0o600});await rename(tmp,configFile);
     config=next;
     if(!config.clients.some(c=>c.selected&&c.id===previousLeader))leaderId=null;
