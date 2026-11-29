@@ -50,6 +50,8 @@ State on 2026-11-29. Evidence is in the
    28 s limit on a slow download (not measured). Each start also waits 1.8 s
    (3.5 s before 2026-11-29). The phone accepts pause only after HOME reports
    the song as playing. If a speaker rejects pause, HOME stops all speakers.
+   On 2026-11-29, playing from the phone, the user reported the speakers in
+   sync, asked to include resume and seek. Heard by one listener, not measured.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up
