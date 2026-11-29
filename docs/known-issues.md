@@ -22,8 +22,9 @@ State on 2026-11-29. Evidence is in the
 4. Starting playback takes several seconds.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
-6. Pause, resume, seek and nonzero start positions are not implemented and are
-   out of scope for the first release. The change that makes HOME reject them
+6. Pause, resume, seek and nonzero start positions are not implemented. Seek is
+   out of scope for the first release; the others are in it. Until then, pause on
+   the phone does not stop the speakers. The change that makes HOME reject them
    was loaded in the lab HOME but not tested.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not
    reject it as stale, has not been tested.

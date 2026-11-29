@@ -3,9 +3,11 @@
 ## First release: basic playback, organized and documented
 
 Scope: cast from the phone, synchronized start on both speakers, stop, switch
-songs, play the next queued song automatically, and control volume. The
-dashboard only needs speaker status, selection and volume. Per-speaker delay is
-a configuration value that is verified to work. No pause, resume or seek.
+songs, play the next queued song automatically, control volume, pause and
+resume. The dashboard only needs speaker status, selection and volume.
+Per-speaker delay is a configuration value that is verified to work. No general
+seeking. Pause and resume were first left out and added on 2026-11-29 after real
+use.
 
 | # | Step | Done when |
 |---|---|---|
@@ -16,6 +18,9 @@ a configuration value that is verified to work. No pause, resume or seek.
 | 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client |
 | 5 | One start value | Both clients log the same start value; phase error measured before and after |
 | 6 | Fixed delay | A nonzero delay shifts that speaker once, confirmed by measurement |
+| 6a | Speakers stop without a controller (proposed) | Stopping HOME or an adapter during playback silences the speakers within a stated time |
+| 6b | Start partway through a song | Both speakers start in sync at a nonzero position, including a cast of a song already in progress |
+| 6c | Pause and resume | Phone pause silences both speakers; resume continues from that position in sync |
 | 7 | Deploy script (clock done; HOME and clients open) | Refuses uncommitted changes, restarts only Nexus, records the commit and file hashes |
 | 8 | Acceptance test | The scope above works on real hardware |
 
@@ -31,5 +36,5 @@ Import first, then change one thing at a time and measure it.
 
 ## Later, if wanted
 
-Sync graphs and calibration in the dashboard; pause, resume and seek; Chromium
-as an optional backend; an ALSA client.
+Sync graphs and calibration in the dashboard; seeking; Chromium as an optional
+backend; an ALSA client.
