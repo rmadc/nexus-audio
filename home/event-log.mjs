@@ -21,11 +21,11 @@ export function createEventLog({limit=200,now=()=>Date.now()}={}){
 
 // The parts of an adapter's /status reply that are worth an event when they change.
 export function describeSpeaker(status){
-  const adapter=status?.adapter?.phase||'?',agent=status?.agent?.phase||'?';
-  const error=status?.agent?.error;
+  const adapter=status?.adapter?.phase||'?';
+  const error=status?.renderer?.error;
   return {
-    text:`adapter ${adapter}, agent ${agent}, renderer ${status?.agent?.rendererAlive?'running':'not running'}${error?`: ${error}`:''}`,
-    level:error||adapter==='ERROR'||agent==='ERROR'?'error':'info',
+    text:`adapter ${adapter}, renderer ${status?.renderer?.alive?'running':'not running'}${error?`: ${error}`:''}`,
+    level:error||adapter==='ERROR'?'error':'info',
   };
 }
 
@@ -52,8 +52,7 @@ export function startMonitor({log,clients,clockAddress,intervalMs=3000,slowMs=15
       if(!reply.ok)throw Error(`HTTP ${reply.status}`);
       const status=await reply.json(),took=Date.now()-started,summary=describeSpeaker(status);
       log.change(`reach:${c.id}`,c.id,'adapter reachable');
-      // The adapter sends no agent state while that file is being rewritten.
-      if(status.agent)log.change(`state:${c.id}`,c.id,summary.text,summary.level);
+      if(status.renderer)log.change(`state:${c.id}`,c.id,summary.text,summary.level);
       if(status.lastExit)log.change(`exit:${c.id}`,c.id,`ADAPTER CRASHED and was restarted: ${status.lastExit}`,'error');
       if(took>=slowMs)log.add(c.id,`slow status reply: ${took} ms`,'warn');
     }catch(e){log.change(`reach:${c.id}`,c.id,`adapter unreachable: ${e.name==='TimeoutError'?`no reply in ${timeoutMs} ms`:e.cause?.code||e.message}`,'error');}

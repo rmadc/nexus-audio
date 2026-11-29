@@ -11,22 +11,6 @@
 #include "nexus/song_grid.hpp"
 
 namespace nexus {
-// One line in the start file: "NS <homeNs> <positionMs> ;" plays from a position
-// at a HOME time, "HOLD ;" pauses. The final ";" rejects a half-written line.
-struct TransportCommand { bool valid=false, hold=false; int64_t home_ns=-1, position_ms=0; };
-inline TransportCommand parse_transport(const std::string& line) {
-  std::istringstream in(line);
-  std::string type,end,extra;
-  TransportCommand command;
-  if(!(in>>type))return command;
-  if(type=="HOLD")command.hold=true;
-  else if(type!="NS"||!(in>>command.home_ns>>command.position_ms)||command.home_ns<0||
-          command.position_ms<0||command.position_ms>43200000)return command;
-  if(!(in>>end)||end!=";"||(in>>extra))return command;
-  command.valid=true;
-  return command;
-}
-
 // Continuous, sample-indexed renderer. Clock observations steer its resampling
 // rate but never directly reposition an already running song.
 class StreamingPcm {
@@ -56,6 +40,7 @@ class ContinuousSongRenderer {
     uint64_t resets=0, corrections=0, clock_missing=0, holdover_blocks=0,
              recovery_blocks=0, large_error_blocks=0, gate_mutes=0;
     bool locked=false, started=false, clock_holdover=false, muted=false;
+    const char* mute_reason="";
   };
   explicit ContinuousSongRenderer(const std::vector<float>& pcm,int64_t grid_id,double gain)
       : pcm_(pcm),start_ns_(static_cast<long double>(grid_id)*song_grid_period_ns),gain_(gain){}
@@ -96,11 +81,11 @@ class ContinuousSongRenderer {
     if(std::abs(stats_.block_error_ms)>std::abs(stats_.peak_error_ms))stats_.peak_error_ms=stats_.block_error_ms;
     if(valid){
       lost_frames_=0;
-      if(std::abs(target-position_)>gate_limit_frames)close_gate();
+      if(std::abs(target-position_)>gate_limit_frames)close_gate("error");
       if(hold_frames_>0&&envelope_<1e-6L&&std::abs(target-position_)>48.L){position_=target;correction_=0;}
     }else{
       lost_frames_+=frames;
-      if(lost_frames_>clock_loss_limit_frames)close_gate();
+      if(lost_frames_>clock_loss_limit_frames)close_gate("clock");
     }
     if(!valid){
       ++stats_.clock_missing;
@@ -155,6 +140,7 @@ class ContinuousSongRenderer {
     if(hold_frames_>0&&valid&&std::abs(target-(position_-static_cast<long double>(frames)))<=gate_limit_frames)
       hold_frames_=hold_frames_>frames?hold_frames_-frames:0;
     stats_.muted=hold_frames_>0;
+    if(!stats_.muted)stats_.mute_reason="";
   }
   Stats stats()const{return stats_;}
   void reset_peak(){stats_.peak_error_ms=0;}
@@ -162,7 +148,7 @@ class ContinuousSongRenderer {
   static constexpr size_t gate_hold_frames=9600;           // 200 ms in sync before unmuting
   static constexpr size_t clock_loss_limit_frames=96000;   // 2 s without a usable clock
  private:
-  void close_gate(){if(hold_frames_==0)++stats_.gate_mutes;hold_frames_=gate_hold_frames;}
+  void close_gate(const char* reason){if(hold_frames_==0){++stats_.gate_mutes;stats_.mute_reason=reason;}hold_frames_=gate_hold_frames;}
   size_t hold_frames_=0,lost_frames_=0;
   long double envelope_=1;
   static void silence(float* dst,size_t frames,unsigned channels){std::fill_n(dst,frames*channels,0.0f);}

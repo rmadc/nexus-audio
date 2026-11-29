@@ -8,9 +8,12 @@ param(
   [switch]$NoRestart  # copy files only; for testing against a scratch folder
 )
 $ErrorActionPreference = 'Stop'
-$managed = 'home-v2-adapter.mjs', 'nexus-agent.ps1',
-  'nexus-agent-command.ps1', 'play-youtube-stream.ps1', 'start-nexus-adapter.ps1',
+$managed = 'home-v2-adapter.mjs', 'renderer-process.mjs', 'start-nexus-adapter.ps1',
   'client.json', 'nexus-live-wasapi.exe', 'installed.json'
+# Files of the earlier PowerShell agent. An install disables its task and leaves
+# them in place, so that a rollback has everything it needs.
+$agentFiles = 'nexus-agent.ps1', 'nexus-agent-command.ps1', 'play-youtube-stream.ps1'
+$agentTask = 'NexusNativeSyncAgent'
 $backups = Join-Path $Lab 'nexus-backups'
 if (!(Test-Path -LiteralPath $Lab -PathType Container)) { throw "No client folder: $Lab" }
 
@@ -21,8 +24,6 @@ function Get-InstallPath([string]$Name) {
 function Get-Sha([string]$Path) {
   if (Test-Path -LiteralPath $Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() } else { '' }
 }
-$agentFile = Join-Path $Lab 'nexus-agent.ps1'
-$agentBefore = Get-Sha $agentFile
 
 if ($Rollback) {
   $backup = Get-ChildItem -LiteralPath $backups -Directory -ErrorAction SilentlyContinue |
@@ -34,6 +35,10 @@ if ($Rollback) {
     if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination $target -Force }
     # Older backups lack the renderer. Keep it rather than leave none.
     elseif ($name -ne 'nexus-live-wasapi.exe' -and (Test-Path -LiteralPath $target)) { Remove-Item -LiteralPath $target }
+  }
+  foreach ($name in $agentFiles) {
+    $saved = Join-Path $backup.FullName $name
+    if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination (Join-Path $Lab $name) -Force }
   }
   Rename-Item -LiteralPath $backup.FullName -NewName "$($backup.Name)-restored"
   Write-Host "Restored the files saved at $($backup.Name)"
@@ -65,7 +70,7 @@ if ($Rollback) {
   # 2. Save what is about to be replaced, then copy and verify.
   $saveTo = Join-Path $backups (Get-Date -Format 'yyyyMMdd-HHmmssfff')
   New-Item -ItemType Directory -Path $saveTo -Force | Out-Null
-  foreach ($name in $managed) {
+  foreach ($name in @($managed) + $agentFiles) {
     $current = Get-InstallPath $name
     if (Test-Path -LiteralPath $current) { Copy-Item -LiteralPath $current -Destination $saveTo }
   }
@@ -80,52 +85,45 @@ if ($Rollback) {
 }
 
 if ($NoRestart) { return }
-# The agent writes this file about ten times a second while it runs.
-function Test-NewAgent([datetime]$Since) {
-  try {
-    $status = Get-Content -LiteralPath (Join-Path $Lab 'agent\status.json') -Raw | ConvertFrom-Json
-    $process = Get-Process -Id $status.agentPid
-    return $process.StartTime -ge $Since -and ((Get-Date) - [datetime]$status.updated).TotalSeconds -lt 3
-  } catch { return $false }
+# The agent is part of the setup only before the pipe design.
+$wantsAgent = !(Test-Path -LiteralPath (Join-Path $Lab 'renderer-process.mjs'))
+function Stop-Matching([string]$Image, [string]$Pattern, [string]$What) {
+  Get-CimInstance Win32_Process -Filter "Name='$Image'" |
+    Where-Object { $_.CommandLine -like $Pattern -and $_.ProcessId -ne $PID } |
+    ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId 2>$null | Out-Null; Write-Host "Stopped $What $($_.ProcessId)" }
 }
-# 3. Restart the adapter. Restart the agent only if its script changed.
-$tasks = @('NexusNativeSyncAdapter')
-if ((Get-Sha $agentFile) -ne $agentBefore) { $tasks += 'NexusNativeSyncAgent' }
+# 3. Stop what runs now. Stopping a task can leave its processes running.
+Stop-ScheduledTask -TaskName NexusNativeSyncAdapter
+Stop-Matching 'powershell.exe' '*start-nexus-adapter.ps1*' 'the old adapter launcher'
+Stop-Matching 'node.exe' '*home-v2-adapter.mjs*' 'the old adapter'
+$task = Get-ScheduledTask -TaskName $agentTask -ErrorAction SilentlyContinue
+if ($task -and !$wantsAgent) {
+  Stop-ScheduledTask -TaskName $agentTask
+  Disable-ScheduledTask -TaskName $agentTask | Out-Null
+  Stop-Matching 'powershell.exe' '*nexus-agent.ps1*' 'the old agent'
+  Write-Host "Disabled $agentTask"
+}
+# A renderer left behind would keep playing.
+Get-Process nexus-live-wasapi -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep -Milliseconds 500
+if ($task -and $wantsAgent) {
+  Enable-ScheduledTask -TaskName $agentTask | Out-Null
+  Start-ScheduledTask -TaskName $agentTask
+  Write-Host "Restored $agentTask"
+}
 $restartedAt = Get-Date
-foreach ($task in $tasks) {
-  Stop-ScheduledTask -TaskName $task
-  if ($task -eq 'NexusNativeSyncAdapter') {
-    # Stopping the task can leave its Node process running. It would keep the
-    # port, so the new adapter could not start and the old code would stay live.
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-      Where-Object { $_.CommandLine -like '*start-nexus-adapter.ps1*' -and $_.ProcessId -ne $PID } |
-      ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId | Out-Null; Write-Host "Stopped the old adapter launcher $($_.ProcessId)" }
-    Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
-      Where-Object CommandLine -like '*home-v2-adapter.mjs*' |
-      ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Write-Host "Stopped the old adapter process $($_.ProcessId)" }
-    Start-Sleep -Milliseconds 500
-  } else {
-    # The same applies to the agent: a second one exits, and then none is left
-    # once the old one ends. Its renderer is stopped with it.
-    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
-      Where-Object { $_.CommandLine -like '*nexus-agent.ps1*' -and $_.ProcessId -ne $PID } |
-      ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId | Out-Null; Write-Host "Stopped the old agent process $($_.ProcessId)" }
-    Start-Sleep -Milliseconds 500
-  }
-  Start-ScheduledTask -TaskName $task
-  Write-Host "Restarted $task"
-}
-for ($try = 0; $try -lt 20; $try++) {
+Start-ScheduledTask -TaskName NexusNativeSyncAdapter
+# 4. The new adapter must listen and report ready: renderer present, yt-dlp and
+# ffmpeg found, and the audio device opens from its desktop session.
+$problem = 'No new adapter process listens on 32129'
+for ($try = 0; $try -lt 25; $try++) {
   Start-Sleep -Seconds 1
   $listener = Get-NetTCPConnection -LocalPort 32129 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($listener -and (Get-Process -Id $listener.OwningProcess).StartTime -ge $restartedAt) {
-    Write-Host 'A new adapter process listens on 32129'
-    if ($tasks -notcontains 'NexusNativeSyncAgent') { return }
-    # Give a second agent time to fail before trusting the new one.
-    Start-Sleep -Seconds 6
-    if (!(Test-NewAgent $restartedAt)) { throw 'No new agent is running. Start NexusNativeSyncAgent, or run again with -Rollback.' }
-    Write-Host 'A new agent is running'
-    return
-  }
+  if (!$listener -or (Get-Process -Id $listener.OwningProcess).StartTime -lt $restartedAt) { continue }
+  try {
+    $health = Invoke-RestMethod http://127.0.0.1:32129/preflight -TimeoutSec 12
+    if ($health.readyForIntegration) { Write-Host 'The new adapter is ready'; return }
+    $problem = "The new adapter is not ready: $($health.items | ConvertTo-Json -Compress)"
+  } catch { $problem = "The new adapter does not answer: $_" }
 }
-throw 'No new adapter process listens on 32129. To go back, run again with -Rollback.'
+throw "$problem. To go back, run again with -Rollback."

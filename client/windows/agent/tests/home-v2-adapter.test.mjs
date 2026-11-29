@@ -1,58 +1,106 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {Adapter,parseRendererTelemetry} from '../home-v2-adapter.mjs';
-test('passes a start position to the agent and requires the same one at start',async()=>{const sent=[];const a=new Adapter({commandRunner:()=>{}});a.agentAccept=async(action,args)=>{sent.push([action,args]);};Object.defineProperty(a,'status',{get:()=>({phase:'READY'})});Object.defineProperty(a,'readyState',{get:()=>({homeNs:1n,writtenAtMs:Date.now()})});await a.command('prepare',{videoId:'abcdefghijk',epoch:2,position:93.5});assert.equal(sent[0][1].positionMs,93500);await assert.rejects(a.command('startAt',{epoch:2,startHomeNs:'5',position:0}),/differs/);await assert.rejects(a.command('startAt',{epoch:2,at:5,position:93.5}),/Invalid start time/);await a.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});assert.deepEqual(sent.at(-1),['START',{homeNs:'451000000000000001',positionMs:93500}]);await assert.rejects(a.command('prepare',{videoId:'abcdefghijk',epoch:3,position:-1}),/Invalid start position/);await assert.rejects(a.command('seek',{}),/not implemented/);});
-test('rejects stale and nonexistent start',async()=>{const a=new Adapter({commandRunner:()=>{}});await assert.rejects(a.command('startAt',{epoch:1,at:Date.now()+3000}),/Not READY/);});
-test('validates volume and stages gain when idle',async()=>{const a=new Adapter({commandRunner:()=>{}});assert.equal((await a.command('volume',{volume:{level:50,muted:false}})).applied,'next-prepare');assert.equal((await a.command('volume',{volume:{level:0,muted:true}})).gain,0);});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {EventEmitter} from 'node:events';
+import {PassThrough} from 'node:stream';
+import {Adapter} from '../home-v2-adapter.mjs';
+import {RendererProcess} from '../renderer-process.mjs';
 
-test('parse renderer telemetry but never mistake START ack for audio',()=>{
- assert.equal(parseRendererTelemetry('STOPPED CLEANLY'),null);
- const sample='TELEMETRY clockReady=1 streamSamples=960000 streamDone=1 songCursorFrames=480000.25 songStarted=1 ytExit=0 ffExit=0';
- const state=parseRendererTelemetry(sample);assert.equal(state.started,true);assert.ok(Math.abs(state.position-10.0000052)<0.001);assert.equal(state.duration,20);
- assert.equal(parseRendererTelemetry(sample.replace('songStarted=1','songStarted=0')).started,false);
-});
-test('only confirmed native audio produces HOME observation with monotonically increasing sequence',async()=>{
- let sent=[];const a=new Adapter({observationUrl:'http://test/api/observation',deviceId:'INTEL',post:async(u,req)=>{sent.push(JSON.parse(req.body));return {ok:true,json:async()=>({ok:true})}}});
- a.current={...a.current,videoId:'DpNa6b61daw',epoch:4,phase:'PLAYING'};
- Object.defineProperty(a,'rendererTelemetry',{get:()=>({started:true,position:3.25,duration:100,clockReady:true})});
- await a.pollObservation();await a.pollObservation();
- assert.deepEqual(sent.map(x=>x.event),['playing','timeupdate']);assert.equal(sent[0].sequence+1,sent[1].sequence);
- assert.equal(sent[0].position,3.25);assert.equal(sent[0].epoch,4);assert.ok(!('sampledAt' in sent[0]));
- a.current.phase='IDLE';assert.equal(await a.pollObservation(),null);
-});
+// A renderer that answers on its pipes like the real one.
+function fakeChild({silent=[],ready=true}={}){
+ const child=new EventEmitter();child.stdin=new PassThrough();child.stdout=new PassThrough();child.stderr=new PassThrough();child.commands=[];
+ child.say=message=>child.stdout.write(`${JSON.stringify(message)}\n`);
+ child.end=code=>{child.stdout.end();queueMicrotask(()=>child.emit('exit',code,null));};
+ child.kill=()=>{child.killed=true;child.end(1);};
+ let text='';child.stdin.on('data',chunk=>{text+=chunk;let at;while((at=text.indexOf('\n'))>=0){const command=JSON.parse(text.slice(0,at));text=text.slice(at+1);child.commands.push(command);
+  if(!silent.includes(command.cmd))child.say({type:'reply',id:command.id,ok:true});if(command.cmd==='quit'&&!silent.includes('quit'))child.end(0);}});
+ queueMicrotask(()=>{child.say({type:'hello',protocol:1});if(ready)child.say({type:'state',state:'ready',samples:48000*200,streamDone:true});});
+ return child;
+}
+function rig(options={},adapterOptions={}){
+ const lab=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-lab-'));const children=[];
+ const adapter=new Adapter({lab,clockHost:'10.0.0.1',deviceId:'INTEL',spawnRenderer:args=>{const child=fakeChild(options);child.args=args;children.push(child);return new RendererProcess(child);},...adapterOptions});
+ return {adapter,children,lab,clean:()=>fs.rmSync(lab,{recursive:true,force:true})};
+}
+const prepare={videoId:'abcdefghijk',epoch:2,position:93.5};
+const telemetry=extra=>({type:'telemetry',startHomeNs:'451000000000000001',submittedFrames:48000,cursorFrames:48000*3,started:true,held:false,clockReady:true,samples:48000*100,streamDone:true,ytExit:0,ffExit:0,errorMs:0.1,peakErrorMs:0.2,muted:false,muteReason:'',mutes:0,liveGain:1,traceMute:0,trace:'none',...extra});
 
+test('prepare launches the renderer, start sends the exact time, and a seek reuses it',async()=>{
+ const r=rig();try{
+  await r.adapter.command('prepare',prepare);
+  assert.deepEqual(r.children[0].args.slice(-2),['--start-position-ms','93500']);
+  await assert.rejects(r.adapter.command('startAt',{epoch:2,startHomeNs:'5',position:0}),/differs/);
+  await assert.rejects(r.adapter.command('startAt',{epoch:2,at:5,position:93.5}),/Invalid start time/);
+  await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
+  const start=r.children[0].commands.at(-1);assert.equal(start.homeNs,'451000000000000001');assert.equal(start.positionMs,93500);
+  assert.equal((await r.adapter.command('prepare',{...prepare,epoch:3,position:30})).reused,true);
+  assert.equal(r.children.length,1);assert.equal(r.children[0].commands.at(-1).cmd,'hold');
+  await r.adapter.command('prepare',{videoId:'zzzzzzzzzzz',epoch:4,position:0});
+  assert.equal(r.children.length,2);assert.ok(r.children[0].commands.some(c=>c.cmd==='quit'));
+  await assert.rejects(r.adapter.command('prepare',{...prepare,epoch:5,position:-1}),/Invalid start position/);
+  await assert.rejects(r.adapter.command('seek',{}),/not implemented/);
+ }finally{r.clean();}
+});
+test('volume reaches a paused renderer and a new one starts with it',async()=>{
+ const r=rig();try{
+  assert.equal((await r.adapter.command('volume',{volume:{level:50,muted:false}})).applied,'next-prepare');
+  await r.adapter.command('prepare',prepare);assert.equal(r.children[0].commands[0].value,0.5);
+  await r.adapter.command('pause',{});
+  const muted=await r.adapter.command('volume',{volume:{level:50,muted:true}});
+  assert.equal(muted.applied,'live');assert.deepEqual([r.children[0].commands.at(-1).cmd,r.children[0].commands.at(-1).value],['gain',0]);
+ }finally{r.clean();}
+});
+test('a renderer that does not answer a hold is killed',async()=>{
+ const r=rig({silent:['hold']});try{
+  await r.adapter.command('prepare',prepare);
+  await assert.rejects(r.adapter.command('pause',{}),/did not answer hold/);assert.equal(r.children[0].killed,true);assert.equal(r.adapter.current.phase,'ERROR');
+ }finally{r.clean();}
+});
+test('stop ends a prepare that is still running, without waiting behind it',async()=>{
+ const r=rig({ready:false});try{
+  const preparing=r.adapter.run('prepare',prepare);
+  await new Promise(done=>setTimeout(done,50));
+  await r.adapter.run('stop',{});await assert.rejects(preparing,/Stopped during prepare/);assert.equal(r.adapter.current.phase,'IDLE');
+ }finally{r.clean();}
+});
+test('a renderer that ends by itself is recorded as a failure',async()=>{
+ const r=rig();try{
+  await r.adapter.command('prepare',prepare);r.children[0].say({type:'error',message:'device lost'});r.children[0].end(1);
+  await new Promise(done=>setTimeout(done,50));
+  assert.equal(r.adapter.current.phase,'ERROR');assert.match(fs.readFileSync(r.adapter.failureFile,'utf8'),/exit code 1: device lost/);
+ }finally{r.clean();}
+});
+test('reports playing, progress and the end once; never the end of a failed download',async()=>{
+ const sent=[];const r=rig({},{observationUrl:'http://home',post:async(u,request)=>{sent.push(JSON.parse(request.body));return {ok:true,json:async()=>({ok:true})};}});try{
+  await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
+  const say=async extra=>{r.children[0].say(telemetry(extra));await new Promise(done=>setTimeout(done,20));};
+  await say({startHomeNs:'1'});assert.equal(await r.adapter.pollObservation(),null);
+  await say({peakErrorMs:7});await say({peakErrorMs:0.3});await r.adapter.pollObservation();
+  assert.equal(sent[0].event,'playing');assert.equal(sent[0].peakMs,7);assert.equal(sent[0].position,3);assert.equal(sent[0].rendererGain,1);assert.ok(!('sampledAt' in sent[0]));
+  await say({cursorFrames:48000*100,ytExit:1});await r.adapter.pollObservation();assert.equal(sent[1].event,'timeupdate');
+  await say({cursorFrames:48000*100});await r.adapter.pollObservation();assert.equal(await r.adapter.pollObservation(),null);
+  assert.deepEqual(sent.map(x=>x.event),['playing','timeupdate','ended']);assert.ok(sent[1].sequence>sent[0].sequence);
+ }finally{r.clean();}
+});
+test('stops itself when audio no longer advances or HOME is lost',async()=>{
+ const r=rig({},{observationUrl:'http://home'});try{
+  await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
+  r.adapter.homeSeenAt=Date.now()-16000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  assert.equal(r.adapter.current.phase,'IDLE');
+  await r.adapter.command('prepare',{...prepare,epoch:3});r.children[1].say(telemetry({}));await new Promise(done=>setTimeout(done,20));
+  r.adapter.renderer.advancedAt=Date.now()-6000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  assert.equal(r.children[1].killed,true);assert.equal(r.adapter.current.error,'Renderer stopped advancing');
+ }finally{r.clean();}
+});
 test('capabilities declare only implemented native commands and separate fixed delay',()=>{
- const a=new Adapter({commandRunner:()=>{}});const c=a.capabilities;
- assert.equal(c.family,'native-audio');assert.equal(c.commands.startAt,true);
- assert.equal(c.commands.pause,true);for(const action of ['resume','seek','play'])assert.equal(c.commands[action],false);
- assert.equal(c.synchronization.strategy,'client-managed');
- assert.equal(c.synchronization.fixedDelayManagedByHome,true);
- assert.equal(c.observations.enabledByDefault,false);
+ const c=new Adapter({}).capabilities;
+ assert.equal(c.family,'native-audio');assert.equal(c.commands.startAt,true);assert.equal(c.commands.pause,true);
+ for(const action of ['resume','seek','play'])assert.equal(c.commands[action],false);
+ assert.equal(c.synchronization.strategy,'client-managed');assert.equal(c.synchronization.fixedDelayManagedByHome,true);
 });
-test('read-only preflight reports missing files and never pretends integration is ready',()=>{
- const a=new Adapter({lab:'/nonexistent-nexus-preflight-path'});
- const p=a.preflight;assert.equal(p.readyForIntegration,false);
- assert.equal(p.items.nativePlayer.ok,false);
- assert.equal(p.productionUnaffected,true);
-});
-test('prepare reuses a loaded song and ignores telemetry from an earlier start',async()=>{const sent=[];let telemetry={started:true,clockReady:true,streamDone:true,decodedSamples:48000*200,position:5,duration:200,startHomeNs:'1'};const a=new Adapter({commandRunner:()=>{},observationUrl:'http://home',post:async()=>({ok:true,json:async()=>({ok:true})})});a.agentAccept=async action=>{sent.push(action);};Object.defineProperty(a,'status',{get:()=>({phase:'PAUSED',rendererAlive:true})});Object.defineProperty(a,'readyState',{get:()=>({homeNs:1n,writtenAtMs:Date.now()})});Object.defineProperty(a,'rendererTelemetry',{get:()=>telemetry});a.current={...a.current,videoId:'abcdefghijk',epoch:1,phase:'PAUSED'};const r=await a.command('prepare',{videoId:'abcdefghijk',epoch:2,position:90});assert.equal(r.reused,true);assert.deepEqual(sent,['PAUSE']);a.current={...a.current,phase:'PLAYING',startHomeNs:'2'};assert.equal(await a.pollObservation(),null);telemetry={...telemetry,startHomeNs:'2'};assert.equal((await a.pollObservation()).payload.event,'playing');assert.equal(a.canReuse('abcdefghijk',250000),false);assert.equal(a.canReuse('zzzzzzzzzzz',0),false);});
-
-test('writes agent commands itself, without rounding, in increasing order',async()=>{
- const fs=await import('node:fs'),os=await import('node:os'),path=await import('node:path');
- const lab=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-lab-'));
- try{
-  const a=new Adapter({lab});const read=()=>fs.readFileSync(path.join(lab,'agent','command.json'),'utf8');
-  const first=await a.invoke('START',{homeNs:'451000000000000001',positionMs:93500});const text=read();
-  assert.ok(text.includes('"homeNs":451000000000000001,'));assert.ok(text.includes(`"seq":${first},`));
-  assert.equal(JSON.parse(text).action,'START');assert.equal(JSON.parse(text).positionMs,93500);
-  assert.ok(await a.invoke('GAIN',{gain:0.5})>first);assert.equal(JSON.parse(read()).gain,0.5);
- }finally{fs.rmSync(lab,{recursive:true,force:true});}
-});
-
-test('reports the end of a completely decoded song once, never of a failed download',async()=>{
- const events=[];const a=new Adapter({observationUrl:'http://home',post:async(u,req)=>{events.push(JSON.parse(req.body).event);return {ok:true,json:async()=>({ok:true})};}});
- a.current={...a.current,videoId:'DpNa6b61daw',epoch:4,phase:'PLAYING',startHomeNs:'7'};
- let telemetry={started:true,clockReady:true,streamDone:true,ytExit:1,ffExit:0,position:100,duration:100,startHomeNs:'7'};
- Object.defineProperty(a,'rendererTelemetry',{get:()=>telemetry});
- await a.pollObservation();await a.pollObservation();assert.deepEqual(events,['playing','timeupdate']);
- telemetry={...telemetry,ytExit:0};
- await a.pollObservation();assert.equal(await a.pollObservation(),null);assert.deepEqual(events,['playing','timeupdate','ended']);
+test('preflight reports a missing renderer and never pretends to be ready',()=>{
+ const p=new Adapter({lab:'/nonexistent-nexus-preflight-path'}).preflight;
+ assert.equal(p.readyForIntegration,false);assert.equal(p.items.nativePlayer.ok,false);assert.equal(p.items.audioDevice.ok,false);
 });

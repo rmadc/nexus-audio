@@ -21,17 +21,17 @@ test('event log keeps the newest events and only records changes once',()=>{
 });
 
 test('speaker description marks agent errors',()=>{
-  assert.equal(describeSpeaker({adapter:{phase:'IDLE'},agent:{phase:'IDLE'}}).level,'info');
-  const bad=describeSpeaker({adapter:{phase:'IDLE'},agent:{phase:'ERROR',error:'Renderer exited'}});
+  assert.equal(describeSpeaker({adapter:{phase:'IDLE'},renderer:{alive:false}}).level,'info');
+  const bad=describeSpeaker({adapter:{phase:'IDLE'},renderer:{error:'Renderer exited'}});
   assert.equal(bad.level,'error');assert.match(bad.text,/Renderer exited/);
 });
 
 test('monitor reports an unreachable speaker and its return',async()=>{
   const log=createEventLog();let up=false;
-  const fetcher=async()=>{if(!up)throw Error('refused');return {ok:true,json:async()=>({adapter:{phase:'IDLE'},agent:{phase:'IDLE'}})};};
+  const fetcher=async()=>{if(!up)throw Error('refused');return {ok:true,json:async()=>({adapter:{phase:'IDLE'},renderer:{alive:false}})};};
   const stop=startMonitor({log,clients:()=>[{id:'A',url:'http://a'}],clockAddress:null,intervalMs:5,fetcher});
   await new Promise(r=>setTimeout(r,30));up=true;await new Promise(r=>setTimeout(r,30));stop();
-  assert.deepEqual(log.since(0).events.map(e=>e.text),['adapter unreachable: refused','adapter reachable','adapter IDLE, agent IDLE, renderer not running']);
+  assert.deepEqual(log.since(0).events.map(e=>e.text),['adapter unreachable: refused','adapter reachable','adapter IDLE, renderer not running']);
 });
 
 test('clock ping accepts an NCLK1 reply and times out without one',async()=>{

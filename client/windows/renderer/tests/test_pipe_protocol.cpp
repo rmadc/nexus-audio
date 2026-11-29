@@ -1,0 +1,31 @@
+#include "nexus/pipe_protocol.hpp"
+#include <cstdlib>
+#include <iostream>
+
+static void require(bool ok, const char* what) {
+  if (!ok) { std::cerr << "FAIL: " << what << '\n'; std::exit(1); }
+}
+
+int main() {
+  using Type = nexus::PipeCommand::Type;
+  const auto start = nexus::parse_pipe_command(R"({"id":7,"cmd":"start","homeNs":"451000000000000001","positionMs":93500})");
+  require(start.type == Type::Start && start.id == 7 && start.home_ns == 451000000000000001LL && start.position_ms == 93500,
+          "start keeps a large time exactly");
+  require(nexus::parse_pipe_command(R"({"id":1,"cmd":"hold"})").type == Type::Hold, "hold");
+  require(nexus::parse_pipe_command(R"({"id":2,"cmd":"quit"})").type == Type::Quit, "quit");
+  const auto gain = nexus::parse_pipe_command(R"({"id":3,"cmd":"gain","value":0})");
+  require(gain.type == Type::Gain && gain.gain == 0.0, "zero gain mutes");
+  for (const char* bad : {"", "{", R"({"cmd":"hold"})", R"({"id":1})", R"({"id":1,"cmd":"play"})",
+                          R"({"id":1,"cmd":"gain"})", R"({"id":1,"cmd":"gain","value":1.5})",
+                          R"({"id":1,"cmd":"gain","value":"x"})", R"({"id":1,"cmd":"start","homeNs":"0","positionMs":0})",
+                          R"({"id":1,"cmd":"start","homeNs":"5"})", R"({"id":1,"cmd":"start","homeNs":"-5","positionMs":0})",
+                          R"({"id":1,"cmd":"hold")"}) {
+    const auto command = nexus::parse_pipe_command(bad);
+    require(command.type == Type::Invalid && !command.error.empty(), "invalid commands are rejected with a reason");
+  }
+  require(nexus::pipe_escape("a\"b\\c\n") == "a\\\"b\\\\c\\u000a", "escaping");
+  require(nexus::pipe_reply(4) == R"({"type":"reply","id":4,"ok":true})", "ok reply");
+  require(nexus::pipe_reply(5, "no") == R"({"type":"reply","id":5,"ok":false,"error":"no"})", "error reply");
+  std::cout << "PASS: pipe protocol\n";
+  return 0;
+}

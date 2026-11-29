@@ -26,16 +26,23 @@ server. It is kept for now.
 
 ## Speaker PCs
 
-- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The client scripts,
+- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
   `client.json` and the renderer `bin\nexus-live-wasapi.exe` come from this
   repository. `installed.json` records the commit and hashes. The other files
   there are still from the lab. `deploy-client.ps1` builds the renderer on the
   PC that runs it, so that PC needs CMake and the MSVC build tools.
-- Scheduled tasks `NexusNativeSyncAdapter` and `NexusNativeSyncAgent` run in the
-  interactive session and start at logon.
-- `yt-dlp` and `ffmpeg` come from WinGet.
-- Health: `http://localhost:32129/preflight`.
-- Renderer log: `logs\m28-stream-<computername>.log`.
+- One scheduled task, `NexusNativeSyncAdapter`, runs in the interactive session
+  and starts at logon. The adapter runs the renderer and controls it through its
+  pipes. The earlier `NexusNativeSyncAgent` task is disabled by the install; its
+  files stay until the new setup has been used for a while. A rollback to a
+  release from before the pipe design restores the files and enables the task
+  (not yet tried on a speaker).
+- `yt-dlp` and `ffmpeg` come from WinGet and must be on the task's `PATH`.
+- Health: `http://localhost:32129/preflight`. It checks the renderer, `yt-dlp`,
+  `ffmpeg` and that the audio device opens (`renderer --probe`).
+- Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new
+  song. Failures are kept in `logs\renderer-errors.log`. Adapter output and
+  exits are in `logs\m43-adapter.log`.
 
 The HOME address, clock host and known client IDs are in
 `client/windows/client-config.json`. Install the current commit, on INTEL:

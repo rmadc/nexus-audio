@@ -108,6 +108,10 @@ add_executable(nexus-continuous-song-tests tests/test_continuous_song.cpp)
 target_link_libraries(nexus-continuous-song-tests PRIVATE nexus_sync)
 add_test(NAME nexus-continuous-song-continuity COMMAND nexus-continuous-song-tests)
 
+add_executable(nexus-pipe-protocol-tests tests/test_pipe_protocol.cpp)
+target_link_libraries(nexus-pipe-protocol-tests PRIVATE nexus_sync)
+add_test(NAME nexus-pipe-protocol COMMAND nexus-pipe-protocol-tests)
+
 # Confirm this test is executed with Release assertions disabled; checks must still run.
 target_compile_definitions(nexus-continuous-song-tests PRIVATE NDEBUG)
 
