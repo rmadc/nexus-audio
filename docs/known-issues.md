@@ -108,6 +108,17 @@ State on 2026-11-29. Evidence is in the
     the next play, resume or seek, not in the middle of a song. Selecting a
     speaker mid-song still does not join it to a native group. The dashboard
     graph samples each speaker once a second; the Events column counts mutes.
+6b. **Open on 2026-11-30, at `1725188`.**
+    - Per-speaker mute from the dashboard did not mute (user). HOME's commands
+      succeeded and INTEL's agent logged them; the code up to the renderer's
+      gain showed no fault on reading. Cause unknown: telemetry has no gain.
+    - THINKPAD's renderer exited about 3.5 s into a new song's prepare
+      (00:02:13). No Windows crash event or dump; the agent and adapter stayed
+      up. The reason is lost: the renderer prints fatal errors, and `yt-dlp` its
+      own, to a hidden window, and the next start overwrites the renderer log.
+    - A new song takes about 4.5 s from the phone's request to the scheduled
+      start (one case), about 3.5 s of it preparing. Restarting a loaded song
+      prepares in 0.03-0.14 s.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up
