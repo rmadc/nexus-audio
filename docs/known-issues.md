@@ -26,6 +26,14 @@ State on 2026-11-29. Evidence is in the
    at each jump. Why it stalled is not proven. Leads: nothing raises the
    renderer's priority (THINKPAD runs the same way without stalls), other load on
    INTEL, and its audio driver.
+   **Back on 2026-11-29** (cast on `7c3e6db`, after the mute limit was added):
+   INTEL muted several times, THINKPAD never. In all seven different mute
+   traces the renderer woke late around the mute: 16 to 72 ms between wake-ups
+   instead of 10, and the audio queue was empty in three. Errors reached 6 to
+   50 ms. In some, the error fell back within one or two blocks. Late wake-ups
+   are shown; their cause is not. Not yet tried: MMCSS thread priority.
+   HOME also repeats an old trace after a new start, because the renderer does
+   not clear it (not fixed).
 3b. **HOME's sync monitor never got a usable sample** (fixed in source
     2026-11-29): the adapter sends no `sampledAt`. Native speakers now report
     their own phase error and mute state, which the dashboard graphs.
