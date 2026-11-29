@@ -1,0 +1,58 @@
+# Nexus Audio
+
+Multiroom playback controlled from YouTube Music ReVanced. You cast from the
+phone, and several speakers play the same song in sync.
+
+## Status
+
+**Baseline import. This repository is not deployable yet.** The code was copied
+from a working lab setup. In that setup, ReVanced → HOME → two Windows speakers
+played once on 2026-11-29 (user report). Nothing has been run on real hardware
+from this repository. Read [known issues](docs/known-issues.md) first.
+
+## Components
+
+| Component | Folder | Runs on | Job |
+|---|---|---|---|
+| HOME | [`home/`](home/) | Linux host, Docker (planned) | Phone pairing, queue, playback state, dashboard, tells speakers what to play and when |
+| Clock server | [`clock/`](clock/) | Linux host, Docker | Gives all speakers one time reference (`NCLK1` over UDP) |
+| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | `agent/`: receives commands and controls playback. `renderer/`: plays audio through WASAPI and keeps it in sync |
+
+## Check the code
+
+Requirements: PowerShell 7, Node.js, Visual Studio Build Tools 2022 (C++),
+CMake and Docker. From the repository root:
+
+```powershell
+pwsh scripts/check.ps1
+```
+
+To run some checks only:
+
+```powershell
+pwsh scripts/check.ps1 -Only node,renderer
+```
+
+| Check | What it covers |
+|---|---|
+| `node` | HOME syntax check; Node tests with mocked clients and agents |
+| `renderer` | Windows build of the renderer and its C++ tests |
+| `clock` | Docker build of the clock server |
+
+**A pass does not prove that audio, phone pairing or synchronization work.**
+
+## Documentation
+
+- [Architecture](docs/architecture.md)
+- [Known issues](docs/known-issues.md)
+- [Roadmap](docs/roadmap.md)
+- [Operations: the setup as installed today](docs/operations.md)
+- [History](docs/history.md)
+- [Decision records](docs/adr/)
+- [Where the imported files came from](docs/provenance/README.md)
+- [Original handoff](docs/handoffs/INDEX.md)
+
+## License
+
+No license has been chosen. The code is visible, but no permission to reuse it
+is granted.

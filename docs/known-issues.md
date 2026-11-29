@@ -1,0 +1,50 @@
+# Known issues
+
+State on 2026-11-29. Evidence is in the
+[handoff](handoffs/2026-11-29-fresh-repository.md), sections 12, 17 and 20.
+
+## Synchronization
+
+1. **Clients get different start values.** In one playback, one target was
+   2.853 ms later than the other. Phase error cannot show this, because each
+   client measures against its own target. The audible offset was not measured.
+2. **Per-speaker delay does nothing for native clients.** HOME passes
+   `delayMs` to the native group, which never applies it. Both values were 0.
+3. **Phase error spikes on INTEL.** One run: median 0.36 ms, maximum 61.7 ms,
+   with rate correction up to 19000 ppm. The other client stayed under 0.73 ms
+   in the same playback. Cause unknown.
+
+## Playback
+
+4. Starting playback takes several seconds.
+5. One start failed at `START commit` for an unknown reason. Extra logging
+   exists but has not captured a failure.
+6. Pause, resume, seek and nonzero start positions are not implemented and are
+   out of scope for the first release. The change that makes HOME reject them
+   was loaded in the lab HOME but not tested.
+7. A change that gives HOME a timestamp-based first epoch, so clients do not
+   reject it as stale, has not been tested.
+
+## Running from this repository
+
+8. **HOME does not start from a clean clone.** At startup it reads
+   `home/downloads/HOME-standalone-player.zip`, the old Chromium player, which
+   is not in Git. It also needs `home-config.json` (see
+   `home/home-config.example.json`) and `npm ci`.
+9. **Addresses and identity are hardcoded.**
+   `client/windows/agent/play-youtube-stream.ps1` sets the clock host.
+   `start-nexus-adapter.ps1` sets the HOME address and the client ID
+   **`INTEL`**. Do not install it unchanged on another speaker.
+   `home/server.mjs` also contains a default client address.
+10. **No client packaging.** The installer expects one flat folder with
+    `bin\nexus-live-wasapi.exe`. This repository does not assemble it.
+11. No deploy script, HOME container or CI job exists yet.
+
+## Housekeeping
+
+12. Version strings are wrong: the renderer reports `M28 0.28.0` and
+    `CMakeLists.txt` says `0.26.0`.
+13. HOME's HTTP API has not had a security review. An earlier version of the
+    registration endpoint accepted LAN requests without a token.
+14. An earlier `npm` install reported 9 vulnerability notices. Not audited.
+15. `NCLK1` is unauthenticated.

@@ -1,0 +1,8 @@
+# Handoffs
+
+Handoffs are kept as history. Later sections correct earlier ones. When a
+handoff disagrees with the other documents in `docs/`, the documents win.
+
+| Date | File | Contents | Superseded parts |
+|---|---|---|---|
+| 2026-11-29 | [fresh repository](2026-11-29-fresh-repository.md) | Original specification (sections 0–11), then live tests, decisions and inspections (12–20) | Parallel old and new operation (0, 7.8, 8) by 15; pause, resume and seek by 18; section 13 partly by 14 and 15; section 16 clock address by 17 |
