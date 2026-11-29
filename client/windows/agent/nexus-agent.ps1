@@ -25,6 +25,14 @@ function Write-Status {
   $tmp="$status.tmp"; $obj | ConvertTo-Json -Compress | Set-Content -LiteralPath $tmp -Encoding ASCII
   Move-Item -LiteralPath $tmp -Destination $status -Force
 }
+# The renderer reads the start file all the time. Set-Content fails while another
+# process has it open; this write allows readers, and retries the rest.
+function Write-Transport([string]$Line) {
+  for ($try=1; ; $try++) {
+    try { [IO.File]::WriteAllText($start,$Line,[Text.Encoding]::ASCII); return }
+    catch { if ($try -ge 40) {throw}; Start-Sleep -Milliseconds 25 }
+  }
+}
 function Stop-Renderer {
   if ($null -ne $child -and !$child.HasExited) {
     # taskkill /T kills the child's spawned native renderer as well.
@@ -66,7 +74,7 @@ try {
           $homeNs=[long]$request.homeNs
           if ($homeNs -le 0){throw 'Invalid HOME epoch'}
           $startMs=if($request.positionMs){[long]$request.positionMs}else{0}
-          "NS $homeNs $startMs ;" | Set-Content -LiteralPath $start -Encoding ASCII -NoNewline
+          Write-Transport "NS $homeNs $startMs ;"
           $phase='PLAYING'
         }
         'GAIN' {
@@ -81,7 +89,7 @@ try {
           if ($phase -notin @('READY','PLAYING','PAUSED')) {throw 'PAUSE requires a loaded renderer'}
           # Before the first start there is nothing to hold.
           if ($phase -ne 'READY') {
-            'HOLD ;' | Set-Content -LiteralPath $start -Encoding ASCII -NoNewline
+            Write-Transport 'HOLD ;'
             $phase='PAUSED'
           }
         }

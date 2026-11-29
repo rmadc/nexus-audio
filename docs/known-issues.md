@@ -68,6 +68,8 @@ State on 2026-11-29. Evidence is in the
     Stopping the task left `node.exe` on port 32129, and the install took that as
     success. It now stops that process and requires a new one. Adapter changes
     installed earlier that day may not have been live until a reboot.
+    The agent could likewise be left with no process (seen on THINKPAD); the
+    install now stops the old one and requires a new, responding agent.
 7c. **A command right after an agent error can report the old error.** A `stop`
     returned HTTP 409 with the previous error, although the agent then went
     idle. Likely a race in `agentAccept`; the same may affect `prepare`.

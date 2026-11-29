@@ -80,6 +80,14 @@ if ($Rollback) {
 }
 
 if ($NoRestart) { return }
+# The agent writes this file about ten times a second while it runs.
+function Test-NewAgent([datetime]$Since) {
+  try {
+    $status = Get-Content -LiteralPath (Join-Path $Lab 'agent\status.json') -Raw | ConvertFrom-Json
+    $process = Get-Process -Id $status.agentPid
+    return $process.StartTime -ge $Since -and ((Get-Date) - [datetime]$status.updated).TotalSeconds -lt 3
+  } catch { return $false }
+}
 # 3. Restart the adapter. Restart the agent only if its script changed.
 $tasks = @('NexusNativeSyncAdapter')
 if ((Get-Sha $agentFile) -ne $agentBefore) { $tasks += 'NexusNativeSyncAgent' }
@@ -93,6 +101,13 @@ foreach ($task in $tasks) {
       Where-Object CommandLine -like '*home-v2-adapter.mjs*' |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Write-Host "Stopped the old adapter process $($_.ProcessId)" }
     Start-Sleep -Milliseconds 500
+  } else {
+    # The same applies to the agent: a second one exits, and then none is left
+    # once the old one ends. Its renderer is stopped with it.
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+      Where-Object { $_.CommandLine -like '*nexus-agent.ps1*' -and $_.ProcessId -ne $PID } |
+      ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId | Out-Null; Write-Host "Stopped the old agent process $($_.ProcessId)" }
+    Start-Sleep -Milliseconds 500
   }
   Start-ScheduledTask -TaskName $task
   Write-Host "Restarted $task"
@@ -102,6 +117,11 @@ for ($try = 0; $try -lt 20; $try++) {
   $listener = Get-NetTCPConnection -LocalPort 32129 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($listener -and (Get-Process -Id $listener.OwningProcess).StartTime -ge $restartedAt) {
     Write-Host 'A new adapter process listens on 32129'
+    if ($tasks -notcontains 'NexusNativeSyncAgent') { return }
+    # Give a second agent time to fail before trusting the new one.
+    Start-Sleep -Seconds 6
+    if (!(Test-NewAgent $restartedAt)) { throw 'No new agent is running. Start NexusNativeSyncAgent, or run again with -Rollback.' }
+    Write-Host 'A new agent is running'
     return
   }
 }
