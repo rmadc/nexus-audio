@@ -30,7 +30,7 @@ export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new P
    const failed=outcomes.map((r,i)=>({r,id:members[i].id})).filter(x=>x.r.status==='rejected'||x.r.value?.ok!==true||x.r.value?.ready!==true);
    if(failed.length)throw new GroupStartError('Native PREPARE/READY failed',{failed:failed.map(x=>({id:x.id,error:String(x.r.reason?.message||'not ready')}))});
    state.phase='READY'; console.log('HOME native timing:',JSON.stringify({phase:'ready',at:clock()}));
-   for(const c of members){if(volumeById[c.id]!==undefined)await backends.dispatch(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])});}
+   await Promise.all(members.filter(c=>volumeById[c.id]!==undefined).map(c=>backends.dispatch(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])})));
    // Absolute HOME command timestamp shared across clients; individual fixed acoustic delays
    // must not shift this group epoch. HOME applies those independently on the output side.
    // Calibrate after both clients are READY. The PLL remains governed by HOME's

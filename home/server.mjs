@@ -12,7 +12,7 @@ const backendRouter=createHomeBackends({knownNativeIds:nativeIds,send:(c,action,
  try{const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return await r.json();}
  catch(e){eventLog.add(c.id,`capability check failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;}
 }});
-const nativeGroup=createNativeGroup({backends:backendRouter,calibrateClientClock:process.env.NEXUS_NATIVE_CLOCK_CALIBRATE==='1'?c=>calibrateClock(c.url,{samples:5}):null,startLeadMs:3500});
+const nativeGroup=createNativeGroup({backends:backendRouter,calibrateClientClock:process.env.NEXUS_NATIVE_CLOCK_CALIBRATE==='1'?c=>calibrateClock(c.url,{samples:5}):null,startLeadMs:1800});
 // Isolated HOME v2 experiment. Does NOT bind the existing 32124/32125 ports.
 // No audio output and no communication with legacy Chrome receivers.
 import http from 'node:http';
@@ -135,6 +135,14 @@ function queueDispatch(action,args={}) {
           const errors=results.flatMap((r,i)=>r.status==='rejected'||r.value?.ok!==true?[selected[i].id+' STOP failed']:[]);
           if(errors.length)return groupFailure(action,selected,errors);
           groupHealth={ok:true,phase:'stopped',epoch:args.epoch,failures:[],at:Date.now()};
+          return true;
+        }
+        if(action==='pause'){
+          const results=await Promise.allSettled(selected.map(c=>apiClient(c,'pause',{epoch:args.epoch})));
+          const errors=results.flatMap((r,i)=>r.status==='rejected'?[selected[i].id+' PAUSE failed']:[]);
+          // groupFailure also stops every speaker, so nothing keeps playing.
+          if(errors.length)return groupFailure(action,selected,errors);
+          groupHealth={ok:true,phase:'paused',epoch:args.epoch,failures:[],at:Date.now()};
           return true;
         }
         if(action==='volume'){
@@ -369,11 +377,11 @@ class HomePlayer extends Player {
     return (await startPlayback(video.id,position,callbackAt))!=='failed';
   }
   async doPause(){const native=nativeSelected();playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();
-    // Native speakers pause by stopping; resume starts again at this position. The
-    // new epoch makes late reports and a pending start from before the pause stale.
+    // Native speakers hold the loaded song; resume starts it again at this
+    // position. The new epoch makes late reports and a pending start from before the pause stale.
     if(native)playback.epoch++;
     emit('pause',{position:Math.round(playback.position*10)/10});
-    void queueDispatch(native?'stop':'pause',{epoch:playback.epoch});return true;}
+    void queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
     if(!nativeSelected()){playback.paused=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('resume');void queueDispatch('resume',{videoId:playback.videoId,position:playback.position,epoch:playback.epoch});return true;}
     if(!playback.videoId)return false;

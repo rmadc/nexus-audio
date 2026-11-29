@@ -1,5 +1,5 @@
 param(
- [Parameter(Mandatory=$true)][ValidateSet('PREPARE','START','STOP','STATUS','GAIN')][string]$Action,
+ [Parameter(Mandatory=$true)][ValidateSet('PREPARE','START','PAUSE','STOP','STATUS','GAIN')][string]$Action,
  [string]$Track='DpNa6b61daw', [long]$HomeNs=0,
  [long]$PositionMs=0,
  [int]$Seconds=3600, [double]$Volume=0.05, [double]$Gain=1.0,

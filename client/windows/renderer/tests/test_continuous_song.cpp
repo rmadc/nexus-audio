@@ -39,6 +39,13 @@ int main() {
   require(near(mid.stats().position_frames,48000+720,1.0),"cursor must be at the requested position");
   require(near(b[2*479],ramp[48000+719],1e-4),"samples must come from the requested position");
  }
+ {
+  const auto play=nexus::parse_transport("NS 123456 93500 ;");
+  require(play.valid&&!play.hold&&play.home_ns==123456&&play.position_ms==93500,"play command");
+  require(nexus::parse_transport("HOLD ;").valid&&nexus::parse_transport("HOLD ;").hold,"hold command");
+  for(const char* bad:{"","NS 123456 93500","NS 123456","NS -1 0 ;","NS 1 -5 ;","HOLD","HOLD ; x","123 ;"})
+   require(!nexus::parse_transport(bad).valid,"incomplete or invalid commands are rejected");
+ }
  // Clock loss BEFORE first start cannot initiate audio.
  nexus::ContinuousSongRenderer inactive(constant,start_id,1.0);
  inactive.render(b,480,2,0,false);

@@ -6,9 +6,27 @@
 #include <vector>
 #include <shared_mutex>
 #include <mutex>
+#include <sstream>
+#include <string>
 #include "nexus/song_grid.hpp"
 
 namespace nexus {
+// One line in the start file: "NS <homeNs> <positionMs> ;" plays from a position
+// at a HOME time, "HOLD ;" pauses. The final ";" rejects a half-written line.
+struct TransportCommand { bool valid=false, hold=false; int64_t home_ns=-1, position_ms=0; };
+inline TransportCommand parse_transport(const std::string& line) {
+  std::istringstream in(line);
+  std::string type,end,extra;
+  TransportCommand command;
+  if(!(in>>type))return command;
+  if(type=="HOLD")command.hold=true;
+  else if(type!="NS"||!(in>>command.home_ns>>command.position_ms)||command.home_ns<0||
+          command.position_ms<0||command.position_ms>43200000)return command;
+  if(!(in>>end)||end!=";"||(in>>extra))return command;
+  command.valid=true;
+  return command;
+}
+
 // Continuous, sample-indexed renderer. Clock observations steer its resampling
 // rate but never directly reposition an already running song.
 class StreamingPcm {

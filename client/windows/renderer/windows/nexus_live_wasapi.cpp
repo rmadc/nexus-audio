@@ -232,6 +232,7 @@ int main(int argc,char**argv){try{
  std::unique_ptr<nexus::ContinuousSongRenderer> song_renderer;
  // Streaming always prepares the decoder BEFORE a shared HOME playback epoch is
  // committed. Nobody can claim READY until real decoded samples exist.
+ std::string transport_line;
  if(decoder){
    auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(120);
    // The song is decoded from the beginning, so READY waits for one second past
@@ -262,13 +263,12 @@ int main(int argc,char**argv){try{
            if(!MoveFileExA(temp.c_str(),a.ready_file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("READY marker publish failed");
          }
        }
-       std::ifstream commit(a.start_file);std::string type,extra;int64_t value=-1;
-       if(commit>>type){
-         if(type=="NS" && (commit>>value) && value>=0 && !(commit>>extra)){
-           a.start_home_ns=value;committed=true;break;
+       std::ifstream commit(a.start_file);std::string line;
+       if(std::getline(commit,line)){
+         const auto command=nexus::parse_transport(line);
+         if(command.valid&&!command.hold){
+           a.start_home_ns=command.home_ns;a.start_position_ms=command.position_ms;transport_line=line;committed=true;break;
          }
-         // Retain legacy grid ID compatibility.
-         try {size_t used=0;value=std::stoll(type,&used);if(used==type.size()&&value>=0&&!(commit>>extra)){a.song_start_id=value;committed=true;break;}}catch(...){}
        }
        std::this_thread::sleep_for(std::chrono::milliseconds(50));
      }
@@ -305,6 +305,32 @@ int main(int argc,char**argv){try{
  }
  struct GainMonitorStop {std::atomic<bool>& running;std::thread& thread;~GainMonitorStop(){running=false;if(thread.joinable())thread.join();}} gain_monitor_stop{gain_monitor_running,gain_monitor};
  double applied_gain=1.0;
+ std::mutex transport_mutex;nexus::TransportCommand transport_pending;std::atomic<bool> transport_changed{false};
+ std::atomic<bool> transport_running{true};std::thread transport_monitor;
+ bool held=false,fade_out=false;int64_t playing_home_ns=a.start_home_ns;
+ if(!a.start_file.empty()){
+  transport_monitor=std::thread([&,last=transport_line]()mutable{
+   const std::string temp=a.ready_file+".tmp";
+   while(transport_running.load()){
+    // A later start needs a fresh HOME timestamp, like the first one.
+    const auto s=net.snapshot();const auto now=nexus::steady_ns();
+    if(nexus::usable(s,now)){
+     const double hn=s.map.to_home_ns(now);
+     if(std::isfinite(hn)&&hn>=0&&hn<static_cast<double>(INT64_MAX)){
+      {std::ofstream ready(temp,std::ios::trunc);ready<<"READY "<<static_cast<int64_t>(hn)<<" samples="<<(decoder?decoder->received_samples():0)<<"\n";}
+      MoveFileExA(temp.c_str(),a.ready_file.c_str(),MOVEFILE_REPLACE_EXISTING);
+     }
+    }
+    std::ifstream input(a.start_file);std::string line;
+    if(std::getline(input,line)&&line!=last){
+     const auto command=nexus::parse_transport(line);
+     if(command.valid){last=line;std::lock_guard<std::mutex> lock(transport_mutex);transport_pending=command;transport_changed.store(true);}
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+   }
+  });
+ }
+ struct TransportStop {std::atomic<bool>& running;std::thread& thread;~TransportStop(){running=false;if(thread.joinable())thread.join();}} transport_stop{transport_running,transport_monitor};
  Session session{client.Get(),false};session.start();
  while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
   DWORD w=WaitForSingleObject(event.h,250);
@@ -352,10 +378,26 @@ int main(int argc,char**argv){try{
   }
   if(fill){BYTE* raw{};check(render->GetBuffer(fill,&raw),"GetBuffer");
    auto* dst=reinterpret_cast<float*>(raw);
+   if(!a.stream_track.empty()&&transport_changed.exchange(false)){
+    std::lock_guard<std::mutex> lock(transport_mutex);
+    if(transport_pending.hold){fade_out=!held;held=true;}
+    else{
+     // A new cursor over the same decoded song; the stream keeps running.
+     song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,transport_pending.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
+     song_renderer->set_start_position(static_cast<double>(transport_pending.position_ms)*48.0);
+     playing_home_ns=transport_pending.home_ns;held=false;fade_out=false;
+    }
+   }
    if(!a.song.empty()||!a.stream_track.empty()){
     const double first_local_ns=static_cast<double>(sampled_local_ns)+(decision.active_queue_frames*1e9/rate);
     const double first_home_ns=valid?snap.map.to_home_ns(static_cast<int64_t>(first_local_ns)):0.0;
-    song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
+    if(held&&!fade_out)std::fill_n(dst,static_cast<size_t>(fill)*channels,0.0f);
+    else song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
+    if(fade_out){
+     // Ramp the last block down, so a pause does not click.
+     for(UINT32 i=0;i<fill;i++)for(UINT32 c=0;c<channels;c++)dst[static_cast<size_t>(i)*channels+c]*=1.0f-static_cast<float>(i+1)/static_cast<float>(fill);
+     fade_out=false;
+    }
     // Linear interpolation prevents clicks when HOME changes volume/mute.
     const double target=live_gain.load();
     const double step=(target-applied_gain)/std::max<UINT32>(1,fill);
@@ -480,7 +522,9 @@ int main(int argc,char**argv){try{
     <<" songRecoveryBlocks="<<song_renderer->stats().recovery_blocks
     <<" songLargeErrorBlocks="<<song_renderer->stats().large_error_blocks
     <<" songClockHoldover="<<song_renderer->stats().clock_holdover
-    <<" songStarted="<<song_renderer->stats().started
+    <<" songStarted="<<(!held&&song_renderer->stats().started)
+    <<" startHomeNs="<<playing_home_ns
+    <<" transportHeld="<<held
     <<" schedulerMode="<<last_decision.reason
     <<" schedulerCalibrated="<<last_decision.calibrated
     <<" schedulerDeltaFrames="<<last_decision.difference_frames

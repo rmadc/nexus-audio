@@ -41,17 +41,15 @@ State on 2026-11-29. Evidence is in the
 4. Starting playback takes several seconds.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
-6. **Pause, resume, seek and mid-song start** are done by stopping and starting
-   again. A native speaker has no real pause: pause stops it and HOME remembers
-   the position. Resume, seek and a cast from partway through prepare the song
-   again at that position, so they take about as long as a start (about 9 s).
-   The renderer decodes from the beginning of the song, so a late position may
-   take longer and can exceed the adapter's 28 s limit on a slow download; not
-   measured. The phone accepts pause only after HOME reports the song as
-   playing. Pause was checked on both speakers; resume, seek and mid-song start
-   are covered by unit tests only so far.
-7. A change that gives HOME a timestamp-based first epoch, so clients do not
-   reject it as stale, has not been tested.
+6. **Pause, resume, seek and mid-song start.** Pause holds the speakers: the
+   renderer keeps running with the decoded song and outputs silence. Resume and
+   seek in the same song start again from the new position without a relaunch or
+   download. A new song, a stopped renderer (it ends after 3600 s) or a position
+   not yet decoded needs a full prepare, which launches the renderer and decodes
+   from the beginning of the song; a late position can then exceed the adapter's
+   28 s limit on a slow download (not measured). Each start also waits 1.8 s
+   (3.5 s before 2026-11-29). The phone accepts pause only after HOME reports
+   the song as playing. If a speaker rejects pause, HOME stops all speakers.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up

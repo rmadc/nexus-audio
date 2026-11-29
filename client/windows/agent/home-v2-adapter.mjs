@@ -22,16 +22,17 @@ export function parseRendererTelemetry(line){
  const fields=Object.fromEntries([...line.matchAll(/([A-Za-z][A-Za-z0-9]*)=([^\s]+)/g)].map(x=>[x[1],x[2]]));
  const num=k=>fields[k]===undefined?NaN:Number(fields[k]);
  if(!Number.isFinite(num('songCursorFrames'))||!Number.isFinite(num('songStarted')))return null;
+ const startHomeNs=fields.startHomeNs;
  const started=num('songStarted')===1, position=Math.max(0,num('songCursorFrames')/48000);
  const duration=Number.isFinite(num('streamSamples'))&&num('streamDone')===1?Math.max(0,num('streamSamples')/48000):0;
- return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit')};
+ return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
 }
 
 const json=(res,status,obj)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(obj));};
 // A backend-neutral declaration. Unsupported operations are intentionally false.
 export const NATIVE_CAPABILITIES=Object.freeze({
  protocol:'nexus-home-v2-adapter-preview', protocolVersion:1, family:'native-audio', output:'wasapi',
- commands:{prepare:true,startAt:true,stop:true,volume:true,pause:false,resume:false,seek:false,play:false},
+ commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,resume:false,seek:false,play:false},
  synchronization:{authority:'home',strategy:'client-managed',homeMonotonicClock:true,localDriftCorrection:true,
    preciseAcousticLatency:false,fixedDelayManagedByHome:true},
  observations:{playing:true,timeupdate:true,ended:false,enabledByDefault:false}
@@ -67,6 +68,8 @@ export class Adapter {
    if(!this.observationUrl)return null;
    if(!this.current.videoId||this.current.epoch<0||this.current.phase!=='PLAYING')return null;
    const t=this.rendererTelemetry;if(!t?.started||!t.clockReady)return null;
+   // After a resume or seek, older lines still describe the previous start.
+   if(t.startHomeNs!==undefined&&t.startHomeNs!==this.current.startHomeNs)return null;
    const event=this.observedPlaying?'timeupdate':'playing';
    const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false};
    const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
@@ -75,6 +78,12 @@ export class Adapter {
    if(!answer.ignored)this.observedPlaying=true;return {payload,answer};
  }
 
+ canReuse(videoId,positionMs){
+   const status=this.status,t=this.rendererTelemetry;
+   if(this.current.videoId!==videoId||!status?.rendererAlive||!['READY','PLAYING','PAUSED'].includes(status.phase)||!this.readyState||!t)return false;
+   const wanted=positionMs*48;
+   return t.streamDone?t.decodedSamples>wanted:t.decodedSamples>=wanted+48000;
+ }
  invoke(action,args={}){
    const script=path.join(this.opt.lab,'nexus-agent-command.ps1');
    const argv=['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Action',action];
@@ -90,7 +99,7 @@ export class Adapter {
  async agentAccept(action,args={}){
    this.ps(action,args);
    const started=ms();
-   while(ms()-started<7000){const s=this.status;if(s&&s.phase==='ERROR')throw Error(s.error||'Native player failed');if(s&&s.phase!=='IDLE'&&action==='PREPARE'&&s.track===args.track)return;if(s&&action==='START'&&s.phase==='PLAYING')return;if(s&&action==='STOP'&&s.phase==='IDLE')return;
+   while(ms()-started<7000){const s=this.status;if(s&&s.phase==='ERROR')throw Error(s.error||'Native player failed');if(s&&s.phase!=='IDLE'&&action==='PREPARE'&&s.track===args.track)return;if(s&&action==='START'&&s.phase==='PLAYING')return;if(s&&action==='PAUSE'&&(s.phase==='PAUSED'||s.phase==='READY'))return;if(s&&action==='STOP'&&s.phase==='IDLE')return;
     if(s&&action==='GAIN'&&Math.abs(s.gain-args.gain)<0.0001)return;await sleep(100);}
    throw Error(`Agent failed to acknowledge ${action}`);
  }
@@ -112,6 +121,12 @@ export class Adapter {
     if(!Number.isInteger(args.epoch))throw Error('Invalid epoch');
     const positionMs=startPositionMs(args.position);
     if(args.epoch<this.current.epoch)throw Error('Stale epoch');
+    if(this.canReuse(args.videoId,positionMs)){
+      // The song is already decoded in a running renderer: only hold it.
+      await this.agentAccept('PAUSE');
+      this.current={...this.current,epoch:args.epoch,positionMs,phase:'READY'};this.observedPlaying=false;this.telemetryEpoch=args.epoch;
+      return {ok:true,ready:true,reused:true};
+    }
     this.current={...this.current,videoId:args.videoId,epoch:args.epoch,positionMs,phase:'PREPARING'};this.observedPlaying=false;this.telemetryEpoch=args.epoch;this.preparedAtMs=ms();
     await this.agentAccept('PREPARE',{track:args.videoId,volume:0.05,positionMs});
     await this.agentAccept('GAIN',{gain:this.current.muted?0:this.current.volume});
@@ -131,15 +146,22 @@ export class Adapter {
     // only used for a short relative interval, never for cross-PC sync.
     const mapped=mapNativeStart({atMs:args.at,nowMs:ms(),readyHomeNs:ready.homeNs,readyAgeMs:ms()-ready.writtenAtMs});
     const homeNs=BigInt(mapped.homeNs);
-    await this.agentAccept('START',{homeNs:homeNs.toString()});
+    await this.agentAccept('START',{homeNs:homeNs.toString(),positionMs:this.current.positionMs||0});
     this.current.phase='PLAYING';this.current.startHomeNs=homeNs.toString();
     return {ok:true,scheduled:true,homeNs:homeNs.toString(),estimatedTimingErrorMs:'marker-write jitter uncalibrated'};
+  }
+  if(action==='pause'){
+    // Nothing to hold when no renderer is loaded.
+    if(['READY','PLAYING','PAUSED'].includes(this.current.phase)&&this.status?.rendererAlive){
+      await this.agentAccept('PAUSE');this.current.phase='PAUSED';this.observedPlaying=false;
+    }
+    return {ok:true};
   }
   if(action==='stop'){
     await this.agentAccept('STOP');this.current.phase='IDLE';this.observedPlaying=false;return {ok:true};
   }
   // Honest failure prevents HOME from assuming successful pause/seek/resume.
-  if(['pause','seek','resume','play'].includes(action))throw Error(`${action} requires native transport controls; not implemented`);
+  if(['seek','resume','play'].includes(action))throw Error(`${action} requires native transport controls; not implemented`);
   throw Error(`Unsupported HOME action ${action}`);
  }
  handle(req,res){

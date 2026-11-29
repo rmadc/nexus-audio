@@ -16,6 +16,8 @@ function Write-Status {
   $buffered=Test-Path -LiteralPath $ready
   $alive=($null -ne $child -and -not $child.HasExited)
   if ($phase -eq 'PREPARING' -and $buffered) {$script:phase='READY'}
+  # A paused renderer ends after its run limit; that is not a failure.
+  if ($phase -eq 'PAUSED' -and !$alive) {$script:phase='IDLE';$script:track=''}
   if ($phase -in @('PREPARING','READY','PLAYING') -and !$alive) {
      $script:phase='ERROR';$script:lastError='Renderer exited unexpectedly; inspect m28-stream log'
   }
@@ -60,10 +62,11 @@ try {
           $child=Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$encoded)
         }
         'START' {
-          if ($phase -ne 'READY' -or !(Test-Path -LiteralPath $ready)) {throw 'START requires READY renderer'}
+          if ($phase -notin @('READY','PAUSED') -or !(Test-Path -LiteralPath $ready)) {throw 'START requires READY or PAUSED renderer'}
           $homeNs=[long]$request.homeNs
           if ($homeNs -le 0){throw 'Invalid HOME epoch'}
-          "NS $homeNs" | Set-Content -LiteralPath $start -Encoding ASCII -NoNewline
+          $startMs=if($request.positionMs){[long]$request.positionMs}else{0}
+          "NS $homeNs $startMs ;" | Set-Content -LiteralPath $start -Encoding ASCII -NoNewline
           $phase='PLAYING'
         }
         'GAIN' {
@@ -73,6 +76,14 @@ try {
           $tmpGain="$gainFile.tmp"
           "GAIN $value" | Set-Content -LiteralPath $tmpGain -Encoding ASCII
           Move-Item -LiteralPath $tmpGain -Destination $gainFile -Force
+        }
+        'PAUSE' {
+          if ($phase -notin @('READY','PLAYING','PAUSED')) {throw 'PAUSE requires a loaded renderer'}
+          # Before the first start there is nothing to hold.
+          if ($phase -ne 'READY') {
+            'HOLD ;' | Set-Content -LiteralPath $start -Encoding ASCII -NoNewline
+            $phase='PAUSED'
+          }
         }
         'STOP' {Stop-Renderer;$phase='IDLE';$track=''}
         'STATUS' { }
