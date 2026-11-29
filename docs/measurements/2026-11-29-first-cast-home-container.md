@@ -97,3 +97,31 @@ commands on INTEL during part of this cast, which may have added load.
 
 Phase error comes from each renderer's `songPhaseErrorMs` and is measured against
 that client's own target. It does not show the offset between the speakers.
+
+## After a reboot of INTEL
+
+The first attempts failed: one with INTEL's `Renderer exited unexpectedly`, and
+one that HOME stopped itself because it ignored INTEL's reports (known issue
+3c). With HOME `7a66a6b` a song played and was paused from the phone after
+about 57 s.
+
+| 20:38 UTC playback | INTEL | THINKPAD |
+|---|---|---|
+| Telemetry analyzed | 57 s | 162 s |
+| Lines losing more than 5 ms of audio | 0 | 0 |
+| Largest phase error | 0.3 ms | 0.8 ms |
+
+INTEL's start value was 0.71 ms later than THINKPAD's. The INTEL stalls did not
+appear. The run is short and single, so this does not show that the reboot
+removed them. HOME's deployment had also cleared its stored sequences, so this
+run does not test the 3c fix.
+
+**Pause did not stop THINKPAD.** HOME's `stop` failed with `Native THINKPAD
+capability probe failed: The operation was aborted due to timeout`. INTEL
+stopped; THINKPAD kept playing until its renderer was force-killed, about
+105 s of song later. Its adapter task had stopped with result 1, with no error
+in the adapter log. HOME had first accepted a `playing` report from it about
+47 s into the song. From INTEL, the adapter timed out and ping got no reply;
+SSH connected slowly, and THINKPAD reported 99% Wi-Fi signal. The cause is
+unknown. The task was started again, and one `stop` returned the old error and
+left the adapter idle.

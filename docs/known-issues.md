@@ -57,6 +57,10 @@ State on 2026-11-29. Evidence is in the
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up
     to 3600 s unless told otherwise.
+    On 2026-11-29 it happened again after a phone pause: HOME's capability probe
+    of THINKPAD timed out, HOME did not retry the stop, and THINKPAD played on
+    until its renderer was killed. Its adapter task had stopped with result 1.
+    [Record](measurements/2026-11-29-first-cast-home-container.md).
 7b. **Both adapter tasks stopped during that playback**, with task result 0 on
     INTEL (THINKPAD's result was not read). Cause unknown. Starting the tasks
     again restored them.
