@@ -362,7 +362,7 @@ function logPrepend(column,e,isNew=false){
  if(!following)list.scrollTop+=list.scrollHeight-height;
 }
 function addLogEvents(events,isNew=false){
- for(const source of ['HOME','CLOCK',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
+ for(const source of ['CLOCK','HOME',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
  for(const e of events){
   const column=logColumn(e.source);
   logEvents.push(e);
