@@ -70,16 +70,25 @@ int main() {
   g.render(b,480,2,start,true);
   g.render(b,480,2,start+10e6,true);
   g.render(b,480,2,start+20e6+100e6,true);
-  require(g.stats().muted&&g.stats().gate_mutes==1,"a 100 ms error must mute");
+  g.render(b,480,2,start+30e6+100e6,true);
+  require(!g.stats().muted,"two bad blocks are not enough to mute");
+  g.render(b,480,2,start+40e6+100e6,true);
+  require(g.stats().muted&&g.stats().gate_mutes==1,"a lasting 100 ms error must mute");
   require(near(g.stats().peak_error_ms,100,0.1),"the peak records the error that muted");
   g.reset_peak();require(g.stats().peak_error_ms==0,"the peak resets");
   require(near(b[2*479],0,1e-6),"output is silent by the end of the fade");
-  for(int i=3;i<=40;++i){
+  for(int i=5;i<=45;++i){
    g.render(b,480,2,start+i*10e6+100e6,true);
-   if(i<20)require(near(b[2*479],0,1e-6),"stays silent until stable");
+   if(i<22)require(near(b[2*479],0,1e-6),"stays silent until stable");
   }
   require(!g.stats().muted&&near(b[0],.4f,1e-4),"unmutes once in sync");
-  require(near(g.stats().position_frames,(0.41+0.1)*48000,50),"cursor is at the right place");
+  require(near(g.stats().position_frames,(0.46+0.1)*48000,50),"cursor is at the right place");
+ }
+ // A single wild reading does not mute.
+ {
+  nexus::ContinuousSongRenderer spike(constant,start_id,1.0);
+  for(int i=0;i<60;++i)spike.render(b,480,2,start+i*10e6+(i==20?40e6:0),true);
+  require(spike.stats().gate_mutes==0,"one noisy block must not mute");
  }
  // A late join starts at the right place in the song, without catching up.
  {

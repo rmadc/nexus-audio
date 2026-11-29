@@ -85,7 +85,7 @@ static HANDLE child_job(){
 }
 class StreamDecoder {
  public:
-  StreamDecoder(nexus::StreamingPcm& output,const std::string& track):buffer_(output){
+  StreamDecoder(nexus::StreamingPcm& output,const std::string& track,bool visionos=true):buffer_(output){
     if(track.find('"')!=std::string::npos || track.find('\n')!=std::string::npos || track.find('\r')!=std::string::npos)
       throw std::runtime_error("Invalid track argument");
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
@@ -118,7 +118,8 @@ class StreamDecoder {
     // -o - emits media bytes on stdout progressively, not a completed file.
     // --no-simulate and -f audio-only ensure an actual download, not URLs.
     // The default clients start slower; some versions also add a 5 s ad wait.
-    std::string yt="yt-dlp --no-playlist --no-warnings --quiet --extractor-args youtube:player_client=visionos -f \"bestaudio\" -o - \""+url+"\"";
+    const std::string client=visionos?" --extractor-args youtube:player_client=visionos":"";
+    std::string yt="yt-dlp --no-playlist --no-warnings --quiet"+client+" -f \"bestaudio\" -o - \""+url+"\"";
     HANDLE no_input=CreateFileA("NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
     bool y_ok=spawn(yt,no_input,download_write,y);
     if(no_input!=INVALID_HANDLE_VALUE)CloseHandle(no_input);
@@ -295,9 +296,20 @@ int main(int argc,char**argv){try{
      g_pipe->send(std::string("{\"type\":\"state\",\"state\":\"")+state+"\",\"samples\":"+std::to_string(decoder->received_samples())
        +",\"streamDone\":"+(decoder->done()?"true":"false")+"}",true);
    };
-   while(run && decoder->received_samples()<wanted && !decoder->done() && std::chrono::steady_clock::now()<deadline){
-     if(g_pipe&&std::chrono::steady_clock::now()>=next_state){report("loading");next_state+=std::chrono::milliseconds(500);}
-     std::this_thread::sleep_for(std::chrono::milliseconds(25));
+   const auto prebuffer=[&]{
+     while(run && decoder->received_samples()<wanted && !decoder->done() && std::chrono::steady_clock::now()<deadline){
+       if(g_pipe&&std::chrono::steady_clock::now()>=next_state){report("loading");next_state+=std::chrono::milliseconds(500);}
+       std::this_thread::sleep_for(std::chrono::milliseconds(25));
+     }
+   };
+   prebuffer();
+   if(run&&decoder->done()&&decoder->received_samples()==0){
+     // Some songs give nothing through the faster client. yt-dlp's own choice
+     // is slower, sometimes by several seconds, but may still play them.
+     keep_failure("no audio through the visionos client; retrying with yt-dlp's default clients");
+     decoder.reset();streaming_pcm.reset();
+     decoder=std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,false);
+     prebuffer();
    }
    if(!run)return 0;
    detail<<"STREAM_PREBUFFER samples="<<decoder->received_samples()<<" ytExit="<<decoder->yt_exit()<<" ffExit="<<decoder->ff_exit()<<"\n";detail.flush();

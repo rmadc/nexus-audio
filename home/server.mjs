@@ -77,6 +77,20 @@ async function sendVolume(c){
  return answer;
 }
 const rendererGain={};
+let runningGroup=null;
+// A few seconds into a song, the speakers load the next one in the queue, so
+// that moving to it does not wait for the download.
+function schedulePreload(epoch,ids){
+ setTimeout(()=>{
+  if(playback.epoch!==epoch)return;
+  const queue=homePlayer.queue.getState();
+  const videoId=(queue.next||queue.autoplay)?.id;
+  if(!videoId||videoId===playback.videoId)return;
+  for(const c of selectedClients().filter(c=>ids.includes(c.id)))
+   apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
+    e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
+ },4000).unref();
+}
 
 const confirmations=new Map();
 let groupHealth={ok:true,phase:'idle',failures:[],epoch:0};
@@ -197,6 +211,8 @@ function queueDispatch(action,args={}) {
           groupHealth={ok:!failures.length,phase:'starting',epoch:args.epoch,failures,at:nativeResult.at};
           if(failures.length)emit('speaker-start-failed',{failures});
           for(const c of selected)if(!nativeResult.started.includes(c.id))retryStop(c);
+          runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,since:Date.now(),attempts:new Map(),joining:new Set()};
+          schedulePreload(args.epoch,nativeResult.started);
           emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
           return true;
         }catch(e){console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
@@ -587,7 +603,7 @@ const server=http.createServer(async(req,res)=>{
     const allowedEvents=new Set(['playing','pause','ended','timeupdate','seeking','seeked','loadedmetadata','durationchange','track-change']);
     const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{11}$/.test(value);
     if(!validId(incoming.videoId)||!Number.isInteger(incoming.epoch)||!Number.isInteger(incoming.sequence)||!allowedEvents.has(incoming.event)||!Number.isFinite(incoming.position)||!Number.isFinite(incoming.duration)){json(res,400,{ok:false,error:'Invalid observation'});return;}
-    if(incoming.epoch!==playback.epoch){eventLog.change(`stale:${client.id}`,client.id,`report ignored: old playback ${incoming.epoch}`,'warn');json(res,200,{ok:true,ignored:'stale-epoch'});return;}
+    if(incoming.epoch!==playback.epoch){eventLog.change(`stale:${client.id}`,client.id,`late report from the replaced playback ${incoming.epoch}, ignored`,'info');json(res,200,{ok:true,ignored:'stale-epoch'});return;}
     // A restarted adapter counts from 1 again, so only compare within one playback.
     const previous=lastObservationSequence.get(incoming.clientId);
     if(previous?.epoch===incoming.epoch&&incoming.sequence<=previous.sequence){eventLog.change(`duplicate:${client.id}`,client.id,`report ignored as duplicate, playback ${incoming.epoch}`,'warn');json(res,200,{ok:true,ignored:'duplicate'});return;}
@@ -778,7 +794,8 @@ const server=http.createServer(async(req,res)=>{
       }
     }
     const added=next.clients.filter(c=>c.selected&&!before.get(c.id)?.selected);
-    if(playback.videoId && !playback.paused){
+    // Native speakers are brought in by keepGroupComplete.
+    if(playback.videoId && !playback.paused && !nativeSelected()){
       for(const c of added)void joinSpeaker(c,playback.epoch,playback.videoId);
     }
     return;
@@ -791,6 +808,30 @@ server.listen(port,'0.0.0.0',()=>console.log(`HOME v2 preview http://<pi-ip>:${p
 // Keep clock estimates fresh independently of track changes. One lightweight
 // 3-probe calibration per selected client every 45 seconds; never block playback.
 let clockRefreshRunning=false;
+// A selected speaker that is not reporting a running playback (just selected,
+// or it failed) is brought in, at most three times per start.
+async function keepGroupComplete(){
+ const session=runningGroup;
+ const current=()=>runningGroup===session&&playback.epoch===session.epoch&&!playback.paused&&!playback.starting;
+ if(!session||!nativeSelected()||!current()||Date.now()-session.since<8000)return;
+ const selected=selectedClients();
+ const reporting=c=>{const last=clientTiming[c.id]?.last;return last?.epoch===session.epoch&&Date.now()-last.receivedAt<8000;};
+ const present=selected.filter(reporting);
+ // With nobody reporting there is nothing to join, as at the end of a song.
+ if(!present.length)return;
+ if(!present.some(c=>c.id===leaderId))leaderId=present[0].id;
+ for(const c of selected){
+  if(reporting(c)||session.joining.has(c.id))continue;
+  const tried=session.attempts.get(c.id)||{count:0,at:0};
+  if(tried.count>=3||Date.now()-tried.at<15000)continue;
+  session.attempts.set(c.id,{count:tried.count+1,at:Date.now()});session.joining.add(c.id);stopRetries.delete(c.id);
+  eventLog.add(c.id,`joining the running playback, attempt ${tried.count+1} of 3`);
+  nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:current})
+   .then(()=>eventLog.add(c.id,'joined the running playback'),e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))
+   .finally(()=>session.joining.delete(c.id));
+ }
+}
+setInterval(()=>void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error')),3000).unref();
 const clockRefreshTimer=setInterval(async()=>{
  if(clockRefreshRunning||closing)return;
  const selected=selectedClients();

@@ -104,3 +104,15 @@ test('preflight reports a missing renderer and never pretends to be ready',()=>{
  const p=new Adapter({lab:'/nonexistent-nexus-preflight-path'}).preflight;
  assert.equal(p.readyForIntegration,false);assert.equal(p.items.nativePlayer.ok,false);assert.equal(p.items.audioDevice.ok,false);
 });
+
+test('the next song is loaded ahead and used by its prepare; a stop keeps it',async()=>{
+ const r=rig();try{
+  await r.adapter.command('prepare',{videoId:'abcdefghijk',epoch:1,position:0});
+  assert.equal((await r.adapter.command('preload',{videoId:'nextsongnxt'})).loading,true);
+  assert.equal((await r.adapter.command('preload',{videoId:'nextsongnxt'})).loading,false);
+  assert.equal(r.adapter.current.videoId,'abcdefghijk');assert.notEqual(r.adapter.standby.renderer.logFile,r.adapter.renderer.logFile);
+  await r.adapter.command('stop',{});
+  assert.equal((await r.adapter.command('prepare',{videoId:'nextsongnxt',epoch:2,position:0})).preloaded,true);
+  assert.equal(r.children.length,2);assert.equal(r.adapter.standby,null);
+ }finally{r.clean();}
+});

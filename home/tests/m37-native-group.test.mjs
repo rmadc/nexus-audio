@@ -11,3 +11,12 @@ test('reject duplicate client registration',async()=>{const r=rig();await assert
 test('reject chromium member without audio commands',async()=>{const r=rig();r.backends.resolve=async c=>c.id==='THINKPAD'?{family:'chromium',commands:{}}:{family:'native-audio',commands:{prepare:true,startAt:true,stop:true,volume:true}};await assert.rejects(createNativeGroup({clockNs:async()=>1000000000n,backends:r.backends}).start({clients,videoId:'DpNa6b61daw',epoch:5}),/not Native Audio/);assert.equal(r.calls.filter(c=>c.action==='startAt').length,0)});
 
 test('a speaker that does not answer is left out and the other starts',async()=>{const r=rig();const resolve=r.backends.resolve;r.backends.resolve=async c=>{if(c.id==='INTEL')throw Error('timeout');return resolve(c);};const result=await createNativeGroup({clockNs:async()=>1000000000n,backends:r.backends}).start({clients,videoId:'DpNa6b61daw',epoch:5});assert.deepEqual(result.started,['THINKPAD']);assert.deepEqual(r.calls.filter(c=>c.action==='prepare').map(c=>c.id),['THINKPAD'])});
+
+test('a speaker joins a running playback with the same start, and is stopped if playback changed',async()=>{
+ const r=rig();const group=createNativeGroup({clockNs:async()=>1000000000n,backends:r.backends});
+ const session={videoId:'DpNa6b61daw',epoch:5,position:30,at:1,startNs:'1500000000'};
+ await group.join({client:{id:'THINKPAD'},session,volume:{level:50,muted:false},delayMs:10});
+ const start=r.calls.find(c=>c.action==='startAt');assert.equal(start.args.startHomeNs,'1510000000');assert.equal(start.args.position,30);
+ let checks=0;await assert.rejects(group.join({client:{id:'THINKPAD'},session,volume:50,stillCurrent:()=>++checks<4}),/Playback changed/);
+ assert.equal(r.calls.at(-1).action,'stop');
+});

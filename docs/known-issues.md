@@ -119,6 +119,22 @@ State on 2026-11-29. Evidence is in the
     - A new song takes about 4.5 s from the phone's request to the scheduled
       start (one case), about 3.5 s of it preparing. Restarting a loaded song
       prepares in 0.03-0.14 s.
+6c. **Added 2026-11-30, not yet heard.**
+    - The adapter now runs the renderer through its pipes; the PowerShell agent
+      is gone ([architecture](architecture.md#adapter-and-renderer)). This
+      removes 4a and the agent parts of 7a and 7b. Muted test on INTEL: a new
+      song ready in about 3 s, start applied in 31 ms, a seek in 5 plus 8 ms;
+      killing the renderer or the adapter left no process behind.
+    - The mute limit now closes only after about 30 ms over 5 ms.
+    - If the `visionos` client gives no audio, the renderer retries with
+      `yt-dlp`'s default clients.
+    - 4 s into a start, HOME asks the speakers to load the next song in the
+      queue. In the muted test its prepare then took 2 ms. Whether the queue
+      reports the next song during real casts is untested.
+    - A selected speaker that is not reporting joins the running song, at most
+      three times per start. Untested on speakers.
+    - A speaker stops its own audio after 15 s without HOME. This does not help
+      while an adapter is stuck. Untested on speakers.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up

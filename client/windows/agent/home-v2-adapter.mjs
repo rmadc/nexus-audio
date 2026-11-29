@@ -27,7 +27,7 @@ const ACTIVE=['PREPARING','READY','PLAYING','PAUSED'];
 // A backend-neutral declaration. Unsupported operations are intentionally false.
 export const NATIVE_CAPABILITIES=Object.freeze({
  protocol:'nexus-home-v2-adapter-preview', protocolVersion:1, family:'native-audio', output:'wasapi',
- commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,resume:false,seek:false,play:false},
+ commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,preload:true,resume:false,seek:false,play:false},
  synchronization:{authority:'home',strategy:'client-managed',homeMonotonicClock:true,localDriftCorrection:true,
    preciseAcousticLatency:false,fixedDelayManagedByHome:true},
  observations:{playing:true,timeupdate:true,ended:true,enabledByDefault:false}
@@ -37,7 +37,7 @@ export class Adapter {
  constructor(options={}){
   this.opt={...defaults,...options};
   this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,error:''};
-  this.renderer=null;this.busy=Promise.resolve();this.observationSequence=0;this.observedPlaying=false;
+  this.renderer=null;this.standby=null;this.busy=Promise.resolve();this.observationSequence=0;this.observedPlaying=false;
   this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
   this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,args,{stdio:['pipe','pipe','pipe'],windowsHide:true})));
   this.preparedAtMs=0;this.homeSeenAt=0;this.probed=null;this.cancelled=0;
@@ -80,10 +80,13 @@ export class Adapter {
  }
  keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,23)} ${text}\n`);}catch{}}
  launch(videoId,positionMs){
-  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','0.05','--experimental-scheduler','--log',this.logFile,'--pipe'];
+  // Each renderer overwrites its log, so one that is still running keeps its own.
+  const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
+  const logFile=[this.logFile,this.logFile.replace(/\.log$/,'-b.log'),this.logFile.replace(/\.log$/,'-c.log')].find(f=>!used.includes(f));
+  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','0.05','--experimental-scheduler','--log',logFile,'--pipe'];
   if(positionMs>0)args.push('--start-position-ms',String(positionMs));
   fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
-  const renderer=this.spawnRenderer(args);this.renderer=renderer;
+  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;
   renderer.exited.then(code=>this.rendererEnded(renderer,code));
   return renderer;
  }
@@ -96,6 +99,12 @@ export class Adapter {
   this.keepFailure(this.current.error);console.log(this.current.error);
  }
  async endRenderer(){const renderer=this.renderer;this.renderer=null;if(renderer)await renderer.quit();}
+ // The renderer loaded ahead of time for this song, if it can serve it.
+ takeStandby(videoId,positionMs){
+  const standby=this.standby;
+  if(!standby||standby.videoId!==videoId||positionMs!==0||!standby.renderer.alive)return null;
+  this.standby=null;return standby.renderer;
+ }
  // A command the renderer must obey: if it does not answer, it is killed, so
  // that it cannot keep playing.
  async obey(cmd,fields,timeoutMs){
@@ -171,7 +180,8 @@ export class Adapter {
    this.current={...this.current,videoId:args.videoId,epoch:args.epoch,positionMs,phase:'PREPARING',error:''};this.observedPlaying=false;this.preparedAtMs=ms();
    await this.endRenderer();
    if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
-   const renderer=this.launch(args.videoId,positionMs);
+   const loaded=this.takeStandby(args.videoId,positionMs);
+   const renderer=loaded||this.launch(args.videoId,positionMs);this.renderer=renderer;
    try{
     await renderer.send('gain',{value:this.gain},5000);
     // A later start position needs more of the song decoded before ready.
@@ -182,7 +192,16 @@ export class Adapter {
     throw Error(`${error.message}${this.recentFailure}`);
    }
    this.current.phase='READY';
-   return {ok:true,ready:true};
+   return {ok:true,ready:true,preloaded:!!loaded};
+  }
+  if(action==='preload'){
+   // Silent until it is prepared and started. A stop leaves it: the receiver
+   // stops the old song just before it asks for the new one.
+   if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
+   if(args.videoId===this.current.videoId||(this.standby?.videoId===args.videoId&&this.standby.renderer.alive))return {ok:true,loading:false};
+   const old=this.standby;this.standby=null;if(old)await old.renderer.quit();
+   this.standby={videoId:args.videoId,renderer:this.launch(args.videoId,0)};
+   return {ok:true,loading:true};
   }
   if(action==='startAt'){
    if(args.epoch!==this.current.epoch||this.current.phase!=='READY')throw Error('Not READY for requested epoch');

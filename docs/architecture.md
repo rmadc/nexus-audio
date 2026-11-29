@@ -20,7 +20,7 @@
 ```
 
 HOME and the clock server run on the Linux host. The speaker PCs run the client
-scripts from this repository with the lab-built renderer. See [operations](operations.md).
+scripts and the renderer from this repository. See [operations](operations.md).
 
 ## Who is responsible for what
 
@@ -54,7 +54,8 @@ phase-locked loop (PLL).
    plus each speaker's delay, in `startAt`. No client converts it.
 3. The renderer treats it as the moment of the song's first sample. A renderer
    that gets it late starts at the point the song should have reached.
-4. A speaker that fails a step is stopped; the others start.
+4. A speaker that fails a step is stopped; the others start. HOME then tries to
+   bring it into the running song.
 
 **In sync or silent.** Each renderer compares its position with that schedule.
 Beyond 5 ms it fades out, jumps while silent and fades in after 200 ms within

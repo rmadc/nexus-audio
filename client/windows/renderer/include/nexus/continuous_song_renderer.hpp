@@ -15,6 +15,7 @@ namespace nexus {
 // rate but never directly reposition an already running song.
 class StreamingPcm {
  public:
+  void reset(){std::unique_lock<std::shared_mutex> lock(mutex_);pcm_.clear();finished_=false;}
   void append(const float* input,size_t count){
     if(!count)return;
     std::unique_lock<std::shared_mutex> lock(mutex_);
@@ -81,7 +82,9 @@ class ContinuousSongRenderer {
     if(std::abs(stats_.block_error_ms)>std::abs(stats_.peak_error_ms))stats_.peak_error_ms=stats_.block_error_ms;
     if(valid){
       lost_frames_=0;
-      if(std::abs(target-position_)>gate_limit_frames)close_gate("error");
+      // One noisy timing reading is not drift: the error must last.
+      if(std::abs(target-position_)>gate_limit_frames){if(++over_blocks_>=gate_confirm_blocks)close_gate("error");}
+      else over_blocks_=0;
       if(hold_frames_>0&&envelope_<1e-6L&&std::abs(target-position_)>48.L){position_=target;correction_=0;}
     }else{
       lost_frames_+=frames;
@@ -146,10 +149,12 @@ class ContinuousSongRenderer {
   void reset_peak(){stats_.peak_error_ms=0;}
   static constexpr long double gate_limit_frames=240.L;   // 5 ms
   static constexpr size_t gate_hold_frames=9600;           // 200 ms in sync before unmuting
+  static constexpr int gate_confirm_blocks=3;              // about 30 ms over the limit before muting
   static constexpr size_t clock_loss_limit_frames=96000;   // 2 s without a usable clock
  private:
   void close_gate(const char* reason){if(hold_frames_==0){++stats_.gate_mutes;stats_.mute_reason=reason;}hold_frames_=gate_hold_frames;}
   size_t hold_frames_=0,lost_frames_=0;
+  int over_blocks_=0;
   long double envelope_=1;
   static void silence(float* dst,size_t frames,unsigned channels){std::fill_n(dst,frames*channels,0.0f);}
   const std::vector<float> empty_pcm_{};

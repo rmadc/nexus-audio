@@ -50,6 +50,7 @@ export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new P
    // The start is a time on the clock server, the same for every speaker, plus
    // that speaker's own delay. One that gets it late joins in step.
    const startNs=(await clockNs())+BigInt(Math.round(startLeadMs*1e6));
+   state.startNs=String(startNs);state.position=position;
    const at=clock()+startLeadMs;
    state.phase='COMMITTING';state.at=at; console.log('HOME native timing:',JSON.stringify({phase:'committing',at:clock(),scheduledAt:at}));
    const commits=await Promise.allSettled(playing.map(c=>backends.dispatch(c,'startAt',{epoch,at,position,startHomeNs:String(startNs+BigInt(Math.round((fixedDelayMsById[c.id]||0)*1e6)))})));
@@ -59,5 +60,18 @@ export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new P
   }catch(e){state.phase='ROLLBACK';const stopResults=await stopAll(members);throw new GroupStartError(e.message,{...(e.details||{}),rollback:stopResults.map((r,i)=>({id:members[i].id,ok:r.status==='fulfilled'&&r.value?.ok===true}))});}
   finally{active=false;}
  }
- return Object.freeze({start,stop:async clients=>{if(!distinct(clients))throw new GroupStartError('Invalid stop group');return stopAll(clients);}});
+ // Brings one speaker into a playback that is already running. It gets the
+ // same start time, so its renderer joins in step.
+ async function join({client,session,volume,delayMs=0,stillCurrent=()=>true}){
+  const must=async(action,args)=>{if(!stillCurrent())throw new GroupStartError('Playback changed');const r=await backends.dispatch(client,action,args);if(r?.ok!==true)throw new GroupStartError(`${action} not acknowledged`);return r;};
+  try{
+   await backends.resolve(client,{refresh:true});
+   await must('prepare',{videoId:session.videoId,epoch:session.epoch,position:session.position});
+   await must('volume',{volume:normalizeHomeVolume(volume)});
+   await must('startAt',{epoch:session.epoch,at:session.at,position:session.position,startHomeNs:String(BigInt(session.startNs)+BigInt(Math.round(delayMs*1e6)))});
+   // A pause or a new song may have arrived while the start was on its way.
+   if(!stillCurrent())throw new GroupStartError('Playback changed');
+  }catch(e){await stopAll([client]);throw e;}
+ }
+ return Object.freeze({start,join,stop:async clients=>{if(!distinct(clients))throw new GroupStartError('Invalid stop group');return stopAll(clients);}});
 }
