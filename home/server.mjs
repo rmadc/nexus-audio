@@ -39,6 +39,8 @@ function validate(body){
   return {clients:body.clients.map(c=>{
     if(!validId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
     ids.add(c.id);
+    // A page loaded before an update would have its changes silently ignored.
+    if('volumeDb' in c)throw Error('This page is out of date. Reload it (Ctrl+F5) and try again.');
     // Percentage points added to the phone's volume.
     const volumeOffset=c.volumeOffset===undefined?0:c.volumeOffset;
     const muted=c.muted===undefined?false:c.muted;
@@ -801,6 +803,12 @@ const server=http.createServer(async(req,res)=>{
     for(const prior of before.values())if(prior.selected&&!next.clients.find(c=>c.id===prior.id&&c.selected)){
       joinsInFlight.delete(prior.id);
       void apiClient(prior,'stop',{epoch:playback.epoch}).catch(e=>console.warn('Nexus stop:',prior.id,e.message));
+    }
+    // What each save changed, so a press with no effect is visible too.
+    for(const c of next.clients){
+      const old=before.get(c.id);if(!old)continue;
+      const changes=['selected','delayMs','volumeOffset','muted'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
+      if(changes.length)eventLog.add(c.id,`setting changed: ${changes.join(', ')}`);
     }
     // Apply gain/mute immediately. The desired settings persist in home-config.json.
     // No restart/rejoin is necessary just to mute or calibrate volume.

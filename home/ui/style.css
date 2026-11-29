@@ -218,3 +218,5 @@ body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
    system asks for reduced motion, which the rule above would otherwise stop. */
 .log-row.log-new{animation:log-flash 5s ease-out}@keyframes log-flash{0%,40%{background-color:#c4e0ff}}
 @media(prefers-reduced-motion:reduce){.log-row.log-new{animation:log-flash 5s ease-out!important}}
+/* A button that can do nothing must look like it. */
+.bias-control button:disabled{opacity:.3;cursor:default;box-shadow:none}
