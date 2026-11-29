@@ -38,8 +38,11 @@ State on 2026-11-29. Evidence is in the
 7c. **A command right after an agent error can report the old error.** A `stop`
     returned HTTP 409 with the previous error, although the agent then went
     idle. Likely a race in `agentAccept`; the same may affect `prepare`.
-7d. **A cursor keeps moving until it leaves the screen** (user report, seen
-    before). Which screen is not yet recorded.
+7d. **The progress bar in ReVanced on the phone keeps moving until it leaves the
+    screen** (user report, seen before). Not reproduced or diagnosed. Lead from
+    the code: HOME advances the position with elapsed time while not paused, and
+    caps it only when the song duration is above 0 (`currentPosition` in
+    `home/server.mjs`). Whether the duration was missing is not known.
 
 ## Running from this repository
 
