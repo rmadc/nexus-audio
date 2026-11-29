@@ -81,6 +81,11 @@ The volume `nexus-audio_home-data` (`/data`) holds the pairing state and
 file alone, so change clients in the dashboard. Removing the volume unpairs HOME.
 Pairing state from older installations was not copied.
 
+HOME's saved screen and device IDs stayed the same across a container restart
+(2026-11-29, hashes compared). The code on the dashboard changes about every
+5 minutes and is only for linking. Whether the phone can reconnect after a
+restart without a new code is not verified.
+
 HOME needs only TCP 32127 inbound; pairing by TV code connects out to YouTube.
 It does not start the cast library's DIAL server, so 3000/TCP and 1900/UDP are
 not used and the phone does not find HOME by itself.
