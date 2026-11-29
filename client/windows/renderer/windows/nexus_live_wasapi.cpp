@@ -16,6 +16,7 @@
 #include "nexus/timestamp_alignment.hpp"
 #include "nexus/experimental_scheduler.hpp"
 #include <atomic>
+#include <deque>
 #include <csignal>
 #include <cmath>
 #include <cstdint>
@@ -334,6 +335,10 @@ int main(int argc,char**argv){try{
   });
  }
  struct TransportStop {std::atomic<bool>& running;std::thread& thread;~TransportStop(){running=false;if(thread.joinable())thread.join();}} transport_stop{transport_running,transport_monitor};
+ // For each new mute: three blocks before it, the one that caused it and eight
+ // after, each as error ms / ms since the previous wake-up / queued frames.
+ std::deque<std::string> gate_recent;std::string gate_trace="none",gate_capture;
+ uint64_t gate_seen=0,gate_trace_mute=0,gate_capture_mute=0;int gate_remaining=0;int64_t previous_wake_ns=0;
  Session session{client.Get(),false};session.start();
  while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
   DWORD w=WaitForSingleObject(event.h,250);
@@ -395,7 +400,24 @@ int main(int argc,char**argv){try{
     const double first_local_ns=static_cast<double>(sampled_local_ns)+(decision.active_queue_frames*1e9/rate);
     const double first_home_ns=valid?snap.map.to_home_ns(static_cast<int64_t>(first_local_ns)):0.0;
     if(held&&!fade_out)std::fill_n(dst,static_cast<size_t>(fill)*channels,0.0f);
-    else song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
+    else{
+     song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
+     const auto s=song_renderer->stats();
+     std::ostringstream sample;sample<<std::fixed<<std::setprecision(2)<<s.block_error_ms<<'/'
+       <<(previous_wake_ns?(sampled_local_ns-previous_wake_ns)/1e6:0.0)<<'/'<<padding;
+     if(s.gate_mutes<gate_seen)gate_seen=0; // a new start has a new cursor
+     if(s.gate_mutes>gate_seen){
+      gate_seen=s.gate_mutes;
+      if(!gate_remaining){gate_capture.clear();for(const auto& x:gate_recent)gate_capture+=x+",";gate_capture_mute=s.gate_mutes;gate_remaining=9;}
+     }
+     if(gate_remaining){
+      gate_capture+=sample.str();
+      if(--gate_remaining){gate_capture+=",";}
+      else{gate_trace=gate_capture;gate_trace_mute=gate_capture_mute;detail<<"GATE mute="<<gate_trace_mute<<" startHomeNs="<<playing_home_ns<<" trace="<<gate_trace<<"\n";}
+     }
+     gate_recent.push_back(sample.str());if(gate_recent.size()>3)gate_recent.pop_front();
+    }
+    previous_wake_ns=sampled_local_ns;
     if(fade_out){
      // Ramp the last block down, so a pause does not click.
      for(UINT32 i=0;i<fill;i++)for(UINT32 c=0;c<channels;c++)dst[static_cast<size_t>(i)*channels+c]*=1.0f-static_cast<float>(i+1)/static_cast<float>(fill);
@@ -529,6 +551,9 @@ int main(int argc,char**argv){try{
     <<" startHomeNs="<<playing_home_ns
     <<" gateMuted="<<song_renderer->stats().muted
     <<" gateMutes="<<song_renderer->stats().gate_mutes
+    <<" songPeakErrorMs="<<song_renderer->stats().peak_error_ms
+    <<" gateTraceMute="<<gate_trace_mute
+    <<" gateTrace="<<gate_trace
     <<" transportHeld="<<held
     <<" schedulerMode="<<last_decision.reason
     <<" schedulerCalibrated="<<last_decision.calibrated

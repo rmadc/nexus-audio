@@ -23,7 +23,7 @@ export function parseRendererTelemetry(line){
  const startHomeNs=fields.startHomeNs;
  const started=num('songStarted')===1, position=Math.max(0,num('songCursorFrames')/48000);
  const duration=Number.isFinite(num('streamSamples'))&&num('streamDone')===1?Math.max(0,num('streamSamples')/48000):0;
- return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),errorMs:num('songPhaseErrorMs'),muted:num('gateMuted')===1,mutes:num('gateMutes'),streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
+ return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),errorMs:num('songPhaseErrorMs'),muted:num('gateMuted')===1,mutes:num('gateMutes'),peakMs:num('songPeakErrorMs'),traceMute:num('gateTraceMute'),trace:fields.gateTrace,stamp:fields.utcFiletime100ns,streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
 }
 
 const json=(res,status,obj)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(obj));};
@@ -58,7 +58,14 @@ export class Adapter {
  get rendererLog(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
  get rendererTelemetry(){
    try{if(fs.statSync(this.rendererLog).mtimeMs<this.preparedAtMs)return null;const bytes=fs.readFileSync(this.rendererLog,'utf8');const lines=bytes.trimEnd().split(/\r?\n/);
-     for(let i=lines.length-1;i>=0;i--){const report=parseRendererTelemetry(lines[i]);if(report)return report;}
+     // The newest report, with the largest error of all reports not yet sent.
+     let newest=null;
+     for(let i=lines.length-1;i>=0;i--){const report=parseRendererTelemetry(lines[i]);if(!report)continue;
+       if(!newest){newest=report;if(!this.sentStamp)return newest;continue;}
+       if(report.startHomeNs!==newest.startHomeNs||!report.stamp||BigInt(report.stamp)<=BigInt(this.sentStamp))break;
+       if(Math.abs(report.peakMs)>Math.abs(newest.peakMs))newest.peakMs=report.peakMs;
+     }
+     return newest;
    }catch{} return null;
  }
  // Caller invokes pollObservation periodically; disabled by default until HOME's client identity/address and timing are configured.
@@ -69,11 +76,11 @@ export class Adapter {
    // After a resume or seek, older lines still describe the previous start.
    if(t.startHomeNs!==undefined&&t.startHomeNs!==this.current.startHomeNs)return null;
    const event=this.observedPlaying?'timeupdate':'playing';
-   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false,...(Number.isFinite(t.errorMs)?{errorMs:t.errorMs,muted:t.muted,mutes:t.mutes}:{})};
+   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false,...(Number.isFinite(t.errorMs)?{errorMs:t.errorMs,muted:t.muted,mutes:t.mutes}:{}),...(Number.isFinite(t.peakMs)?{peakMs:t.peakMs,traceMute:t.traceMute,trace:t.trace}:{})};
    const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
    if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
    const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
-   if(!answer.ignored)this.observedPlaying=true;return {payload,answer};
+   if(!answer.ignored){this.observedPlaying=true;this.sentStamp=t.stamp;}return {payload,answer};
  }
 
  canReuse(videoId,positionMs){

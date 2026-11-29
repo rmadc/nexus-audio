@@ -50,6 +50,9 @@ class ContinuousSongRenderer {
  public:
   struct Stats {
     double position_frames=0, phase_error_ms=0, correction_ppm=0;
+    // The error as measured, before the gate jumps the cursor: for the last
+    // block, and the largest (signed) since reset_peak().
+    double block_error_ms=0, peak_error_ms=0;
     uint64_t resets=0, corrections=0, clock_missing=0, holdover_blocks=0,
              recovery_blocks=0, large_error_blocks=0, gate_mutes=0;
     bool locked=false, started=false, clock_holdover=false, muted=false;
@@ -89,6 +92,8 @@ class ContinuousSongRenderer {
     // to the right place while silent, and it fades in once the error has stayed
     // small. A late join starts at the right place too, so it never catches up
     // audibly.
+    stats_.block_error_ms=valid?static_cast<double>((target-position_)/48.L):0;
+    if(std::abs(stats_.block_error_ms)>std::abs(stats_.peak_error_ms))stats_.peak_error_ms=stats_.block_error_ms;
     if(valid){
       lost_frames_=0;
       if(std::abs(target-position_)>gate_limit_frames)close_gate();
@@ -152,6 +157,7 @@ class ContinuousSongRenderer {
     stats_.muted=hold_frames_>0;
   }
   Stats stats()const{return stats_;}
+  void reset_peak(){stats_.peak_error_ms=0;}
   static constexpr long double gate_limit_frames=240.L;   // 5 ms
   static constexpr size_t gate_hold_frames=9600;           // 200 ms in sync before unmuting
   static constexpr size_t clock_loss_limit_frames=96000;   // 2 s without a usable clock

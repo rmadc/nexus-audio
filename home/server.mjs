@@ -242,7 +242,7 @@ function syncSnapshot(now=Date.now()){
      const valid=age!==null&&age>=0&&age<3500&&sameTrack;
      return {native:true,ageMs:age,position:obs.position,duration:obs.duration,event:obs.event,
        muted:obs.muted,mutes:obs.mutes,correction:t.correction||null,correctionAt:t.lastCorrectionAt||null,
-       driftMs:valid?Math.round(obs.errorMs*100)/100:null,targetDriftMs:0,valid,
+       driftMs:valid?Math.round((Number.isFinite(obs.peakMs)?obs.peakMs:obs.errorMs)*100)/100:null,targetDriftMs:0,valid,
        status:!valid?'stale-telemetry':obs.muted?'muted':Math.abs(obs.errorMs)>=5?'drifting':'in-sync',
        reason:valid?null:'stale-telemetry'};
    }
@@ -566,6 +566,14 @@ const server=http.createServer(async(req,res)=>{
     if(Number.isFinite(incoming.errorMs)){
       Object.assign(measured,{errorMs:incoming.errorMs,muted:incoming.muted===true,mutes:Number(incoming.mutes)||0});
       const before=clientTiming[incoming.clientId]?.last;
+      if(Number.isFinite(incoming.peakMs))measured.peakMs=incoming.peakMs;
+      measured.traceMute=Number(incoming.traceMute)||0;
+      // What the renderer saw around a mute: error, time between its wake-ups
+      // and queued audio, one entry for each 10 ms block.
+      if(measured.traceMute>(before?.epoch===incoming.epoch?before.traceMute||0:0)&&typeof incoming.trace==='string'&&/^[\d./,-]{1,600}$/.test(incoming.trace)){
+        const blocks=incoming.trace.split(',').map(x=>x.split('/'));
+        eventLog.add(client.id,`mute ${measured.traceMute} blocks · error ms ${blocks.map(x=>x[0]).join(' ')} · wake gap ms ${blocks.map(x=>x[1]).join(' ')} · queued frames ${blocks.map(x=>x[2]).join(' ')}`,'error');
+      }
       if(measured.mutes>(before?.epoch===incoming.epoch?before.mutes||0:0)){
         eventLog.add(client.id,`muted to get back in sync (${measured.mutes} in this start)`,'error');
         clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],correction:'muted to resync',lastCorrectionAt:Date.now()};

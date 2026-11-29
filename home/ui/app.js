@@ -251,14 +251,14 @@ function drawScope(){
  const now=Date.now(),pad=43,compact=w<650,rightPad=compact?15:Math.min(175,Math.max(120,w*0.23)),top=15,bottom=h-40,usable=bottom-top;
  const clients=(scopeCurrent.clients||[]).filter(c=>c.selected);
  const vals=clients.flatMap(c=>(scopeHistory.get(c.id)||[]).filter(p=>p.y!==null).map(p=>Math.abs(p.y)));
- const maxVal=Math.max(5,...vals);
+ const maxVal=Math.max(0.2,...vals);
  // Signed logarithmic mapping: linear near zero; logarithmic on either side.
  // Unlike a plain log axis, this supports negative drift and an exact zero line.
- const knee=2,linTicks=[10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
+ const knee=2,linTicks=[0.5,1,2,5,10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
  const range=scopeScaleMode==='symlog'
    ? (linTicks.find(v=>v>=maxVal*1.1)||Math.ceil(maxVal/1000)*1000)
-   : Math.ceil(maxVal*1.1/10)*10;
- $('scope-scale').textContent=`${scopeScaleMode==='symlog'?'SYMMETRIC LOG':'LINEAR'} · ±${range} ms`;
+   : maxVal*1.1;
+ $('scope-scale').textContent=`${scopeScaleMode==='symlog'?'SYMMETRIC LOG':'LINEAR'} · ±${Math.round(range*100)/100} ms`;
  const transform=v=>scopeScaleMode==='symlog'?Math.sign(v)*Math.log1p(Math.abs(v)/knee):v;
  const span=transform(range);
  const plotRight=Math.max(pad+20,w-rightPad);
@@ -266,15 +266,15 @@ function drawScope(){
  const py=v=>top+(span-transform(v))/(2*span)*usable;
  ctx.lineWidth=1;ctx.font='11px monospace';ctx.textAlign='right';
  const tickValues=scopeScaleMode==='symlog'
-   ? [0,1,2,5,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
-   : Array.from({length:11},(_,i)=>i*range/5).filter(v=>v<=range);
+   ? [0,0.2,0.5,1,2,5,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
+   : Array.from({length:6},(_,i)=>i*range/5);
  const ticks=[...tickValues.flatMap(v=>v===0?[0]:[-v,v])].sort((a,b)=>a-b);
  const labelMinimum=14;let lastLabeledY=Infinity;
  for(const tick of ticks){
   const y=py(tick);
   ctx.strokeStyle=tick===0?'#0d5850e6':Math.abs(tick)<=50?'#28353eb0':'#28353e80';
   ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(plotRight,y);ctx.stroke();
-  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#22313d';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
+  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#22313d';ctx.fillText(String(Math.round(tick*100)/100),pad-5,y+3);lastLabeledY=y;}
  }
  ctx.font='10px monospace';ctx.textAlign='center';
  const divisions=scopeWindow===600000?10:scopeWindow===300000?10:scopeWindow===120000?12:12;
@@ -285,7 +285,7 @@ function drawScope(){
  }
 
  ctx.save();ctx.setLineDash([6,4]);ctx.strokeStyle='#b00020';ctx.lineWidth=1;
- for(const limit of [-5,5]){ctx.beginPath();ctx.moveTo(pad,py(limit));ctx.lineTo(plotRight,py(limit));ctx.stroke();}
+ for(const limit of range>=5?[-5,5]:[]){ctx.beginPath();ctx.moveTo(pad,py(limit));ctx.lineTo(plotRight,py(limit));ctx.stroke();}
  ctx.restore();
  clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
   for(const p of pts){if(p.y===null){begun=false;continue;}const x=px(p.x),y=py(p.y);if(!begun){ctx.moveTo(x,y);begun=true;}else ctx.lineTo(x,y);}
@@ -316,7 +316,7 @@ function drawScope(){
 }
 let scopeScaleMode='symlog';
 $('scope-y-mode').addEventListener('change',e=>{scopeScaleMode=e.target.value;drawScope();});
-$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · ms OFF SCHEDULE · MUTES BEYOND ±5`;drawScope();});
+$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · LARGEST ms OFF SCHEDULE PER SECOND · MUTES BEYOND ±5`;drawScope();});
 function expandGraph(yes){
  const shell=$('scope-shell');shell.classList.toggle('is-expanded',yes);
  document.body.classList.toggle('graph-open',yes);
