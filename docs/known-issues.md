@@ -59,7 +59,16 @@ State on 2026-11-29. Evidence is in the
    same length with both clients, `visionos` about 1.1 s sooner to 1 s of
    audio. `XqZsoesa55w` failed with both (`yt-dlp` exit 1 after the `deno`
    error). The renderer source now asks for `visionos` only, with no fallback.
-   It built and its 20 tests passed; it is not deployed or cast.
+   It built and its 20 tests passed. Deployed to both speakers at
+   `5d98a13`; silent PREPARE then took 3.3-3.5 s on INTEL (three runs) and
+   3.6 and 4.1 s on THINKPAD (one in each of two runs). No cast since.
+4a. **The agent can exit during a prepare.** On 2026-11-29 a test script on
+    THINKPAD read `agentstatus.json` every 50 ms, then every 500 ms. Both
+    times the first PREPARE worked and the agent exited at the second; its task
+    result was 1 after the first time and no error was logged. Four prepares
+    without those reads all worked. Likely cause, not captured: replacing the
+    file fails while it is open, and `Write-Status` is outside the error
+    handling. The adapter also reads this file. Not fixed.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
 6. **Pause, resume, seek and mid-song start.** Pause holds the speakers: the
