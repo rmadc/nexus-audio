@@ -61,8 +61,9 @@ task only if the agent script changed. It does not stop a running renderer.
 Installed on 2026-11-29: INTEL at `0f6148a`, THINKPAD at `45ade7a` (the client
 files are the same in both). Both adapters then listened on 32129 and answered
 the HOME container. Install and rollback were tested on a copy of INTEL's client
-folder; no rollback was run on a speaker. Observations reaching the new HOME
-during playback are not verified.
+folder; no rollback was run on a speaker. Observations from both speakers
+reach the new HOME during playback, but its sync monitor cannot use them (known
+issue 3b).
 
 ## HOME
 
@@ -88,7 +89,9 @@ Checked on 2026-11-29: clean build, healthy with a pairing code, no error,
 `/data` identical after a container restart, dashboard reachable from INTEL, and
 both adapters answered the container on 32129. About 75 MiB of memory when idle.
 The other containers kept their IDs and start times. The phone then paired with
-a TV code. Good playback and a host reboot are not verified.
+a TV code. The [first cast](measurements/2026-11-29-first-cast-home-container.md)
+started on both speakers with bad sync. Good playback and a host reboot are not
+verified.
 
 Stop, on `octopi`: `docker stop nexus-audio-home-1`.
 

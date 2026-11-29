@@ -13,6 +13,13 @@ State on 2026-11-29. Evidence is in the
 3. **Phase error spikes on INTEL.** Seen in two playbacks with different clock
    servers: maximum 61.7 and 33.4 ms, rate correction up to 20000 ppm.
    THINKPAD stayed under 0.9 ms in both. Cause unknown.
+   Worst so far in the first
+   [cast through the HOME container](measurements/2026-11-29-first-cast-home-container.md):
+   318 ms, with long stretches at the 20000 ppm limit, and the user heard bad
+   sync. THINKPAD stayed within 0.6 ms.
+3b. **HOME's sync monitor never gets a usable sample.** The adapter sends no
+    `sampledAt`, so HOME marks every native observation `stale-telemetry` and
+    measures no drift.
 3a. **A cast that starts partway through a song fails** with `Native start at
     nonzero position requires seek support`. Seen once; a second attempt
     started.
@@ -25,7 +32,10 @@ State on 2026-11-29. Evidence is in the
 6. Pause, resume, seek and nonzero start positions are not implemented. Seek is
    out of scope for the first release; the others are in it. Until then, pause on
    the phone does not stop the speakers. The change that makes HOME reject them
-   was loaded in the lab HOME but not tested.
+   was loaded in the lab HOME but not tested. Seen with the HOME container:
+   HOME logged `native pause unsupported`, the speakers kept playing and the
+   user could not stop them. The renderers had to be force-killed. HOME then
+   still showed the playback as not paused.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not
    reject it as stale, has not been tested.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
