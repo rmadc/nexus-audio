@@ -62,8 +62,9 @@ State on 2026-11-29. Evidence is in the
    It built and its 20 tests passed. Deployed to both speakers at
    `5d98a13`; silent PREPARE then took 3.3-3.5 s on INTEL (three runs) and
    3.6 and 4.1 s on THINKPAD (one in each of two runs). No cast since.
-4a. **The agent could exit during a prepare** (fixed in source 2026-11-29, not
-    deployed). A test script on THINKPAD read `agentstatus.json` with
+4a. **The agent could exit during a prepare** (fixed 2026-11-29, deployed at
+    `de1eeee`; the same test with 50 ms reads then passed three prepares on
+    each speaker). A test script on THINKPAD read `agent\status.json` with
     `Get-Content`, and the agent exited at the second PREPARE, twice. Replacing
     the file fails while such a reader has it open, and `Write-Status` did not
     catch it. In a scratch folder with that reader, the old agent exited within
