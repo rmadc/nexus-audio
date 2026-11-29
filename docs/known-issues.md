@@ -46,27 +46,37 @@ State on 2026-11-29. Evidence is in the
 
 ## Running from this repository
 
-8. HOME needs `npm ci` and `home-config.json` (see
-   `home/home-config.example.json`) before it starts. It writes pairing state to
-   `home/.home-state/`.
+8. Outside the container, HOME needs `npm ci` before it starts. It writes
+   `.home-state/` and `home-config.json` to `HOME_DATA_DIR`, or to `home/` if
+   that is unset. Without `home-config.json` (see
+   `home/home-config.example.json`) it starts with no clients.
 8a. **Chromium-era code remains in HOME**, for example its sync correction and
    old labels. It shares `server.mjs` with the native path.
 9. **Addresses and identity are hardcoded.**
    `client/windows/agent/play-youtube-stream.ps1` sets the clock host.
-   `start-nexus-adapter.ps1` sets the HOME address and the client ID
-   **`INTEL`**. Do not install it unchanged on another speaker.
+   `start-nexus-adapter.ps1` sets the HOME address (the Linux host) and the
+   client ID **`INTEL`**. Do not install it unchanged on another speaker.
    `home/server.mjs` also contains a default client address.
 10. **No client packaging.** The installer expects one flat folder with
     `bin\nexus-live-wasapi.exe`. This repository does not assemble it.
-11. Only the clock server has a deploy script. No HOME container or CI job
-    exists yet.
+11. The Windows clients have no deploy script. No CI job exists yet.
+11a. **Installed adapters do not report to the new HOME.** On 2026-11-29 the
+    installed launcher on INTEL still set the observation URL to the lab HOME
+    (`192.168.1.37`). THINKPAD's was not read. The repository launcher points at
+    the Linux host, but nothing installs it yet (roadmap step 4). Do not expect
+    correct playback state or next-song from the new HOME until then.
+11b. **The HOME healthcheck needs YouTube.** The container is healthy only while
+    HOME has a pairing code and reports no pairing or receiver error. Without
+    internet access it should turn unhealthy (not tested). Docker does not
+    restart it for that.
 
 ## Housekeeping
 
 12. Version strings are wrong: the renderer reports `M28 0.28.0` and
     `CMakeLists.txt` says `0.26.0`.
 13. HOME's HTTP API has not had a security review. An earlier version of the
-    registration endpoint accepted LAN requests without a token.
+    registration endpoint accepted LAN requests without a token. Anyone who can
+    reach TCP 32127 can read the pairing code from `/api/state`.
 14. `npm ci --omit=dev` in `home/` reported 5 vulnerabilities (2 moderate,
     3 high) on 2026-11-29. Not audited.
 15. `NCLK1` is unauthenticated.

@@ -5,16 +5,19 @@ phone, and several speakers play the same song in sync.
 
 ## Status
 
-**Baseline import. Only the clock server is deployable.** The code was copied
-from a working lab setup. In that setup, ReVanced → HOME → two Windows speakers
-played once on 2026-11-29 (user report). From this repository, only the clock server
-has run on real hardware. The lab HOME and clients have played with it. Read [known issues](docs/known-issues.md) first.
+**HOME and the clock server deploy to the Linux host. The Windows clients do not
+deploy yet.** The code was copied from a working lab setup. In that setup,
+ReVanced → HOME → two Windows speakers played once on 2026-11-29 (user report).
+From this repository, the clock server has served that lab playback. The HOME
+container runs on the host and offers a pairing code; **phone pairing and
+playback with it are not verified**. Read [known issues](docs/known-issues.md)
+first.
 
 ## Components
 
 | Component | Folder | Runs on | Job |
 |---|---|---|---|
-| HOME | [`home/`](home/) | Linux host, Docker (planned) | Phone pairing, queue, playback state, dashboard, tells speakers what to play and when |
+| HOME | [`home/`](home/) | Linux host, Docker | Phone pairing, queue, playback state, dashboard, tells speakers what to play and when |
 | Clock server | [`clock/`](clock/) | Linux host, Docker | Gives all speakers one time reference (`NCLK1` over UDP) |
 | Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | `agent/`: receives commands and controls playback. `renderer/`: plays audio through WASAPI and keeps it in sync |
 

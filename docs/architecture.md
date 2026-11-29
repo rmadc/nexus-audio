@@ -19,8 +19,8 @@
  +--------------------------------------------------+
 ```
 
-This is the target. Today HOME runs on one of the speaker PCs and the clock
-server is not deployed from this repository. See [operations](operations.md).
+HOME and the clock server run on the Linux host. The speaker PCs still run the
+lab installation. See [operations](operations.md).
 
 ## Who is responsible for what
 
