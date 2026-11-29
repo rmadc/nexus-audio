@@ -1,0 +1,13 @@
+# Linux host services. HOME is not containerized yet; see docs/roadmap.md.
+name: nexus-audio
+
+services:
+  clock:
+    build: ./clock
+    image: nexus-clock:${NEXUS_COMMIT:-dev}
+    # Host networking: no NAT between the speakers and the clock (ADR 0002).
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
