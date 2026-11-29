@@ -23,7 +23,7 @@ export function parseRendererTelemetry(line){
  const startHomeNs=fields.startHomeNs;
  const started=num('songStarted')===1, position=Math.max(0,num('songCursorFrames')/48000);
  const duration=Number.isFinite(num('streamSamples'))&&num('streamDone')===1?Math.max(0,num('streamSamples')/48000):0;
- return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),errorMs:num('songPhaseErrorMs'),muted:num('gateMuted')===1,mutes:num('gateMutes'),peakMs:num('songPeakErrorMs'),traceMute:num('gateTraceMute'),trace:fields.gateTrace,stamp:fields.utcFiletime100ns,streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
+ return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),errorMs:num('songPhaseErrorMs'),muted:num('gateMuted')===1,mutes:num('gateMutes'),liveGain:num('liveGain'),peakMs:num('songPeakErrorMs'),traceMute:num('gateTraceMute'),trace:fields.gateTrace,stamp:fields.utcFiletime100ns,streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit'),startHomeNs};
 }
 
 const json=(res,status,obj)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(obj));};
@@ -56,6 +56,13 @@ export class Adapter {
  get readyState(){try{const stat=fs.statSync(this.readyFile);const line=fs.readFileSync(this.readyFile,'utf8');const match=/^READY\s+(\d+)\s+samples=(\d+)/.exec(line);if(!match)return null;return {homeNs:BigInt(match[1]),samples:Number(match[2]),writtenAtMs:stat.mtimeMs};}catch{return null;}}
  get status(){try{return JSON.parse(fs.readFileSync(this.agentFile,'utf8'));}catch{return null;}}
  get rendererLog(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
+ // The last lines the renderer, yt-dlp or ffmpeg left during this prepare.
+ get recentFailure(){
+   try{const file=path.join(this.opt.lab,'logs','renderer-errors.log');if(fs.statSync(file).mtimeMs<this.preparedAtMs)return '';
+     const lines=fs.readFileSync(file,'utf8').trimEnd().split(/\r?\n/).filter(line=>/error|exit code/i.test(line));
+     return lines.length?` | ${lines.slice(-2).join(' | ').slice(0,300)}`:'';
+   }catch{return '';}
+ }
  get rendererTelemetry(){
    try{if(fs.statSync(this.rendererLog).mtimeMs<this.preparedAtMs)return null;const bytes=fs.readFileSync(this.rendererLog,'utf8');const lines=bytes.trimEnd().split(/\r?\n/);
      // The newest report, with the largest error of all reports not yet sent.
@@ -80,7 +87,7 @@ export class Adapter {
    if(this.endedStart!==undefined&&this.endedStart===this.current.startHomeNs)return null;
    const ended=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&t.duration>0&&t.position>=t.duration-0.05;
    const event=ended?'ended':this.observedPlaying?'timeupdate':'playing';
-   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false,...(Number.isFinite(t.errorMs)?{errorMs:t.errorMs,muted:t.muted,mutes:t.mutes}:{}),...(Number.isFinite(t.peakMs)?{peakMs:t.peakMs,traceMute:t.traceMute,trace:t.trace}:{})};
+   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false,...(Number.isFinite(t.errorMs)?{errorMs:t.errorMs,muted:t.muted,mutes:t.mutes}:{}),...(Number.isFinite(t.liveGain)?{rendererGain:t.liveGain}:{}),...(Number.isFinite(t.peakMs)?{peakMs:t.peakMs,traceMute:t.traceMute,trace:t.trace}:{})};
    const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
    if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
    const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
@@ -149,7 +156,7 @@ export class Adapter {
     await this.agentAccept('GAIN',{gain:this.current.muted?0:this.current.volume});
     // A later start position needs more of the song decoded before READY.
     const deadline=ms()+28000;
-    while(ms()<deadline){let s=this.status;if(s?.phase==='ERROR')throw Error(s.error);if(s?.phase==='READY'&&this.readyState){this.current.phase='READY';return {ok:true,ready:true};}await sleep(100);}
+    while(ms()<deadline){let s=this.status;if(s?.phase==='ERROR')throw Error(`${s.error}${this.recentFailure}`);if(s?.phase==='READY'&&this.readyState){this.current.phase='READY';return {ok:true,ready:true};}await sleep(100);}
     throw Error('PCM prebuffer timeout');
   }
   if(action==='startAt'){

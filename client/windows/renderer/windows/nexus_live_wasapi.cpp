@@ -63,6 +63,15 @@ std::string endpoint_name(IMMDevice* dev){
 // Direct binary Windows pipes: yt-dlp owns all YouTube network I/O and writes
 // compressed audio to FFmpeg stdin; FFmpeg only decodes stdin to float PCM.
 // No shell, temporary audio files, or HTTP requests from FFmpeg.
+// Failures are appended to a file that a new start does not overwrite. The
+// renderer runs in a hidden window, so standard error would be lost.
+static std::string g_failure_log;
+static void keep_failure(const std::string& text){
+  if(g_failure_log.empty())return;
+  SYSTEMTIME t{};GetLocalTime(&t);char stamp[32]{};
+  sprintf_s(stamp,"%04d-%02d-%02dT%02d:%02d:%02d.%03d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds);
+  std::ofstream file(g_failure_log,std::ios::app);file<<stamp<<' '<<text<<'\n';
+}
 class StreamDecoder {
  public:
   StreamDecoder(nexus::StreamingPcm& output,const std::string& track):buffer_(output){
@@ -78,9 +87,13 @@ class StreamDecoder {
     SetHandleInformation(pcm_read,HANDLE_FLAG_INHERIT,0);
     // Explicit STARTF_USESTDHANDLES requires inheritable children handles.
     SetHandleInformation(download_write,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT);
-    auto spawn=[](const std::string& command,HANDLE in,HANDLE out,PROCESS_INFORMATION& pi){
+    // yt-dlp and ffmpeg write their errors straight into the failure file.
+    HANDLE child_errors=g_failure_log.empty()?INVALID_HANDLE_VALUE:CreateFileA(g_failure_log.c_str(),FILE_APPEND_DATA,
+        FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    struct CloseErrors{HANDLE h;~CloseErrors(){if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);}} close_errors{child_errors};
+    auto spawn=[child_errors](const std::string& command,HANDLE in,HANDLE out,PROCESS_INFORMATION& pi){
       STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;
-      si.hStdInput=in;si.hStdOutput=out;si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+      si.hStdInput=in;si.hStdOutput=out;si.hStdError=child_errors!=INVALID_HANDLE_VALUE?child_errors:GetStdHandle(STD_ERROR_HANDLE);
       std::vector<char> cmd(command.begin(),command.end());cmd.push_back('\0');
       return CreateProcessA(nullptr,cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);
     };
@@ -188,6 +201,9 @@ int main(int argc,char**argv){try{
   sprintf_s(filename,"nexus-m20-%s-%04d%02d%02d-%02d%02d%02d.log",machine.c_str(),now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
   a.log=filename;
  }
+ const auto folder=a.log.find_last_of("\\/");
+ g_failure_log=(folder==std::string::npos?std::string():a.log.substr(0,folder+1))+"renderer-errors.log";
+ if(!a.stream_track.empty())keep_failure("loading track="+a.stream_track);
  std::ofstream detail(a.log,std::ios::out|std::ios::trunc);
  if(!detail)throw std::runtime_error("Cannot open diagnostic log: "+a.log);
  detail.exceptions(std::ios::badbit);
@@ -245,7 +261,7 @@ int main(int argc,char**argv){try{
    while(run && decoder->received_samples()<wanted && !decoder->done() && std::chrono::steady_clock::now()<deadline)
      std::this_thread::sleep_for(std::chrono::milliseconds(25));
    detail<<"STREAM_PREBUFFER samples="<<decoder->received_samples()<<" ytExit="<<decoder->yt_exit()<<" ffExit="<<decoder->ff_exit()<<"\n";detail.flush();
-   if(decoder->received_samples()<48000)throw std::runtime_error("Stream prebuffer failed: less than 1 second PCM");
+   if(decoder->received_samples()<48000)throw std::runtime_error("Stream prebuffer failed: less than 1 second PCM, samples="+std::to_string(decoder->received_samples())+" ytExit="+std::to_string(decoder->yt_exit())+" ffExit="+std::to_string(decoder->ff_exit()));
    if(decoder->received_samples()<wanted&&!(decoder->done()&&decoder->received_samples()>start_samples))
      throw std::runtime_error("Stream prebuffer failed: start position not reached");
    if(!a.start_file.empty()){
@@ -564,6 +580,8 @@ int main(int argc,char**argv){try{
     <<" startHomeNs="<<playing_home_ns
     <<" gateMuted="<<song_renderer->stats().muted
     <<" gateMutes="<<song_renderer->stats().gate_mutes
+    <<" liveGain="<<live_gain.load()
+    <<" appliedGain="<<applied_gain
     <<" songPeakErrorMs="<<song_renderer->stats().peak_error_ms
     <<" gateTraceMute="<<gate_trace_mute
     <<" gateTrace="<<gate_trace
@@ -608,4 +626,4 @@ int main(int argc,char**argv){try{
  if(!detail)throw std::runtime_error("Unable to flush diagnostic log");
  std::cout<<"DONE callbacks="<<callbacks<<" experimental="<<experimental_callbacks<<" fallback="<<fallback_callbacks<<" timeouts="<<timeoutTotal<<" | log="<<a.log<<"\n";
  return 0;
- }catch(const std::exception&e){std::cerr<<"ERROR "<<e.what()<<"\n";return 1;}}
+ }catch(const std::exception&e){keep_failure(std::string("ERROR ")+e.what());std::cerr<<"ERROR "<<e.what()<<"\n";return 1;}}

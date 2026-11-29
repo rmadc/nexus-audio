@@ -27,4 +27,8 @@ if ($StartFile) {
  $argsList+=@('--song-start-id',[string]$StartId)
 }
 & $Exe @argsList
-if ($LASTEXITCODE -ne 0) {throw "Nexus player exit=$LASTEXITCODE"}
+# A STOP kills this script too, so a line here means the renderer ended by itself.
+# The exit code also covers a crash that left no message of its own.
+$code=$LASTEXITCODE
+Add-Content -LiteralPath "$Lab\logs\renderer-errors.log" -Encoding ascii -Value "$(Get-Date -Format s) renderer ended by itself, exit code $code"
+if ($code -ne 0) {throw "Nexus player exit=$code"}

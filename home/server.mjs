@@ -68,7 +68,15 @@ function clientVolume(c){
  const level=Math.max(0,Math.min(100,Math.round(master*Math.pow(10,(c.volumeDb||0)/20))));
  return {level,muted:Boolean(playback.volume?.muted||c.muted)};
 }
-function sendVolume(c){return apiClient(c,'volume',{volume:clientVolume(c),epoch:playback.epoch});}
+// Each step is logged: what HOME sent, what the adapter applied and, from its
+// reports, the volume the renderer is using.
+async function sendVolume(c){
+ const volume=clientVolume(c);
+ const answer=await apiClient(c,'volume',{volume,epoch:playback.epoch});
+ eventLog.add(c.id,`volume sent: ${volume.muted?'muted':`${volume.level} %`}; adapter gain ${answer?.gain} (${answer?.applied})`);
+ return answer;
+}
+const rendererGain={};
 
 const confirmations=new Map();
 let groupHealth={ok:true,phase:'idle',failures:[],epoch:0};
@@ -595,6 +603,9 @@ const server=http.createServer(async(req,res)=>{
       const before=clientTiming[incoming.clientId]?.last;
       if(Number.isFinite(incoming.peakMs))measured.peakMs=incoming.peakMs;
       measured.traceMute=Number(incoming.traceMute)||0;
+      if(Number.isFinite(incoming.rendererGain)&&rendererGain[client.id]!==incoming.rendererGain){
+        rendererGain[client.id]=incoming.rendererGain;eventLog.add(client.id,`renderer volume is now ${incoming.rendererGain}`);
+      }
       // What the renderer saw around a mute: error, time between its wake-ups
       // and queued audio, one entry for each 10 ms block.
       if(measured.traceMute>(before?.epoch===incoming.epoch?before.traceMute||0:0)&&typeof incoming.trace==='string'&&/^[\d./,-]{1,600}$/.test(incoming.trace)){
