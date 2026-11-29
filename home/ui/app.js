@@ -331,43 +331,60 @@ setInterval(async()=>{if(document.hidden||scopePolling||!$('scope-show').checked
  try{const r=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(2200)});if(r.ok)render(await r.json());}catch{}finally{scopePolling=false;}
 },1000);
 
-// Events from HOME, the speakers and the clock, newest first.
-const logEvents=[];let logAfter=0,logBoot=null,logFilter='ALL',logPolling=false;
+// Events from HOME, the clock and the speakers: one column each, newest on top.
+const logEvents=[],logColumns=new Map(),LOG_ROWS=200;
+let logAfter=0,logBoot=null,logProblemsOnly=false,logPolling=false;
 const logTime=at=>{const d=new Date(at),p=(n,w=2)=>String(n).padStart(w,'0');return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${Math.floor(d.getMilliseconds()/100)}`;};
-const logShown=()=>logEvents.filter(e=>logFilter==='ALL'||(logFilter==='PROBLEMS'?e.level!=='info':e.source===logFilter));
-function renderLog(){
- const sources=['ALL','PROBLEMS','HOME','CLOCK',...(latestDiagnostics?.clients||[]).map(c=>c.id)];
- const bar=$('log-filters');
- if(bar.dataset.sources!==sources.join()){
-  bar.dataset.sources=sources.join();
-  bar.replaceChildren(...sources.map(name=>{const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{logFilter=name;renderLog();};return b;}));
- }
- for(const b of bar.children)b.setAttribute('aria-pressed',String(b.textContent===logFilter));
- const list=$('log-list');
- if(window.getSelection&&!window.getSelection().isCollapsed&&list.contains(window.getSelection().anchorNode))return;
- const rows=logShown().slice().reverse().map(e=>{
-  const row=document.createElement('div');row.className='log-row';row.dataset.level=e.level;
-  for(const [name,text] of [['log-time',logTime(e.at)],['log-source',e.source],['log-text',e.text]]){const cell=document.createElement('span');cell.className=name;cell.textContent=text;row.append(cell);}
-  return row;
- });
- list.replaceChildren(...rows);
- if(!rows.length)list.textContent='No events';
+const logShows=e=>!logProblemsOnly||e.level!=='info';
+function logElement(tag,className,text=''){const node=document.createElement(tag);node.className=className;node.textContent=text;return node;}
+function logColumn(source){
+ let column=logColumns.get(source);if(column)return column;
+ const box=logElement('div','log-column'),list=logElement('div','log-list');
+ list.tabIndex=0;list.setAttribute('aria-label',`${source} events`);
+ box.append(logElement('h3','log-source',source),list);
+ $('log-columns').append(box);
+ column={list};logColumns.set(source,column);
+ for(const e of logEvents)if(e.source===source&&logShows(e))logPrepend(column,e);
+ return column;
 }
+// A column at the top follows new events. A scrolled column stays where it is.
+function logPrepend(column,e){
+ const list=column.list,following=list.scrollTop<4,height=list.scrollHeight;
+ const row=logElement('div','log-row');row.dataset.level=e.level;
+ row.append(logElement('span','log-time',logTime(e.at)),logElement('span','log-text',e.text));
+ list.prepend(row);
+ while(list.childElementCount>LOG_ROWS)list.lastElementChild.remove();
+ if(!following)list.scrollTop+=list.scrollHeight-height;
+}
+function addLogEvents(events){
+ for(const source of ['HOME','CLOCK',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
+ for(const e of events){
+  const column=logColumn(e.source);
+  logEvents.push(e);
+  if(logEvents.filter(x=>x.source===e.source).length>LOG_ROWS)logEvents.splice(logEvents.findIndex(x=>x.source===e.source),1);
+  if(logShows(e))logPrepend(column,e);
+ }
+}
+function resetLogColumns(){logColumns.clear();$('log-columns').replaceChildren();}
 async function pollLog(){
  if(logPolling)return;logPolling=true;
  try{
   const r=await fetch(`/api/log?after=${logAfter}`,{cache:'no-store',signal:AbortSignal.timeout(3000)});
   if(!r.ok)return;
   const data=await r.json();
-  if(data.boot!==logBoot){const restarted=logBoot!==null;logBoot=data.boot;logEvents.length=0;if(restarted){logAfter=0;return;}}
+  if(data.boot!==logBoot){const restarted=logBoot!==null;logBoot=data.boot;logEvents.length=0;resetLogColumns();if(restarted){logAfter=0;return;}}
   logAfter=data.last;
-  if(data.events.length||!$('log-list').childNodes.length){logEvents.push(...data.events);logEvents.splice(0,Math.max(0,logEvents.length-500));renderLog();}
+  addLogEvents(data.events);
  }catch{}finally{logPolling=false;}
 }
+$('log-problems').onclick=()=>{
+ logProblemsOnly=!logProblemsOnly;$('log-problems').setAttribute('aria-pressed',String(logProblemsOnly));
+ resetLogColumns();addLogEvents([]);
+};
 $('log-copy').onclick=async()=>{
- const text=logShown().map(e=>`${logTime(e.at)} ${e.source} ${e.level==='info'?'':e.level.toUpperCase()+' '}${e.text}`).join('\n');
+ const text=logEvents.filter(logShows).map(e=>`${logTime(e.at)} ${e.source} ${e.level==='info'?'':e.level.toUpperCase()+' '}${e.text}`).join('\n');
  try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else copyDiagnosticsFallback(text);$('log-copy').textContent='Copied!';}
  catch{$('log-copy').textContent='Copy unavailable';}
- setTimeout(()=>$('log-copy').textContent='Copy',1400);
+ setTimeout(()=>$('log-copy').textContent='Copy all',1400);
 };
-pollLog();setInterval(pollLog,1000);
+pollLog();setInterval(pollLog,500);

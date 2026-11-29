@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
 import {createEventLog,describeSpeaker,pingClockServer,startMonitor} from '../event-log.mjs';
 
+test('a busy source does not push out a quiet one',()=>{
+  const log=createEventLog({limit:2});
+  log.add('CLOCK','quiet');for(let i=0;i<5;i++)log.add('INTEL',`i${i}`);
+  assert.deepEqual(log.since(0).events.map(e=>e.text),['quiet','i3','i4']);
+});
+
 test('event log keeps the newest events and only records changes once',()=>{
   const log=createEventLog({limit:3});
   log.change('k','INTEL','idle');log.change('k','INTEL','idle');
   assert.equal(log.since(0).events.length,1);
   for(let i=0;i<4;i++)log.add('HOME',`e${i}`);
   const result=log.since(0);
-  assert.deepEqual(result.events.map(e=>e.text),['e1','e2','e3']);
+  assert.deepEqual(result.events.map(e=>e.text),['idle','e1','e2','e3']);
   assert.equal(result.last,5);
   assert.deepEqual(log.since(4).events.map(e=>e.text),['e3']);
 });

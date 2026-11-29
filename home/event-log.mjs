@@ -2,12 +2,13 @@
 // only; a restart clears them. Never pass pairing data into an event.
 import dgram from 'node:dgram';
 
-export function createEventLog({limit=500,now=()=>Date.now()}={}){
+export function createEventLog({limit=200,now=()=>Date.now()}={}){
   const events=[],lastByKey=new Map(),boot=now();
   let seq=0;
   function add(source,text,level='info'){
     events.push({seq:++seq,at:now(),source,level,text:String(text).slice(0,240)});
-    if(events.length>limit)events.shift();
+    // The limit is per source, so a busy one cannot push out a quiet one.
+    if(events.filter(e=>e.source===source).length>limit)events.splice(events.findIndex(e=>e.source===source),1);
   }
   // Adds an event only when the text for this key differs from the last one.
   function change(key,source,text,level='info'){

@@ -202,7 +202,11 @@ input:not([type=checkbox]),button,select{font-family:inherit}input:not([type=che
 
 /* Events list */
 .log-tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}.log-tools button{padding:6px 11px;font-size:12px;border-radius:16px;border:1px solid #c5d2e0;background:#fff;color:#1d3045;cursor:pointer}.log-tools button[aria-pressed=true]{background:#14685c;border-color:#14685c;color:#fff}.log-tools .log-copy{margin-left:auto}
-.log-list{max-height:420px;overflow:auto;border:1px solid #d5dfea;border-radius:10px;background:#fff;font:12px/1.5 Consolas,monospace;color:#1d3045}
-.log-row{display:grid;grid-template-columns:92px 78px 1fr;gap:8px;padding:4px 9px;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}.log-row[data-level=warn]{background:#fff6dc}.log-row[data-level=error]{background:#ffe6e3;color:#8c1c10}.log-source{font-weight:700}
-@media(max-width:520px){.log-row{grid-template-columns:88px 1fr}.log-text{grid-column:1/-1}}
+/* The events card uses the window width, so the columns fit side by side. */
+.log-card{width:min(1600px,calc(100vw - 44px));margin-left:50%;transform:translateX(-50%)}
+.log-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.log-column{min-width:0;border:1px solid #d5dfea;border-radius:10px;overflow:hidden;background:#fff}
+.log-source{margin:0;padding:6px 9px;font-size:12px;background:#eef3f9;border-bottom:1px solid #d5dfea;color:#1d3045}
+.log-list{height:420px;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;font:12px/1.45 Consolas,monospace;color:#1d3045}
+.log-row{padding:4px 9px;border-bottom:1px solid #edf1f6;overflow-wrap:anywhere}.log-row[data-level=warn]{background:#fff6dc}.log-row[data-level=error]{background:#ffe6e3;color:#8c1c10}.log-time{display:block;font-size:10.5px;color:#66788c}
+@media(max-width:520px){.log-list{height:220px}}
 body{background:#f2f5f9}.card{background:#fff;border-color:#d5dfea}
