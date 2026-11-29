@@ -11,7 +11,8 @@ a configuration value that is verified to work. No pause, resume or seek.
 |---|---|---|
 | 1 | Baseline import | The code is in Git and `scripts/check.ps1` passes |
 | 2 | Clock server on the Linux host | Both speakers lock to the container; round-trip and spread figures recorded |
-| 3 | HOME container | Starts from a clean build without the Chromium ZIP, keeps pairing state in a volume, pairs with the phone |
+| 3 | HOME container | Starts from a clean build, keeps pairing state in a volume, pairs with the phone |
+| 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards |
 | 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client |
 | 5 | One start value | Both clients log the same start value; phase error measured before and after |
 | 6 | Fixed delay | A nonzero delay shifts that speaker once, confirmed by measurement |

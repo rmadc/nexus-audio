@@ -11,7 +11,6 @@ const nativeGroup=createNativeGroup({backends:backendRouter,calibrateClientClock
 // Isolated HOME v2 experiment. Does NOT bind the existing 32124/32125 ports.
 // No audio output and no communication with legacy Chrome receivers.
 import http from 'node:http';
-import {createHash} from 'node:crypto';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
 
@@ -408,7 +407,6 @@ async function body(req){let text='';for await(const part of req){text+=part;if(
 const html=await readFile(new URL('./ui/index.html',root));
 const css=await readFile(new URL('./ui/style.css',root));
 const js=await readFile(new URL('./ui/app.js',root));
-const playerDownload=await readFile(new URL('./downloads/HOME-standalone-player.zip',root));
 const nexusFavicon=await readFile(new URL('./ui/favicon-heart-32.png',root));
 // NEXUS_TRACK_METADATA_V4_2: independent public metadata lookup; not in playback loop.
 const trackInfoCache=new Map();
@@ -442,15 +440,6 @@ const server=http.createServer(async(req,res)=>{
     if(!/^[A-Za-z0-9_-]{11}$/.test(id)){json(res,400,{ok:false,error:'Invalid track ID'});return;}
     json(res,200,await getPublicTrackInfo(id));return;
   }
-  if(req.method==='GET'&&req.url==='/api/client-release'){
-    const bytes=await readFile(new URL('./downloads/HOME-standalone-player.zip',root));
-    const version=JSON.parse(await readFile(new URL('./downloads/client-release.json',root),'utf8')).version;
-    json(res,200,{version,sha256:createHash('sha256').update(bytes).digest('hex')});return;
-  }
-  if(req.method==='GET'&&req.url==='/downloads/HOME-standalone-player.zip'){
-    const bytes=await readFile(new URL('./downloads/HOME-standalone-player.zip',root));
-    res.writeHead(200,{...headers,'content-type':'application/zip','content-disposition':'attachment; filename=HOME-standalone-player.zip','content-length':bytes.length}).end(bytes);return;
-  }
   if(req.method==='GET'&&req.url==='/app.js'){
     const bytes=await readFile(new URL('./ui/app.js',root));
     res.writeHead(200,{...headers,'content-type':'text/javascript; charset=utf-8'}).end(bytes);return;
@@ -471,7 +460,6 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'"}).end(html);return;}
   if(req.method==='GET'&&req.url==='/style.css'){res.writeHead(200,{...headers,'content-type':'text/css'}).end(css);return;}
   if(req.method==='GET'&&req.url==='/app.js'){res.writeHead(200,{...headers,'content-type':'text/javascript'}).end(js);return;}
-  if(req.method==='GET'&&req.url==='/downloads/HOME-standalone-player.zip'){res.writeHead(200,{...headers,'content-type':'application/zip','content-disposition':'attachment; filename=HOME-standalone-player.zip','content-length':playerDownload.length}).end(playerDownload);return;}
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
   if(req.method==='GET'&&req.url==='/api/events'){
     res.writeHead(200,{...headers,'content-type':'text/event-stream','connection':'keep-alive'});subscribers.add(res);res.write(`data: ${JSON.stringify(state())}\n\n`);req.on('close',()=>subscribers.delete(res));return;

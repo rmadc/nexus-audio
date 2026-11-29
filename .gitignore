@@ -16,6 +16,3 @@ home-config.json
 *.log
 *.bak
 *.before-*
-
-# HOME reads these at startup; see docs/known-issues.md
-home/downloads/

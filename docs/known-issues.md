@@ -27,10 +27,11 @@ State on 2026-11-29. Evidence is in the
 
 ## Running from this repository
 
-8. **HOME does not start from a clean clone.** At startup it reads
-   `home/downloads/HOME-standalone-player.zip`, the old Chromium player, which
-   is not in Git. It also needs `home-config.json` (see
-   `home/home-config.example.json`) and `npm ci`.
+8. HOME needs `npm ci` and `home-config.json` (see
+   `home/home-config.example.json`) before it starts. It writes pairing state to
+   `home/.home-state/`.
+8a. **Chromium-era code remains in HOME**, for example its sync correction and
+   old labels. It shares `server.mjs` with the native path.
 9. **Addresses and identity are hardcoded.**
    `client/windows/agent/play-youtube-stream.ps1` sets the clock host.
    `start-nexus-adapter.ps1` sets the HOME address and the client ID
@@ -46,5 +47,6 @@ State on 2026-11-29. Evidence is in the
     `CMakeLists.txt` says `0.26.0`.
 13. HOME's HTTP API has not had a security review. An earlier version of the
     registration endpoint accepted LAN requests without a token.
-14. An earlier `npm` install reported 9 vulnerability notices. Not audited.
+14. `npm ci --omit=dev` in `home/` reported 5 vulnerabilities (2 moderate,
+    3 high) on 2026-11-29. Not audited.
 15. `NCLK1` is unauthenticated.

@@ -26,5 +26,11 @@ lab test tools and were not imported.
 Not imported: ZIP releases, patch generators and previews, lab test scripts,
 binaries, logs, runtime state, local configuration and backup copies.
 
-Changed after import: the test that exercised a patch generator was removed from
-`home/tests/m51-isolated-native.test.mjs`. See the Git history.
+Changed after import (see the Git history):
+
+- Removed the test that exercised a patch generator from
+  `home/tests/m51-isolated-native.test.mjs`.
+- Removed the old Chromium player download from `home/server.mjs`,
+  `home/ui/index.html` and `home/ui/style.css`.
+
+The manifest describes the files as imported, not their current state.
