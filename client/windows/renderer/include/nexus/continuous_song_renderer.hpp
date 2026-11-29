@@ -61,6 +61,13 @@ class ContinuousSongRenderer {
     start_ns_-=static_cast<long double>(frames)*1000000000.L/48000.L;
   }
 
+  // Moves the whole schedule, as when the speaker's delay changes while it
+  // plays. The gate then treats the difference like any other error: a large one
+  // fades out, jumps and fades back in; a small one is corrected gently.
+  void retime(int64_t start_home_ns) {
+    start_ns_=static_cast<long double>(start_home_ns)-offset_*1000000000.L/48000.L;
+  }
+
   void render(float* dst,size_t frames,unsigned channels,double home_ns,bool clock_valid) {
     if(!dst||!channels)return;
     const bool valid=clock_valid&&std::isfinite(home_ns)&&home_ns>=0;

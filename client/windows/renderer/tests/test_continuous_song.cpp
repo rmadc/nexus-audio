@@ -1,4 +1,5 @@
 #include "nexus/continuous_song_renderer.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -89,6 +90,20 @@ int main() {
   nexus::ContinuousSongRenderer spike(constant,start_id,1.0);
   for(int i=0;i<60;++i)spike.render(b,480,2,start+i*10e6+(i==20?40e6:0),true);
   require(spike.stats().gate_mutes==0,"one noisy block must not mute");
+ }
+ // A changed delay moves a playing cursor without a click: mute, jump, fade in.
+ {
+  nexus::ContinuousSongRenderer moved(constant,start_id,1.0);
+  for(int i=0;i<30;++i)moved.render(b,480,2,start+i*10e6,true);
+  moved.retime(static_cast<int64_t>(start+100e6));
+  float previous=b[2*479],largest_step=0;
+  for(int i=30;i<80;++i){
+   moved.render(b,480,2,start+i*10e6,true);
+   for(int f=0;f<480;++f){largest_step=std::max(largest_step,std::abs(b[2*f]-previous));previous=b[2*f];}
+  }
+  require(moved.stats().gate_mutes==1&&!moved.stats().muted,"a 100 ms move mutes once and unmutes");
+  require(near(moved.stats().position_frames,(0.80-0.1)*48000,50),"the cursor follows the new schedule");
+  require(largest_step<0.01f,"no step large enough to click");
  }
  // A late join starts at the right place in the song, without catching up.
  {

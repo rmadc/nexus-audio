@@ -216,7 +216,8 @@ export class Adapter {
    return {ok:true,loading:true};
   }
   if(action==='startAt'){
-   if(args.epoch!==this.current.epoch||this.current.phase!=='READY')throw Error('Not READY for requested epoch');
+   // While playing, a new start for the same playback moves it: a changed delay.
+   if(args.epoch!==this.current.epoch||!['READY','PLAYING'].includes(this.current.phase))throw Error('Not READY for requested epoch');
    // HOME sends the clock server's time, the same value to every speaker, so no
    // speaker converts it. A start that has already passed joins in step.
    if(typeof args.startHomeNs!=='string'||!/^[1-9][0-9]{0,18}$/.test(args.startHomeNs))throw Error('Invalid start time');

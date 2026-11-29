@@ -354,7 +354,7 @@ int main(int argc,char**argv){try{
  // The adapter sets the volume. It changes amplitude only, never the cursor.
  std::atomic<double> live_gain{g_pipe?g_pipe->gain():1.0};
  double applied_gain=1.0;
- bool held=false,fade_out=false;int64_t playing_home_ns=a.start_home_ns;
+ bool held=false,fade_out=false;int64_t playing_home_ns=a.start_home_ns,playing_position_ms=a.start_position_ms;
  // For each new mute: three blocks before it, the one that caused it and eight
  // after, each as error ms / ms since the previous wake-up / queued frames.
  std::deque<std::string> gate_recent;std::string gate_trace="none",gate_capture;
@@ -420,11 +420,14 @@ int main(int argc,char**argv){try{
    if(g_pipe)live_gain.store(g_pipe->gain());
    if(g_pipe&&g_pipe->take(command)){
     if(command.type==nexus::PipeCommand::Type::Hold){fade_out=!held;held=true;}
-    else{
+    else if(!held&&command.position_ms==playing_position_ms){
+     // The same start, moved: the speaker's delay changed while it plays.
+     song_renderer->retime(command.home_ns);playing_home_ns=command.home_ns;
+    }else{
      // A new cursor over the same decoded song; the stream keeps running.
      song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,command.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
      song_renderer->set_start_position(static_cast<double>(command.position_ms)*48.0);
-     playing_home_ns=command.home_ns;held=false;fade_out=false;
+     playing_home_ns=command.home_ns;playing_position_ms=command.position_ms;held=false;fade_out=false;
      // The new start counts its own mutes; drop the previous start's trace.
      gate_recent.clear();gate_capture.clear();gate_trace="none";
      gate_seen=0;gate_trace_mute=0;gate_remaining=0;previous_wake_ns=0;

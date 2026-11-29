@@ -125,3 +125,13 @@ test('the installed yt-dlp goes first on the renderer PATH',()=>{
   assert.ok(env[key].startsWith(folder+path.delimiter));
  }finally{r.clean();}
 });
+
+test('a new start time for the running playback moves it without a new prepare',async()=>{
+ const r=rig();try{
+  await r.adapter.command('prepare',{videoId:'abcdefghijk',epoch:1,position:0});
+  await r.adapter.command('startAt',{epoch:1,startHomeNs:'1000000000',position:0});
+  await r.adapter.command('startAt',{epoch:1,startHomeNs:'1100000000',position:0});
+  assert.equal(r.children[0].commands.at(-1).homeNs,'1100000000');assert.equal(r.adapter.current.startHomeNs,'1100000000');
+  await assert.rejects(r.adapter.command('startAt',{epoch:2,startHomeNs:'5',position:0}),/Not READY/);
+ }finally{r.clean();}
+});

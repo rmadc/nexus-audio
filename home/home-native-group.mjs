@@ -73,5 +73,10 @@ export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new P
    if(!stillCurrent())throw new GroupStartError('Playback changed');
   }catch(e){await stopAll([client]);throw e;}
  }
- return Object.freeze({start,join,stop:async clients=>{if(!distinct(clients))throw new GroupStartError('Invalid stop group');return stopAll(clients);}});
+ // Moves one speaker's start while it plays: the same playback with its new delay.
+ async function retime({client,session,delayMs}){
+  const r=await backends.dispatch(client,'startAt',{epoch:session.epoch,at:session.at,position:session.position,startHomeNs:String(BigInt(session.startNs)+BigInt(Math.round(delayMs*1e6)))});
+  if(r?.ok!==true)throw new GroupStartError('delay change not acknowledged');
+ }
+ return Object.freeze({start,join,retime,stop:async clients=>{if(!distinct(clients))throw new GroupStartError('Invalid stop group');return stopAll(clients);}});
 }

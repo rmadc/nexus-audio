@@ -78,6 +78,20 @@ async function sendVolume(c){
 }
 const rendererGain={};
 let runningGroup=null;
+// Repeated presses of + or - become one change. While nothing plays, the new
+// delay simply applies at the next start.
+const retimes=new Map();
+function scheduleRetime(id){
+ clearTimeout(retimes.get(id));
+ retimes.set(id,setTimeout(()=>{
+  retimes.delete(id);
+  const session=runningGroup,c=selectedClients().find(x=>x.id===id);
+  if(!c||!session||session.epoch!==playback.epoch||playback.paused||playback.starting)return;
+  nativeGroup.retime({client:c,session,delayMs:c.delayMs||0})
+   .then(()=>eventLog.add(id,`delay ${c.delayMs} ms applied while playing`),
+    e=>eventLog.add(id,`delay change failed: ${e.message}; it applies at the next start`,'warn'));
+ },300));
+}
 // A few seconds into a song, the speakers load the next one in the queue, so
 // that moving to it does not wait for the download.
 function schedulePreload(epoch,ids){
@@ -792,6 +806,10 @@ const server=http.createServer(async(req,res)=>{
       if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeDb!==c.volumeDb)){
         if(playback.videoId)void sendVolume(c).catch(e=>console.warn('Nexus volume:',c.id,e.message));
       }
+    }
+    for(const c of next.clients){
+      const old=before.get(c.id);
+      if(c.selected&&old?.selected&&old.delayMs!==c.delayMs)scheduleRetime(c.id);
     }
     const added=next.clients.filter(c=>c.selected&&!before.get(c.id)?.selected);
     // Native speakers are brought in by keepGroupComplete.

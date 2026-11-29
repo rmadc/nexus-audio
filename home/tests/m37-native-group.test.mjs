@@ -20,3 +20,9 @@ test('a speaker joins a running playback with the same start, and is stopped if 
  let checks=0;await assert.rejects(group.join({client:{id:'THINKPAD'},session,volume:50,stillCurrent:()=>++checks<4}),/Playback changed/);
  assert.equal(r.calls.at(-1).action,'stop');
 });
+
+test('a delay change moves only that speaker, from the original start',async()=>{
+ const r=rig();const group=createNativeGroup({clockNs:async()=>1000000000n,backends:r.backends});
+ await group.retime({client:{id:'THINKPAD'},session:{epoch:5,at:1,position:30,startNs:'1500000000'},delayMs:25});
+ assert.deepEqual(r.calls.map(c=>[c.id,c.action,c.args.startHomeNs]),[['THINKPAD','startAt','1525000000']]);
+});
