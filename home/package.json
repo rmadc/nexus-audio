@@ -1,0 +1,14 @@
+{
+  "name": "youtube-music-cast",
+  "version": "0.2.11",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "8.22.0",
+    "yt-cast-receiver": "2.1.0"
+  }
+}

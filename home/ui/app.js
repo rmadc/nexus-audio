@@ -1,0 +1,332 @@
+'use strict';
+const $=id=>document.getElementById(id);
+let current=null,revision=-1;
+async function save(clients){
+ try{const r=await fetch('/api/clients',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({clients})});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='Saved';render(data);}
+ catch(e){$('message').textContent=e.message;}
+}
+// Maintain stable text nodes, and freeze their updates while the user selects diagnostics.
+// The SSE stream and playback controller continue independently.
+let latestDiagnostics=null;
+const statNodes=new Map();
+function diagnosticsLines(data){
+ const mon=data.syncMonitor;
+ return (data.clients||[]).filter(c=>c.selected).map(c=>{
+  const t=mon?.measurements?.[c.id];
+  const drift=t&&Number.isFinite(t.driftMs)?`${t.driftMs>0?'+':''}${t.driftMs}ms`:'NO READING';
+  const age=t&&Number.isFinite(t.ageMs)?`${(t.ageMs/1000).toFixed(1)}s`:'no telemetry';
+  return [c.id,`${c.id} · ${drift} · ${(t?.status||'wait').replace('reference','ref').replace('low-clock-confidence','low clk').replace('insufficient-clock-quality','low clk')} · ${age} · ±${Number.isFinite(t?.uncertaintyMs)?t.uncertaintyMs.toFixed(0):'?'}ms`];
+ });
+}
+function selectingDiagnostics(){
+ const s=window.getSelection();
+ if(!s||s.isCollapsed)return false;
+ const root=$('sync-stats');
+ if(!root)return false;
+ return root.contains(s.anchorNode)||root.contains(s.focusNode);
+}
+function updateSyncStats(data){
+ latestDiagnostics=data;
+ if(selectingDiagnostics())return;
+ const root=$('sync-stats');if(!root)return;const seen=new Set();
+ if(statNodes.size===0 && root.textContent.trim()==='Waiting for telemetry…')root.textContent='';
+ for(const c of (data.clients||[]).filter(c=>c.selected)){
+  const id=c.id, t=data.syncMonitor?.measurements?.[id];
+  const value=t&&Number.isFinite(t.driftMs)?`${t.driftMs>0?'+':''}${t.driftMs} ms`:'—';
+  const status=t?.status==='reference'?'REF':t?.status==='in-range'?'IN RANGE':
+    t?.status==='low-clock-confidence'||t?.status==='insufficient-clock-quality'?'LOW CLK':
+    t?.status==='out-of-sync'?'OUT OF SYNC':(t?.status||'WAIT').replaceAll('-',' ').toUpperCase();
+  const uncertainty=Number.isFinite(t?.uncertaintyMs)?`±${t.uncertaintyMs.toFixed(0)} ms`:'±? ms';
+  const age=Number.isFinite(t?.ageMs)?`${(t.ageMs/1000).toFixed(1)} s old`:'no sample';
+  seen.add(id);let el=statNodes.get(id);
+  if(!el){
+   el=document.createElement('div');el.className='scope-stat';el.dataset.client=id;
+   for(const cl of ['sync-client-name','sync-drift-value','sync-status','sync-clock']){
+    const part=document.createElement('span');part.className=cl;el.append(part);
+   }
+   statNodes.set(id,el);
+  }
+  const texts=[id,value,status,uncertainty];
+  [...el.children].forEach((part,i)=>{if(part.textContent!==texts[i])part.textContent=texts[i];});
+  el.dataset.quality=status==='OUT OF SYNC'?'bad':status==='LOW CLK'?'warn':status==='REF'?'ref':'good';
+  el.title=`${id}: ${value}, ${t?.status||'waiting'}, ${age}, clock ${uncertainty}`;
+  if(el.parentNode!==root)root.append(el);
+ }
+ for(const [id,el] of statNodes)if(!seen.has(id)){el.remove();statNodes.delete(id);}
+}
+function copyDiagnosticsFallback(value){
+ const box=document.createElement('textarea');box.value=value;box.setAttribute('readonly','');
+ box.style.cssText='position:fixed;left:-9999px;top:0;opacity:0';document.body.append(box);
+ box.select();let copied=false;
+ try{copied=document.execCommand('copy');}finally{box.remove();}
+ if(!copied)throw Error('Browser denied clipboard access');
+}
+$('copy-sync-diagnostics')?.addEventListener('click',async()=>{
+ if(!latestDiagnostics)return;
+ const lines=diagnosticsLines(latestDiagnostics).map(([,value])=>value);
+ const text=`Nexus synchronization diagnostics · ${new Date().toISOString()}\n${lines.length?lines.join('\n'):'No selected speakers'}`;
+ const button=$('copy-sync-diagnostics');
+ try{
+  if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+  else copyDiagnosticsFallback(text);
+  button.textContent='Copied!';
+ }catch(e){button.textContent='Copy failed';console.warn('Copy diagnostics:',e.message);}
+ setTimeout(()=>{button.textContent='Copy diagnostics';},1600);
+});
+document.addEventListener('selectionchange',()=>{
+ if(latestDiagnostics&&!selectingDiagnostics())updateSyncStats(latestDiagnostics);
+});
+
+const DELAY_STEP_MS=10;
+const VOLUME_STEP_DB=1;
+let saveChain=Promise.resolve();
+function adjustDelay(id, delta){
+ saveChain=saveChain.catch(()=>{}).then(()=>{
+  const old=current?.find(c=>c.id===id);
+  if(!old)return;
+  const value=Math.max(0,Math.min(10000,old.delayMs+delta));
+  if(value!==old.delayMs)return save(current.map(c=>c.id===id?{...c,delayMs:value}:c));
+ });
+}
+function setClientField(id, field, value){
+ saveChain=saveChain.catch(()=>{}).then(()=>save(current.map(c=>c.id===id?{...c,[field]:value}:c)));
+}
+function renderClients(data){
+ if(data.revision===revision)return;
+ revision=data.revision;current=data.clients||[];
+ $('client-count').textContent=`${current.filter(c=>c.selected).length}/${current.length} on`;
+ const root=$('clients');root.replaceChildren();
+ for(const c of current){
+  const row=document.createElement('div');row.className='client';
+  const check=document.createElement('input');check.type='checkbox';check.className='client-check';
+  check.checked=c.selected;check.title=`Enable ${c.id}`;check.setAttribute('aria-label',`Enable ${c.id}`);
+  check.onchange=()=>setClientField(c.id,'selected',check.checked);
+  const name=document.createElement('span');name.className='client-name';name.textContent=c.id;name.title=c.url||c.id;
+  const mute=document.createElement('button');mute.type='button';mute.className='client-mute';
+  const isMuted=Boolean(c.muted);
+  mute.textContent=isMuted?'🔇':'♪';mute.classList.toggle('is-muted',isMuted);
+  mute.setAttribute('aria-pressed',String(isMuted));mute.setAttribute('aria-label',`${isMuted?'Unmute':'Mute'} ${c.id}`);
+  mute.title=`${isMuted?'Unmute':'Mute'} ${c.id} (does not disconnect speaker)`;
+  mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
+  const makeControl=(field,value,step,min,max,unit)=>{
+   const group=document.createElement('div');group.className=`bias-control ${field==='volumeDb'?'gain-bias':'delay-bias'}`;
+   group.title=`${c.id} ${field==='volumeDb'?'volume bias':'delay bias'} (${unit})`;
+   const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
+   const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
+   const input=document.createElement('input');input.type='number';input.inputMode=field==='volumeDb'?'decimal':'numeric';input.min=String(min);input.max=String(max);input.step=field==='volumeDb'?'0.5':'1';input.value=String(value);
+   input.setAttribute('aria-label',`${c.id} ${field==='volumeDb'?'volume in dB':'delay in ms'}`);
+   const apply=n=>{const bounded=Math.max(min,Math.min(max,field==='volumeDb'?Math.round(n*2)/2:Math.round(n)));
+    if(!Number.isFinite(bounded)){input.value=String(value);return;}
+    setClientField(c.id,field,bounded);
+   };
+   minus.onclick=()=>{const now=current?.find(x=>x.id===c.id)?.[field]??0;apply(now-step);};
+   plus.onclick=()=>{const now=current?.find(x=>x.id===c.id)?.[field]??0;apply(now+step);};
+   input.addEventListener('change',()=>apply(Number(input.value)));
+   const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
+   group.append(minus,input,plus,suffix);return group;
+  };
+  const gain=makeControl('volumeDb',c.volumeDb??0,VOLUME_STEP_DB,-30,12,'dB');
+  const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
+  const details=document.createElement('div');details.className='client-detail-fields';details.hidden=true;
+  const label=document.createElement('label');label.textContent='Address';
+  const url=document.createElement('input');url.type='url';url.value=c.url||'';url.placeholder='http://192.168.1.37:32128';url.setAttribute('aria-label',`${c.id} address`);
+  url.addEventListener('change',()=>setClientField(c.id,'url',url.value.trim()));label.append(url);
+  const remove=document.createElement('button');remove.className='remove-client';remove.textContent='Remove';remove.onclick=()=>{if(confirm(`Remove ${c.id} from Nexus?`))saveChain=saveChain.catch(()=>{}).then(()=>save(current.filter(x=>x.id!==c.id)));};
+  details.append(label,remove);
+  const more=document.createElement('button');more.type='button';more.className='client-details-toggle';more.title=c.url||'Connection settings';more.textContent='⋯';
+  more.setAttribute('aria-label',`${c.id} connection details`);more.setAttribute('aria-expanded','false');
+  more.onclick=()=>{details.hidden=!details.hidden;more.setAttribute('aria-expanded',String(!details.hidden));};
+  name.onclick=()=>{if(window.matchMedia('(max-width:650px)').matches){details.hidden=!details.hidden;more.setAttribute('aria-expanded',String(!details.hidden));}};
+  row.append(check,name,mute,gain,delay,more,details);root.append(row);
+ }
+}
+
+// NEXUS_METADATA_V4_2: the artwork URL needs only the ID, whereas title and
+// artist often arrive later from the player. Use one bounded independent
+// oEmbed lookup for public tracks if browser metadata is unavailable.
+const trackMetaCache=new Map();
+const trackMetaInFlight=new Set();
+let currentTrackId='';
+function requestTrackMetadata(id){
+ if(!/^[A-Za-z0-9_-]{11}$/.test(id)||trackMetaCache.has(id)||trackMetaInFlight.has(id))return;
+ trackMetaInFlight.add(id);
+ const timer=AbortSignal.timeout?AbortSignal.timeout(4500):undefined;
+ fetch(`/api/track-info?id=${encodeURIComponent(id)}`,{signal:timer})
+  .then(r=>{if(!r.ok)throw Error(`oEmbed HTTP ${r.status}`);return r.json();})
+  .then(j=>{
+   const title=typeof j.title==='string'?j.title.trim().slice(0,180):'';
+   const artist=typeof (j.artist||j.author_name)==='string'?(j.artist||j.author_name).trim().slice(0,120):'';
+   trackMetaCache.set(id,{title,artist});
+  })
+  .catch(()=>trackMetaCache.set(id,{title:'',artist:''}))
+  .finally(()=>{
+   trackMetaInFlight.delete(id);
+   if(currentTrackId===id && latestDiagnostics?.playback){
+    renderTrackInfo(latestDiagnostics.playback);
+   }
+  });
+ // Bound memory if this dashboard stays open for days.
+ if(trackMetaCache.size>100){const first=trackMetaCache.keys().next().value;trackMetaCache.delete(first);}
+}
+function renderTrackInfo(playback){
+ const id=playback?.videoId||'';currentTrackId=id;
+ const name=typeof playback?.title==='string'?playback.title.trim():'';
+ const nativeArtist=typeof playback?.artist==='string'?playback.artist.trim():'';
+ if(id&&!name)requestTrackMetadata(id);
+ const fallback=trackMetaCache.get(id);
+ const title=name||fallback?.title||(id?(fallback?'Track details unavailable':'Loading track details…'):'No track');
+ const artist=nativeArtist||fallback?.artist||'';
+ const titleNode=$('track');
+ if(titleNode.textContent!==title)titleNode.textContent=title;
+ titleNode.title=id||'';
+ const artistNode=$('artist');if(artistNode && artistNode.textContent!==artist)artistNode.textContent=artist;
+}
+function render(data){
+ $('connection').textContent=data.error||'● Online';
+ $('connection').dataset.health=data.error?'failed':(data.groupHealth&&!data.groupHealth.ok?'degraded':'online');$('code').textContent=data.pairingCode||'Waiting for code…';
+ $('phones').textContent=`${data.phoneCount||0} connected`;
+ $('status').textContent=data.playback?.paused?'Paused':'Playing';renderTrackInfo(data.playback);
+ const cover=$('cover');
+ if(cover)cover.onerror=()=>{cover.hidden=true;};
+ if(cover){const id=data.playback?.videoId;
+  if(/^[a-zA-Z0-9_-]{11}$/.test(id||'')){
+   const url=`https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+   if(cover.getAttribute('src')!==url)cover.src=url;
+   cover.hidden=false;
+  }else{cover.hidden=true;cover.removeAttribute('src');}
+ }
+ const group=data.groupHealth||{};
+ $('group-health').textContent=group.ok?(group.phase||'Ready'):(group.failures?.length?`FAILED: ${group.failures.join('; ')}`:(group.phase||'Idle'));
+ updateSyncStats(data);feedScope(data);renderClients(data);
+}
+$('copy-code').onclick=async()=>{
+ const code=$('code').textContent;
+ try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(code);else copyDiagnosticsFallback(code);$('copy-code').textContent='Copied!';}
+ catch{$('copy-code').textContent='Copy unavailable';}
+ setTimeout(()=>$('copy-code').textContent='Copy',1400);
+};
+const events=new EventSource('/api/events');events.onmessage=e=>render(JSON.parse(e.data));events.onerror=()=>{$('connection').textContent='Reconnecting…';};
+fetch('/api/state').then(r=>r.json()).then(render).catch(e=>$('message').textContent=e.message);
+
+// Graph history exists in the viewer only; HOME never stores chart samples.
+const scopeHistory=new Map(),scopeColors=['#5fffe1','#ff55ce','#ffd166','#8aa4ff','#ff886a','#a8ff70','#8df0ff','#e5a2ff'];
+const scopeSeenCorrections=new Map();let scopeCurrent=null,scopeFramePending=false;
+let scopeWindow=60000;
+function feedScope(data){
+ scopeCurrent=data;const mon=data.syncMonitor;if(!mon)return;
+ const now=Date.now(),sel=(data.clients||[]).filter(c=>c.selected);
+ for(const c of sel){
+  const m=mon.measurements?.[c.id];let points=scopeHistory.get(c.id)||[];
+  if(Number.isFinite(m?.driftMs)&&m?.valid){
+   if(!points.length||now-points[points.length-1].x>=850)points.push({x:now,y:m.driftMs});
+  }else if(points.length&&now-points[points.length-1].x>1200){points.push({x:now,y:null});}
+  points=points.filter(x=>now-x.x<=610000);scopeHistory.set(c.id,points);
+  if(m?.correctionAt&&scopeSeenCorrections.get(c.id)!==m.correctionAt){
+   scopeSeenCorrections.set(c.id,m.correctionAt);
+   const event=$('scope-event');event.textContent=`${new Date(m.correctionAt).toLocaleTimeString()}  ${c.id}  ·  ${m.correction||'correction requested'}`;
+   event.classList.remove('flash');void event.offsetWidth;event.classList.add('flash');
+  }
+ }
+ for(const id of scopeHistory.keys())if(!sel.some(c=>c.id===id))scopeHistory.delete(id);
+ const lock=$('scope-lock');let status='AWAITING TELEMETRY';
+ if(sel.length===1)status='SINGLE SPEAKER';
+ else if(sel.length>1){const valid=sel.every(c=>mon.measurements?.[c.id]?.valid);
+  const followers=sel.slice(1).map(c=>mon.measurements[c.id]);
+  status=!valid?'TELEMETRY UNAVAILABLE':followers.some(m=>m.status==='out-of-sync')?'OUT OF SYNC':
+   followers.some(m=>m.status==='low-clock-confidence'||m.status==='unsynchronized-observations')?'LOW CONFIDENCE':
+   followers.some(m=>m.status==='drifting')?'DRIFT DETECTED':'SOFTWARE SYNC';
+ }
+ lock.textContent=status;lock.dataset.status=status;
+ scheduleScope();
+}
+function scheduleScope(){if(scopeFramePending||!$('scope-show').checked)return;scopeFramePending=true;requestAnimationFrame(()=>{scopeFramePending=false;drawScope();});}
+function drawScope(){
+ const canvas=$('sync-canvas');if(!canvas||!scopeCurrent)return;
+ const rect=canvas.getBoundingClientRect();if(rect.width<1||(!document.body.classList.contains('graph-open')&&window.matchMedia('(max-width:650px)').matches))return;
+ const dpr=Math.min(window.devicePixelRatio||1,2),w=Math.round(rect.width),h=Math.max(170,Math.round(rect.height));
+ if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+ const ctx=canvas.getContext('2d');ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+ const now=Date.now(),pad=43,compact=w<650,rightPad=compact?15:Math.min(175,Math.max(120,w*0.23)),top=15,bottom=h-40,usable=bottom-top;
+ const clients=(scopeCurrent.clients||[]).filter(c=>c.selected);
+ const vals=clients.flatMap(c=>(scopeHistory.get(c.id)||[]).filter(p=>p.y!==null).map(p=>Math.abs(p.y)));
+ const maxVal=Math.max(20,...vals);
+ // Signed logarithmic mapping: linear near zero; logarithmic on either side.
+ // Unlike a plain log axis, this supports negative drift and an exact zero line.
+ const knee=20,linTicks=[10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
+ const range=scopeScaleMode==='symlog'
+   ? Math.max(100,linTicks.find(v=>v>=maxVal*1.1)||Math.ceil(maxVal/1000)*1000)
+   : Math.max(100,Math.ceil(maxVal*1.1/50)*50);
+ $('scope-scale').textContent=`${scopeScaleMode==='symlog'?'SYMMETRIC LOG':'LINEAR'} · ±${range} ms`;
+ const transform=v=>scopeScaleMode==='symlog'?Math.sign(v)*Math.log1p(Math.abs(v)/knee):v;
+ const span=transform(range);
+ const plotRight=Math.max(pad+20,w-rightPad);
+ const px=t=>pad+(t-(now-scopeWindow))/scopeWindow*(plotRight-pad);
+ const py=v=>top+(span-transform(v))/(2*span)*usable;
+ ctx.lineWidth=1;ctx.font='11px monospace';ctx.textAlign='right';
+ const tickValues=scopeScaleMode==='symlog'
+   ? [0,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
+   : Array.from({length:11},(_,i)=>i*range/5).filter(v=>v<=range);
+ const ticks=[...tickValues.flatMap(v=>v===0?[0]:[-v,v])].sort((a,b)=>a-b);
+ const labelMinimum=14;let lastLabeledY=Infinity;
+ for(const tick of ticks){
+  const y=py(tick);
+  ctx.strokeStyle=tick===0?'#65e8db99':Math.abs(tick)<=50?'#63849a50':'#63849a30';
+  ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(plotRight,y);ctx.stroke();
+  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#9ab3c7';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
+ }
+ ctx.font='10px monospace';ctx.textAlign='center';
+ const divisions=scopeWindow===600000?10:scopeWindow===300000?10:scopeWindow===120000?12:12;
+ for(let i=0;i<=divisions;i++){
+  const x=pad+(plotRight-pad)*i/divisions;
+  ctx.strokeStyle=i%2===0?'#63849a38':'#63849a1a';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+  if(i%(compact?4:2)===0){ctx.fillStyle='#9ab3c7';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
+ }
+
+ clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
+  for(const p of pts){if(p.y===null){begun=false;continue;}const x=px(p.x),y=py(p.y);if(!begun){ctx.moveTo(x,y);begun=true;}else ctx.lineTo(x,y);}
+  ctx.stroke();
+  const target=scopeCurrent.syncMonitor?.measurements?.[c.id]?.targetDriftMs;
+  if(Number.isFinite(target)&&c.id!==clients[0]?.id){
+   ctx.save();ctx.setLineDash([4,6]);ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.globalAlpha=.33;ctx.lineWidth=1;
+   ctx.beginPath();ctx.moveTo(pad,py(target));ctx.lineTo(plotRight,py(target));ctx.stroke();ctx.restore();
+  }
+ });
+ // Label the most recent trace positions directly, keeping names readable when traces overlap.
+ const endpoints=clients.map((c,i)=>{
+  const pts=(scopeHistory.get(c.id)||[]).filter(p=>p.y!==null);
+  return pts.length?{id:c.id,value:pts[pts.length-1].y,color:scopeColors[i%scopeColors.length],y:py(pts[pts.length-1].y)}:null;
+ }).filter(Boolean).sort((a,b)=>a.y-b.y);
+ let prev=-Infinity;
+ for(const p of endpoints){p.labelY=Math.max(top+8,p.y,prev+14);prev=p.labelY;}
+ if(endpoints.length&&endpoints[endpoints.length-1].labelY>bottom-5){
+  const shift=endpoints[endpoints.length-1].labelY-(bottom-5);
+  for(const p of endpoints)p.labelY-=shift;
+ }
+ ctx.font='bold 11px monospace';ctx.textAlign='left';
+ if(!compact)for(const p of endpoints){
+  ctx.strokeStyle=p.color;ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(plotRight+2,p.y);ctx.lineTo(plotRight+8,p.labelY);ctx.stroke();ctx.globalAlpha=1;
+  ctx.fillStyle=p.color;ctx.fillText(`${p.id} (${p.value>0?'+':''}${Math.round(p.value)} ms)`,plotRight+12,p.labelY+4);
+ }
+ const legend=$('scope-legend');legend.replaceChildren();clients.forEach((c,i)=>{const el=document.createElement('span');el.textContent=`● ${c.id} (${Number.isFinite(scopeCurrent.syncMonitor?.measurements?.[c.id]?.driftMs)?`${scopeCurrent.syncMonitor.measurements[c.id].driftMs>0?'+':''}${scopeCurrent.syncMonitor.measurements[c.id].driftMs} ms`:'—'})` ;el.style.color=scopeColors[i%scopeColors.length];legend.append(el);});
+}
+let scopeScaleMode='symlog';
+$('scope-y-mode').addEventListener('change',e=>{scopeScaleMode=e.target.value;drawScope();});
+$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · ms FROM REFERENCE`;drawScope();});
+function expandGraph(yes){
+ const shell=$('scope-shell');shell.classList.toggle('is-expanded',yes);
+ document.body.classList.toggle('graph-open',yes);
+ $('graph-expand').setAttribute('aria-label',yes?'Close graph':'Expand graph');
+ $('graph-close').focus();
+ requestAnimationFrame(drawScope);
+}
+$('open-graph').addEventListener('click',()=>expandGraph(true));
+$('graph-expand').addEventListener('click',()=>expandGraph(true));
+$('graph-close').addEventListener('click',()=>{expandGraph(false);$('open-graph').focus();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('scope-shell').classList.contains('is-expanded'))expandGraph(false);});
+$('scope-show').addEventListener('change',e=>{$('sync-canvas').hidden=!e.target.checked;if(e.target.checked)drawScope();});
+window.addEventListener('resize',scheduleScope);
+// Separate low-rate diagnostics poll; not coupled to the audio/correction loop.
+let scopePolling=false;
+setInterval(async()=>{if(document.hidden||scopePolling||!$('scope-show').checked)return;scopePolling=true;
+ try{const r=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(2200)});if(r.ok)render(await r.json());}catch{}finally{scopePolling=false;}
+},1000);

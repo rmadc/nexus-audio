@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c1424">
+<title>Nexus · Music coordination</title>
+<link rel="icon" type="image/png" href="/favicon-heart-32.png">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<main class="dashboard">
+<header class="topbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true">♫</span><div class="brand-titles"><h1>Nexus</h1><p>Multiroom music control</p></div></div>
+  <span id="connection" class="connection">Connecting…</span>
+</header>
+<section class="card now-playing" aria-labelledby="playing-title">
+  <div class="heading"><h2 id="playing-title">Now playing</h2><span id="status" class="status-pill">Idle</span></div>
+  <div class="current-track"><div class="track-glyph" aria-hidden="true">♫</div><img id="cover" class="track-cover" alt="Track artwork" hidden><div class="track-detail"><div id="track">No track</div><p id="artist" class="subtle"></p></div></div>
+</section>
+<section class="card" aria-labelledby="clients-title">
+  <div class="heading"><h2 id="clients-title">Speakers</h2><span id="client-count" class="subtle">Waiting for clients</span></div>
+  <div id="clients" aria-label="Available playback clients"></div>
+  <div class="client-control-legend"><span>ON</span><span>SPEAKER</span><span>MUTE</span><span>VOL · dB</span><span>DELAY · ms</span></div>
+  <p class="hint">Use +/− to adjust volume by 1 dB or delay by 10 ms. Tap a number to enter an exact value. Muting keeps the speaker synchronized.</p>
+  <p id="message" role="status" aria-live="polite"></p>
+</section>
+<section class="card sync-card" aria-labelledby="sync-title">
+  <div class="heading"><h2 id="sync-title">Synchronization</h2><span id="group-health" class="status-pill">Waiting…</span></div>
+  <div class="sync-head"><span class="subtle">Live software timing</span><button type="button" id="copy-sync-diagnostics" class="subtle-button">Copy diagnostics</button></div>
+  <div id="sync-stats" class="sync-stats" aria-label="Per-client synchronization readings">Waiting for telemetry…</div>
+  <button id="open-graph" type="button" class="open-graph"><span aria-hidden="true">▤</span> Open sync oscilloscope <span aria-hidden="true">⤢</span></button>
+  <div id="scope-shell" class="scope-shell">
+   <div class="scope-panel" id="scope-panel">
+    <div class="scope-top"><span class="scope-brand">◉ SYNC OSCILLOSCOPE</span><span id="scope-lock">AWAITING TELEMETRY</span><button type="button" id="graph-expand" class="graph-expand" title="Expand graph" aria-label="Expand graph">⤢</button><button type="button" id="graph-close" class="graph-close" aria-label="Close graph">✕</button></div>
+    <div class="scope-controls"><label class="scope-check"><input id="scope-show" type="checkbox" checked> Live</label><label>Y scale <select id="scope-y-mode"><option value="symlog">Sym-log</option><option value="linear">Linear</option></select></label><label>History <select id="scope-time-window"><option value="60000">1 min</option><option value="120000">2 min</option><option value="300000">5 min</option><option value="600000">10 min</option></select></label></div>
+    <div class="graph-area"><canvas id="sync-canvas" aria-label="Live measured software playback drift" role="img"></canvas></div>
+    <div id="scope-legend" class="scope-legend"></div>
+    <div class="scope-foot"><span id="scope-time-label">PAST 60 SECONDS · ms FROM REFERENCE</span><span id="scope-scale">SYMMETRIC LOG · ±100 ms</span></div>
+    <div id="scope-event" class="scope-event" aria-live="polite">No corrections observed</div>
+    <p class="mobile-orientation-hint">Rotate your phone for a wider graph.</p>
+   </div>
+  </div>
+</section>
+<details class="card pairing-card" id="pairing">
+ <summary><span>Pair a phone</span><span class="pair-summary">TV code <span id="phones">Waiting for receiver</span></span></summary>
+ <div class="pair-content"><div class="subtle">In YouTube Music, choose Link with TV code.</div><div class="pair-line"><code id="code">Waiting…</code><button id="copy-code" type="button" class="subtle-button">Copy</button></div></div>
+</details>
+<section class="card install-card"><div><h2>Install another speaker</h2><p><a href="/downloads/HOME-standalone-player.zip" download>Download Windows standalone player installer</a></p></div><span aria-hidden="true">↗</span></section>
+<footer>Nexus · <a href="http://octoprint/">OctoPrint</a></footer>
+</main>
+</body>
+</html>
