@@ -103,6 +103,14 @@ it together with the container:
 node "$HOME\Code\multiroom_cleanup\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\multiroom_cleanup\nexus-home-isolated-m51" --native
 ```
 
+The dashboard's **Events** list shows what HOME saw, newest first: phone
+actions, each command to a speaker with its duration, speaker state changes,
+slow or missing replies, and whether the clock server answers. HOME asks each
+selected speaker for `/status` and sends the clock server one request every 3 s.
+That adds a little load on the speakers, also during playback. The clock entries
+are HOME's view; the clock server logs no requests. The list is kept in memory
+(500 events), so a HOME restart clears it. It is also at `/api/log`.
+
 ## Clock server
 
 Deployed from this repository to `octopi` on 2026-11-29 as the container

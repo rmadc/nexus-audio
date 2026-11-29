@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0c1424">
+<meta name="theme-color" content="#f2f5f9">
 <title>Nexus · Music coordination</title>
 <link rel="icon" type="image/png" href="/favicon-heart-32.png">
 <link rel="stylesheet" href="/style.css">
@@ -25,6 +25,11 @@
   <div class="client-control-legend"><span>ON</span><span>SPEAKER</span><span>MUTE</span><span>VOL · dB</span><span>DELAY · ms</span></div>
   <p class="hint">Use +/− to adjust volume by 1 dB or delay by 10 ms. Tap a number to enter an exact value. Muting keeps the speaker synchronized.</p>
   <p id="message" role="status" aria-live="polite"></p>
+</section>
+<section class="card" aria-labelledby="log-title">
+  <div class="heading"><h2 id="log-title">Events</h2><span class="subtle">As HOME sees them · newest first · cleared when HOME restarts</span></div>
+  <div class="log-tools"><span id="log-filters" class="log-tools" style="margin:0"></span><button type="button" id="log-copy" class="log-copy">Copy</button></div>
+  <div id="log-list" class="log-list" aria-label="Recent events"></div>
 </section>
 <section class="card sync-card" aria-labelledby="sync-title">
   <div class="heading"><h2 id="sync-title">Synchronization</h2><span id="group-health" class="status-pill">Waiting…</span></div>

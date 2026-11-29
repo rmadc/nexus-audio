@@ -3,11 +3,14 @@ import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {calibrateClock} from './native-clock-alignment.mjs';
+import {createEventLog,startMonitor} from './event-log.mjs';
 
 // Native IDs must be explicitly provided: NEXUS_NATIVE_CLIENT_IDS=ID1,ID2
 const nativeIds=(process.env.NEXUS_NATIVE_CLIENT_IDS||'').split(',').map(x=>x.trim()).filter(Boolean);
 const backendRouter=createHomeBackends({knownNativeIds:nativeIds,send:(c,action,args)=>apiClientRaw(c,action,args),fetchCapabilities:async c=>{
- const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return r.json();
+ const started=Date.now();
+ try{const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return await r.json();}
+ catch(e){eventLog.add(c.id,`capability check failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;}
 }});
 const nativeGroup=createNativeGroup({backends:backendRouter,calibrateClientClock:process.env.NEXUS_NATIVE_CLOCK_CALIBRATE==='1'?c=>calibrateClock(c.url,{samples:5}):null,startLeadMs:3500});
 // Isolated HOME v2 experiment. Does NOT bind the existing 32124/32125 ports.
@@ -26,6 +29,7 @@ class Store extends DataStore {
 }
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
+const eventLog=createEventLog();
 function validate(body){
   if(!body || !Array.isArray(body.clients)||body.clients.length>24)throw Error('Invalid clients');
   const ids=new Set();
@@ -103,7 +107,8 @@ async function apiClient(c,action,args={}) {
   return backendRouter.dispatch(c,action,args);
 }
 function apiClientRaw(c,action,args={}) {
-  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);clientHealth[c.id]={ok:true,at:Date.now()};return x;}).catch(e=>{clientHealth[c.id]={ok:false,error:String(e.message),at:Date.now()};throw e;});
+  const started=Date.now();
+  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);clientHealth[c.id]={ok:true,at:Date.now()};eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;}).catch(e=>{eventLog.add(c.id,`${action} failed after ${Date.now()-started} ms: ${e.message}`,'error');clientHealth[c.id]={ok:false,error:String(e.message),at:Date.now()};throw e;});
 }
 const dispatchQueue=createDispatchQueue();
 function queueDispatch(action,args={}) {
@@ -111,6 +116,7 @@ function queueDispatch(action,args={}) {
   return dispatchQueue(async()=>{
     const dispatchStartedAt=Date.now();
     console.log('HOME trace:',JSON.stringify({event:'dispatch-start',action,receivedAt,dispatchStartedAt,queueWaitMs:dispatchStartedAt-receivedAt}));
+    eventLog.add('HOME',`sending ${action} to speakers (waited ${dispatchStartedAt-receivedAt} ms in queue)`);
     const selected=selectedClients();
     leaderClient();
     if(!selected.length)return true;
@@ -247,6 +253,10 @@ function emit(type,data={}){
   ++seq;recent.unshift({type,at:new Date().toISOString(),...data});recent.length=Math.min(recent.length,25);
   const payload=`data: ${JSON.stringify(state())}\n\n`;
   for(const res of subscribers)try{res.write(payload);}catch{subscribers.delete(res);}
+  if(type!=='pairing-ready'){
+    const {videoId,...shown}=data;
+    eventLog.add('HOME',`${type} ${Object.keys(shown).length?JSON.stringify(shown):''}`.trim(),/fail/.test(type)?'error':'info');
+  }
   const logData=type==='play'?Object.fromEntries(Object.entries(data).filter(([key])=>key!=='videoId')):data;
   console.log('HOME:',type,JSON.stringify(logData));
 }
@@ -325,6 +335,7 @@ class HomePlayer extends Player {
     playback={...playback,videoId:video.id,title:'',artist:'',queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,lastSeekAt:0,seekedToEnd:false,seekTarget:0};
     latestLeaderPlaying=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
+    eventLog.add('HOME','phone asked to play');
     const dispatched=await queueDispatch('play',{videoId:video.id,position,epoch:playback.epoch});
     const leader=leaderClient();
     const confirmed=dispatched?(!leader||await waitForLeaderPlaying(playback.epoch,video.id)):false;
@@ -469,6 +480,7 @@ const server=http.createServer(async(req,res)=>{
   if(req.method==='GET'&&req.url==='/style.css'){res.writeHead(200,{...headers,'content-type':'text/css'}).end(css);return;}
   if(req.method==='GET'&&req.url==='/app.js'){res.writeHead(200,{...headers,'content-type':'text/javascript'}).end(js);return;}
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
+  if(req.method==='GET'&&/^\/api\/log(\?after=\d+)?$/.test(req.url)){json(res,200,eventLog.since(Number(req.url.split('=')[1]||0)));return;}
   if(req.method==='GET'&&req.url==='/api/events'){
     res.writeHead(200,{...headers,'content-type':'text/event-stream','connection':'keep-alive'});subscribers.add(res);res.write(`data: ${JSON.stringify(state())}\n\n`);req.on('close',()=>subscribers.delete(res));return;
   }
@@ -482,11 +494,12 @@ const server=http.createServer(async(req,res)=>{
     const allowedEvents=new Set(['playing','pause','ended','timeupdate','seeking','seeked','loadedmetadata','durationchange','track-change']);
     const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{11}$/.test(value);
     if(!validId(incoming.videoId)||!Number.isInteger(incoming.epoch)||!Number.isInteger(incoming.sequence)||!allowedEvents.has(incoming.event)||!Number.isFinite(incoming.position)||!Number.isFinite(incoming.duration)){json(res,400,{ok:false,error:'Invalid observation'});return;}
-    if(incoming.epoch!==playback.epoch){json(res,200,{ok:true,ignored:'stale-epoch'});return;}
+    if(incoming.epoch!==playback.epoch){eventLog.change(`stale:${client.id}`,client.id,`report ignored: old playback ${incoming.epoch}`,'warn');json(res,200,{ok:true,ignored:'stale-epoch'});return;}
     // A restarted adapter counts from 1 again, so only compare within one playback.
     const previous=lastObservationSequence.get(incoming.clientId);
-    if(previous?.epoch===incoming.epoch&&incoming.sequence<=previous.sequence){json(res,200,{ok:true,ignored:'duplicate'});return;}
+    if(previous?.epoch===incoming.epoch&&incoming.sequence<=previous.sequence){eventLog.change(`duplicate:${client.id}`,client.id,`report ignored as duplicate, playback ${incoming.epoch}`,'warn');json(res,200,{ok:true,ignored:'duplicate'});return;}
     lastObservationSequence.set(incoming.clientId,{epoch:incoming.epoch,sequence:incoming.sequence});
+    if(previous?.epoch!==incoming.epoch)eventLog.add(client.id,`first report of this playback: ${incoming.event} at ${incoming.position.toFixed(1)} s`);
     if(incoming.event==='ended'||incoming.event==='track-change')console.log('HOME trace:',JSON.stringify({event:'media-transition-signal',cause:incoming.event,at:Date.now(),position:incoming.position,duration:incoming.duration,epoch:incoming.epoch}));
     const measured={event:incoming.event,epoch:incoming.epoch,videoId:incoming.videoId,
       position:incoming.position,duration:incoming.duration,paused:incoming.paused,
@@ -680,6 +693,9 @@ const clockRefreshTimer=setInterval(async()=>{
  }finally{clockRefreshRunning=false;}
 },45000);
 clockRefreshTimer.unref?.();
+const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
+startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null});
+eventLog.add('HOME','HOME started');
 let closing=false;
 async function shutdown(){if(closing)return;closing=true;clearInterval(clockRefreshTimer);pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});

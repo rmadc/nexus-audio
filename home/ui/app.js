@@ -209,7 +209,7 @@ const events=new EventSource('/api/events');events.onmessage=e=>render(JSON.pars
 fetch('/api/state').then(r=>r.json()).then(render).catch(e=>$('message').textContent=e.message);
 
 // Graph history exists in the viewer only; HOME never stores chart samples.
-const scopeHistory=new Map(),scopeColors=['#5fffe1','#ff55ce','#ffd166','#8aa4ff','#ff886a','#a8ff70','#8df0ff','#e5a2ff'];
+const scopeHistory=new Map(),scopeColors=['#15937c','#93156f','#936d15','#153193','#932e15','#469315','#158393','#701593'];
 const scopeSeenCorrections=new Map();let scopeCurrent=null,scopeFramePending=false;
 let scopeWindow=60000;
 function feedScope(data){
@@ -270,16 +270,16 @@ function drawScope(){
  const labelMinimum=14;let lastLabeledY=Infinity;
  for(const tick of ticks){
   const y=py(tick);
-  ctx.strokeStyle=tick===0?'#65e8db99':Math.abs(tick)<=50?'#63849a50':'#63849a30';
+  ctx.strokeStyle=tick===0?'#16928699':Math.abs(tick)<=50?'#aabcc950':'#aabcc930';
   ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(plotRight,y);ctx.stroke();
-  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#9ab3c7';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
+  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#385165';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
  }
  ctx.font='10px monospace';ctx.textAlign='center';
  const divisions=scopeWindow===600000?10:scopeWindow===300000?10:scopeWindow===120000?12:12;
  for(let i=0;i<=divisions;i++){
   const x=pad+(plotRight-pad)*i/divisions;
-  ctx.strokeStyle=i%2===0?'#63849a38':'#63849a1a';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
-  if(i%(compact?4:2)===0){ctx.fillStyle='#9ab3c7';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
+  ctx.strokeStyle=i%2===0?'#aabcc938':'#aabcc91a';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+  if(i%(compact?4:2)===0){ctx.fillStyle='#385165';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
  }
 
  clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
@@ -330,3 +330,44 @@ let scopePolling=false;
 setInterval(async()=>{if(document.hidden||scopePolling||!$('scope-show').checked)return;scopePolling=true;
  try{const r=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(2200)});if(r.ok)render(await r.json());}catch{}finally{scopePolling=false;}
 },1000);
+
+// Events from HOME, the speakers and the clock, newest first.
+const logEvents=[];let logAfter=0,logBoot=null,logFilter='ALL',logPolling=false;
+const logTime=at=>{const d=new Date(at),p=(n,w=2)=>String(n).padStart(w,'0');return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${Math.floor(d.getMilliseconds()/100)}`;};
+const logShown=()=>logEvents.filter(e=>logFilter==='ALL'||(logFilter==='PROBLEMS'?e.level!=='info':e.source===logFilter));
+function renderLog(){
+ const sources=['ALL','PROBLEMS','HOME','CLOCK',...(latestDiagnostics?.clients||[]).map(c=>c.id)];
+ const bar=$('log-filters');
+ if(bar.dataset.sources!==sources.join()){
+  bar.dataset.sources=sources.join();
+  bar.replaceChildren(...sources.map(name=>{const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>{logFilter=name;renderLog();};return b;}));
+ }
+ for(const b of bar.children)b.setAttribute('aria-pressed',String(b.textContent===logFilter));
+ const list=$('log-list');
+ if(window.getSelection&&!window.getSelection().isCollapsed&&list.contains(window.getSelection().anchorNode))return;
+ const rows=logShown().slice().reverse().map(e=>{
+  const row=document.createElement('div');row.className='log-row';row.dataset.level=e.level;
+  for(const [name,text] of [['log-time',logTime(e.at)],['log-source',e.source],['log-text',e.text]]){const cell=document.createElement('span');cell.className=name;cell.textContent=text;row.append(cell);}
+  return row;
+ });
+ list.replaceChildren(...rows);
+ if(!rows.length)list.textContent='No events';
+}
+async function pollLog(){
+ if(logPolling)return;logPolling=true;
+ try{
+  const r=await fetch(`/api/log?after=${logAfter}`,{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!r.ok)return;
+  const data=await r.json();
+  if(data.boot!==logBoot){const restarted=logBoot!==null;logBoot=data.boot;logEvents.length=0;if(restarted){logAfter=0;return;}}
+  logAfter=data.last;
+  if(data.events.length||!$('log-list').childNodes.length){logEvents.push(...data.events);logEvents.splice(0,Math.max(0,logEvents.length-500));renderLog();}
+ }catch{}finally{logPolling=false;}
+}
+$('log-copy').onclick=async()=>{
+ const text=logShown().map(e=>`${logTime(e.at)} ${e.source} ${e.level==='info'?'':e.level.toUpperCase()+' '}${e.text}`).join('\n');
+ try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else copyDiagnosticsFallback(text);$('log-copy').textContent='Copied!';}
+ catch{$('log-copy').textContent='Copy unavailable';}
+ setTimeout(()=>$('log-copy').textContent='Copy',1400);
+};
+pollLog();setInterval(pollLog,1000);
