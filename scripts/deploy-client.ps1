@@ -9,7 +9,7 @@
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
   [ValidatePattern('^[\w.@-]*$')][string]$Target,
-  [ValidatePattern('^[w.-]*$')][string]$HostKeyAlias,  # when -Target is an IP address
+  [ValidatePattern('^[\w.-]*$')][string]$HostKeyAlias,  # when -Target is an IP address
   [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
