@@ -10,7 +10,9 @@ State on 2026-11-29. Evidence is in the
    client measures against its own target. The audible offset was not measured.
 2. **Per-speaker delay does nothing for native clients.** HOME passes
    `delayMs` to the native group, which never applies it. Both values were 0.
-3. **Phase error spikes on INTEL.** Seen in two playbacks with different clock
+3. **Phase error spikes on INTEL (dropped 2026-11-29).** Not seen again in the
+   short checks after a reboot of INTEL, so no more work unless it comes back.
+   The cause was never proven. History: seen in two playbacks with different clock
    servers: maximum 61.7 and 33.4 ms, rate correction up to 20000 ppm.
    THINKPAD stayed under 0.9 ms in both. Cause unknown.
    Worst so far in the first
