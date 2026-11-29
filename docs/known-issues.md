@@ -40,7 +40,26 @@ State on 2026-11-29. Evidence is in the
 
 ## Playback
 
-4. Starting playback takes several seconds.
+4. Starting playback takes several seconds. Agent logs on INTEL for
+   2026-11-29 show about 5 s from PREPARE to START (two starts). A silent test
+   the same day (one track, three runs) took 0.4-0.5 s to launch PowerShell and
+   3.9-4.1 s for `yt-dlp` and FFmpeg to deliver 1 s of audio. `yt-dlp --version`
+   alone took 1.3 s. In one verbose run `deno` also failed to solve YouTube's
+   challenges (`yt-dlp` 2026.10.26); audio format 251 still downloaded. In
+   the same test, 2 of 6 runs of that version gave no data (error not
+   captured). The unpacked 2026.11.23 build started about 0.8 s faster and its
+   `deno` step passed, but 1 s of audio took 8.5-9.7 s (six runs): its log
+   showed `Sleeping 5.00 seconds as required by the site`. Updating `yt-dlp`
+   with default options may therefore slow every start. A second test added
+   `--extractor-args youtube:player_client=visionos` (one track, five runs
+   each, time to 1 s of audio): installed build 3.6-3.7 s default and
+   2.4-2.5 s with `visionos`; unpacked build 7.9-9.2 s and 1.8-2.0 s. All used
+   format 251, and one full decode per case gave 268.4 s of audio. No run
+   failed. Eight tracks on the installed build then matched: seven decoded the
+   same length with both clients, `visionos` about 1.1 s sooner to 1 s of
+   audio. `XqZsoesa55w` failed with both (`yt-dlp` exit 1 after the `deno`
+   error). The renderer source now asks for `visionos` only, with no fallback.
+   It built and its 20 tests passed; it is not deployed or cast.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
 6. **Pause, resume, seek and mid-song start.** Pause holds the speakers: the

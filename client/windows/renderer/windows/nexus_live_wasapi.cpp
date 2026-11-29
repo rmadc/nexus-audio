@@ -87,7 +87,8 @@ class StreamDecoder {
       ? "https://www.youtube.com/watch?v="+track : track;
     // -o - emits media bytes on stdout progressively, not a completed file.
     // --no-simulate and -f audio-only ensure an actual download, not URLs.
-    std::string yt="yt-dlp --no-playlist --no-warnings --quiet -f \"bestaudio\" -o - \""+url+"\"";
+    // The default clients start slower; some versions also add a 5 s ad wait.
+    std::string yt="yt-dlp --no-playlist --no-warnings --quiet --extractor-args youtube:player_client=visionos -f \"bestaudio\" -o - \""+url+"\"";
     bool y_ok=spawn(yt,GetStdHandle(STD_INPUT_HANDLE),download_write,y);
     CloseHandle(download_write);download_write=nullptr;
     if(y_ok){
