@@ -1,0 +1,21 @@
+# Build and release output
+build/
+build-*/
+release/
+node_modules/
+
+# Runtime state and local configuration: never commit
+.home-state/
+home-config.json
+.env
+
+# Binaries, media, logs, archives and manual backups
+*.exe
+*.zip
+*.f32
+*.log
+*.bak
+*.before-*
+
+# HOME reads these at startup; see docs/known-issues.md
+home/downloads/

@@ -1,0 +1,3 @@
+# Store and check out files byte for byte, so that imported files keep matching
+# the hashes in docs/provenance/import-manifest.sha256.
+* -text
