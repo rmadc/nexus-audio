@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <avrt.h>
 #include <audioclient.h>
 #include <ksmedia.h>
 #include <functiondiscoverykeys_devpkey.h>
@@ -339,6 +340,15 @@ int main(int argc,char**argv){try{
  // after, each as error ms / ms since the previous wake-up / queued frames.
  std::deque<std::string> gate_recent;std::string gate_trace="none",gate_capture;
  uint64_t gate_seen=0,gate_trace_mute=0,gate_capture_mute=0;int gate_remaining=0;int64_t previous_wake_ns=0;
+ // The scheduled task starts its processes below normal priority, and the
+ // renderer inherits that. Raise it, and let MMCSS schedule this audio thread.
+ // yt-dlp and ffmpeg were started earlier and keep their priority.
+ const DWORD inherited_priority=GetPriorityClass(GetCurrentProcess());
+ const bool raised=SetPriorityClass(GetCurrentProcess(),HIGH_PRIORITY_CLASS)!=0;
+ struct Mmcss{DWORD task=0;HANDLE handle=AvSetMmThreadCharacteristicsW(L"Pro Audio",&task);
+  ~Mmcss(){if(handle)AvRevertMmThreadCharacteristics(handle);}} mmcss;
+ detail<<"PRIORITY inheritedClass="<<inherited_priority<<" raised="<<raised<<" mmcss="<<(mmcss.handle!=nullptr)
+       <<" mmcssError="<<(mmcss.handle?0:GetLastError())<<"\n";detail.flush();
  Session session{client.Get(),false};session.start();
  while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
   DWORD w=WaitForSingleObject(event.h,250);
@@ -394,6 +404,9 @@ int main(int argc,char**argv){try{
      song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,transport_pending.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
      song_renderer->set_start_position(static_cast<double>(transport_pending.position_ms)*48.0);
      playing_home_ns=transport_pending.home_ns;held=false;fade_out=false;
+     // The new start counts its own mutes; drop the previous start's trace.
+     gate_recent.clear();gate_capture.clear();gate_trace="none";
+     gate_seen=0;gate_trace_mute=0;gate_remaining=0;previous_wake_ns=0;
     }
    }
    if(!a.song.empty()||!a.stream_track.empty()){
