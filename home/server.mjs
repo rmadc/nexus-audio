@@ -572,7 +572,9 @@ const server=http.createServer(async(req,res)=>{
       // and queued audio, one entry for each 10 ms block.
       if(measured.traceMute>(before?.epoch===incoming.epoch?before.traceMute||0:0)&&typeof incoming.trace==='string'&&/^[\d./,-]{1,600}$/.test(incoming.trace)){
         const blocks=incoming.trace.split(',').map(x=>x.split('/'));
-        eventLog.add(client.id,`mute ${measured.traceMute} blocks · error ms ${blocks.map(x=>x[0]).join(' ')} · wake gap ms ${blocks.map(x=>x[1]).join(' ')} · queued frames ${blocks.map(x=>x[2]).join(' ')}`,'error');
+        // Three lines: the event log cuts each one at 240 characters.
+        for(const [i,name] of ['error ms','wake gap ms','queued frames'].entries())
+          eventLog.add(client.id,`mute ${measured.traceMute} ${name}: ${blocks.map(x=>Math.round(Number(x[i])*10)/10).join(' ')}`,'error');
       }
       if(measured.mutes>(before?.epoch===incoming.epoch?before.mutes||0:0)){
         eventLog.add(client.id,`muted to get back in sync (${measured.mutes} in this start)`,'error');
