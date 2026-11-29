@@ -212,5 +212,9 @@ body{background:#f9fafc}.card{background:#fcfcfc;border-color:#47698f}
 /* High contrast: grey page, white cards with firm edges. */
 body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
 .log-column{border:1.5px solid #5a6b7e}.log-source{background:#d9e0e8;border-bottom:1.5px solid #5a6b7e;color:#000}.log-list{color:#000}.log-row{border-bottom:1px solid #aab6c4}.log-time{color:#303d4c}.log-row[data-level=error]{background:#ffe0dc;color:#5c0b02}
-/* A new event flashes for a second, then fades to its own background. */
-.log-row.log-new{animation:log-flash 2.5s ease-out}@keyframes log-flash{0%,40%{background-color:#ffcc00}}
+.log-row[data-level=warn]{background:#fff3c4}
+/* Every new event flashes blue, then fades to its own background: white, mild
+   yellow or mild red. A colour fade is not motion, so it also runs when the
+   system asks for reduced motion, which the rule above would otherwise stop. */
+.log-row.log-new{animation:log-flash 5s ease-out}@keyframes log-flash{0%,40%{background-color:#6fb8ff}}
+@media(prefers-reduced-motion:reduce){.log-row.log-new{animation:log-flash 5s ease-out!important}}
