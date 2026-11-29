@@ -1,0 +1,61 @@
+# Builds a release of the clock server from the current commit, copies it to the
+# Linux host and starts it. Only the nexus-audio Compose project is touched.
+# The copy on the host is never edited by hand.
+# Usage: pwsh scripts/deploy-clock.ps1 -Target <ssh host>
+# Roll back: check out an earlier commit and run this script again.
+[CmdletBinding()]
+param([Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$paths = 'clock', 'compose.yaml'
+
+function Assert-Success([string]$What) {
+  if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
+}
+
+# 1. Only committed code is deployed.
+$changed = @(git -C $root status --porcelain --untracked-files=no)
+$changed += @(git -C $root status --porcelain -- $paths)
+if ($changed) { throw "Commit or discard these changes first:`n$(($changed | Sort-Object -Unique) -join "`n")" }
+$commit = git -C $root rev-parse HEAD
+Assert-Success 'git rev-parse'
+
+# 2. Build the release folder from the commit and record hashes.
+$release = Join-Path $root 'release/nexus-clock'
+if (Test-Path $release) { Remove-Item -LiteralPath $release -Recurse -Force }
+New-Item -ItemType Directory -Path $release -Force | Out-Null
+$archive = Join-Path $root 'release/nexus-clock.tar'
+git -C $root archive --format=tar --output=$archive $commit -- $paths
+Assert-Success 'git archive'
+tar -xf $archive -C $release
+Assert-Success 'tar'
+Remove-Item -LiteralPath $archive
+
+$hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach-Object {
+  $relative = [IO.Path]::GetRelativePath($release, $_.FullName).Replace('\', '/')
+  "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $relative"
+}
+[IO.File]::WriteAllText((Join-Path $release 'FILES.sha256'), (($hashes -join "`n") + "`n"))
+[IO.File]::WriteAllText((Join-Path $release 'COMMIT'), "$commit`n")
+Write-Host "Release $commit ($($hashes.Count) files) in $release"
+
+# 3. Copy to a new folder named after the commit, then verify the copy.
+$remote = "nexus-audio/releases/$commit"
+ssh -o BatchMode=yes $Target "test ! -e $remote || echo exists" | Tee-Object -Variable existing | Out-Null
+Assert-Success 'ssh'
+if ($existing -ne 'exists') {
+  ssh -o BatchMode=yes $Target "mkdir -p $remote"
+  Assert-Success 'Creating the release folder'
+  scp -o BatchMode=yes -q -r "$release/." "${Target}:$remote/"
+  Assert-Success 'scp'
+}
+ssh -o BatchMode=yes $Target "cd $remote && sha256sum --quiet -c FILES.sha256 && test `"`$(cat COMMIT)`" = $commit"
+Assert-Success 'Hash verification on the host'
+Write-Host 'Hashes verified on the host'
+
+# 4. Build and start; wait for the healthcheck. Then record the deployment.
+ssh -o BatchMode=yes $Target "cd $remote && NEXUS_COMMIT=$commit docker compose up -d --build --wait --wait-timeout 120 clock"
+Assert-Success 'docker compose up'
+ssh -o BatchMode=yes $Target "echo `"`$(date -Is) clock $commit`" >> nexus-audio/deployments.log && docker ps --filter label=com.docker.compose.project=nexus-audio --format '{{.Names}} {{.Image}} {{.Status}}'"
+Assert-Success 'Recording the deployment'
+Write-Host "Deployed clock $commit to $Target"

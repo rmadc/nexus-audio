@@ -1,7 +1,7 @@
 # Operations: the setup as installed on 2026-11-29
 
-This describes the **lab installation**, which does not come from this
-repository. Inspect the machines before relying on it.
+Except for the clock server, this describes the **lab installation**, which does
+not come from this repository. Inspect the machines before relying on it.
 
 ## Machines
 
@@ -42,9 +42,32 @@ node "$HOME\Code\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\nexu
 
 ## Clock server
 
-It last ran by hand inside `octopi-buster` and was stopped on 2026-11-29.
-Native playback needs a clock server. The container in `compose.yaml` was built
-and queried on INTEL, but it has not been built or run on `octopi`.
+Deployed from this repository to `octopi` on 2026-11-29 as the container
+`nexus-audio-clock-1` (host networking, restarts unless stopped). Native
+playback needs it. [First measurement](measurements/2026-11-29-clock-on-octopi.md).
+Behavior after a reboot has not been tested.
+
+Deploy the current commit (`octoprint` is the SSH alias for `octopi` on INTEL):
+
+```powershell
+pwsh scripts/deploy-clock.ps1 -Target octoprint
+```
+
+The script builds `release/nexus-clock/` from the commit and copies it to
+`~/nexus-audio/releases/<commit>/` with `COMMIT` and `FILES.sha256`. It checks
+the hashes on the host and adds a line to `~/nexus-audio/deployments.log`.
+Do not edit files on the host. To roll back, check out an earlier commit that
+contains the script and run it again.
+
+Status and stop, on `octopi`:
+
+```sh
+docker ps --filter label=com.docker.compose.project=nexus-audio
+docker stop nexus-audio-clock-1
+```
+
+The old server in `octopi-buster` must stay stopped: both use UDP 48790 on the
+host network.
 
 NixOS settings, including the firewall, belong to the separate `nixos-config`
 repository.

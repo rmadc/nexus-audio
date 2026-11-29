@@ -3,20 +3,25 @@
 ## First release: basic playback, organized and documented
 
 Scope: cast from the phone, synchronized start on both speakers, stop, switch
-songs, play the next queued song automatically, and control volume. The
-dashboard only needs speaker status, selection and volume. Per-speaker delay is
-a configuration value that is verified to work. No pause, resume or seek.
+songs, play the next queued song automatically, control volume, pause and
+resume. The dashboard only needs speaker status, selection and volume.
+Per-speaker delay is a configuration value that is verified to work. No general
+seeking. Pause and resume were first left out and added on 2026-11-29 after real
+use.
 
 | # | Step | Done when |
 |---|---|---|
 | 1 | Baseline import | The code is in Git and `scripts/check.ps1` passes |
-| 2 | Clock server on the Linux host | Both speakers lock to the container; round-trip and spread figures recorded |
+| 2 | Clock server on the Linux host | Done 2026-11-29: both PCs got every reply; [figures](measurements/2026-11-29-clock-on-octopi.md). Lab playback [worked](measurements/2026-11-29-first-playback-new-clock.md) |
 | 3 | HOME container | Starts from a clean build, keeps pairing state in a volume, pairs with the phone |
 | 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards |
 | 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client |
 | 5 | One start value | Both clients log the same start value; phase error measured before and after |
 | 6 | Fixed delay | A nonzero delay shifts that speaker once, confirmed by measurement |
-| 7 | Deploy script | Refuses uncommitted changes, restarts only Nexus, records the commit and file hashes |
+| 6a | Speakers stop without a controller (proposed) | Stopping HOME or an adapter during playback silences the speakers within a stated time |
+| 6b | Start partway through a song | Both speakers start in sync at a nonzero position, including a cast of a song already in progress |
+| 6c | Pause and resume | Phone pause silences both speakers; resume continues from that position in sync |
+| 7 | Deploy script (clock done; HOME and clients open) | Refuses uncommitted changes, restarts only Nexus, records the commit and file hashes |
 | 8 | Acceptance test | The scope above works on real hardware |
 
 Import first, then change one thing at a time and measure it.
@@ -31,5 +36,5 @@ Import first, then change one thing at a time and measure it.
 
 ## Later, if wanted
 
-Sync graphs and calibration in the dashboard; pause, resume and seek; Chromium
-as an optional backend; an ALSA client.
+Sync graphs and calibration in the dashboard; seeking; Chromium as an optional
+backend; an ALSA client.

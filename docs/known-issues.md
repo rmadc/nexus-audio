@@ -5,25 +5,44 @@ State on 2026-11-29. Evidence is in the
 
 ## Synchronization
 
-1. **Clients get different start values.** In one playback, one target was
-   2.853 ms later than the other. Phase error cannot show this, because each
+1. **Clients get different start values.** INTEL's target was 2.853 ms later
+   than THINKPAD's in one playback and 0.237 ms later in another. Phase error cannot show this, because each
    client measures against its own target. The audible offset was not measured.
 2. **Per-speaker delay does nothing for native clients.** HOME passes
    `delayMs` to the native group, which never applies it. Both values were 0.
-3. **Phase error spikes on INTEL.** One run: median 0.36 ms, maximum 61.7 ms,
-   with rate correction up to 19000 ppm. The other client stayed under 0.73 ms
-   in the same playback. Cause unknown.
+3. **Phase error spikes on INTEL.** Seen in two playbacks with different clock
+   servers: maximum 61.7 and 33.4 ms, rate correction up to 20000 ppm.
+   THINKPAD stayed under 0.9 ms in both. Cause unknown.
+3a. **A cast that starts partway through a song fails** with `Native start at
+    nonzero position requires seek support`. Seen once; a second attempt
+    started.
 
 ## Playback
 
 4. Starting playback takes several seconds.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
-6. Pause, resume, seek and nonzero start positions are not implemented and are
-   out of scope for the first release. The change that makes HOME reject them
+6. Pause, resume, seek and nonzero start positions are not implemented. Seek is
+   out of scope for the first release; the others are in it. Until then, pause on
+   the phone does not stop the speakers. The change that makes HOME reject them
    was loaded in the lab HOME but not tested.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not
    reject it as stale, has not been tested.
+7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
+    were still playing when HOME and both adapters were no longer running. They
+    had to be killed with `taskkill`. The agent asks the renderer to run for up
+    to 3600 s unless told otherwise.
+7b. **Both adapter tasks stopped during that playback**, with task result 0 on
+    INTEL (THINKPAD's result was not read). Cause unknown. Starting the tasks
+    again restored them.
+7c. **A command right after an agent error can report the old error.** A `stop`
+    returned HTTP 409 with the previous error, although the agent then went
+    idle. Likely a race in `agentAccept`; the same may affect `prepare`.
+7d. **The progress bar in ReVanced on the phone keeps moving until it leaves the
+    screen** (user report, seen before). Not reproduced or diagnosed. Lead from
+    the code: HOME advances the position with elapsed time while not paused, and
+    caps it only when the song duration is above 0 (`currentPosition` in
+    `home/server.mjs`). Whether the duration was missing is not known.
 
 ## Running from this repository
 
@@ -39,7 +58,8 @@ State on 2026-11-29. Evidence is in the
    `home/server.mjs` also contains a default client address.
 10. **No client packaging.** The installer expects one flat folder with
     `bin\nexus-live-wasapi.exe`. This repository does not assemble it.
-11. No deploy script, HOME container or CI job exists yet.
+11. Only the clock server has a deploy script. No HOME container or CI job
+    exists yet.
 
 ## Housekeeping
 
