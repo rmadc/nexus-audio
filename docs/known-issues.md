@@ -17,6 +17,10 @@ State on 2026-11-29. Evidence is in the
    [cast through the HOME container](measurements/2026-11-29-first-cast-home-container.md):
    318 ms, with long stretches at the 20000 ppm limit, and the user heard bad
    sync. THINKPAD stayed within 0.6 ms.
+   Mechanism found in that cast: INTEL's audio output
+   [lost time](measurements/2026-11-29-first-cast-home-container.md#intel-spike-analysis)
+   at each jump. Why it stalled is not proven. One lead: nothing raises the
+   renderer's priority.
 3b. **HOME's sync monitor never gets a usable sample.** The adapter sends no
     `sampledAt`, so HOME marks every native observation `stale-telemetry` and
     measures no drift.

@@ -64,5 +64,31 @@ song, HOME also switched from one queue item to the next and started it on both
 speakers; whether that was audible was not reported. This run was too short to
 say anything about the INTEL phase error.
 
+## INTEL spike analysis
+
+From the telemetry lines (about one per second) of the first cast. Lost audio is
+48000 frames per second of line time minus the frames submitted.
+
+| Line ends (UTC) | Callbacks (normal 101) | Lost audio | Phase error change |
+|---|---|---|---|
+| 17:32:30.0 | 70 | 315 ms | 0 to 318 ms over this line and the next |
+| 17:33:09.3 | 82 | 179 ms | 0 to 171 ms |
+| 17:33:13.3 | 91 | 99 ms | 111 to 191 ms, while correction removed about 20 ms |
+
+So INTEL's render loop missed callbacks and the output fell behind by that much.
+Correction then needed about 15 s per 300 ms at its 2% limit. In those lines the
+clock estimate's uncertainty and rate did not move, the song had been fully
+downloaded, and no wait reached the 250 ms event timeout. A smaller jump at
+17:32:49, from 1.6 to 8.7 ms, came with about 8 ms of lost audio. THINKPAD showed
+no such loss in the sampled lines.
+
+Checked afterwards on INTEL: both scheduled tasks have priority 7, and the
+adapter and agent processes run `BelowNormal`. The renderer was not running, so
+its priority was not read; it is started from the agent. The renderer source has
+no MMCSS or thread priority call. That could explain stalls on a busy PC, but it
+is a hypothesis. THINKPAD's priority was not checked. INTEL is also the
+development PC, and its load during the cast was not recorded. Claude Code ran
+commands on INTEL during part of this cast, which may have added load.
+
 Phase error comes from each renderer's `songPhaseErrorMs` and is measured against
 that client's own target. It does not show the offset between the speakers.
