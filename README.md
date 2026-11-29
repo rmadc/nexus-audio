@@ -5,10 +5,10 @@ phone, and several speakers play the same song in sync.
 
 ## Status
 
-**Baseline import. This repository is not deployable yet.** The code was copied
+**Baseline import. Only the clock server is deployable.** The code was copied
 from a working lab setup. In that setup, ReVanced → HOME → two Windows speakers
-played once on 2026-11-29 (user report). Nothing has been run on real hardware
-from this repository. Read [known issues](docs/known-issues.md) first.
+played once on 2026-11-29 (user report). From this repository, only the clock server
+has run on real hardware; playback has not. Read [known issues](docs/known-issues.md) first.
 
 ## Components
 
@@ -47,6 +47,7 @@ pwsh scripts/check.ps1 -Only node,renderer
 - [Known issues](docs/known-issues.md)
 - [Roadmap](docs/roadmap.md)
 - [Operations: the setup as installed today](docs/operations.md)
+- [Measurements](docs/measurements/)
 - [History](docs/history.md)
 - [Decision records](docs/adr/)
 - [Where the imported files came from](docs/provenance/README.md)

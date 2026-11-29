@@ -39,7 +39,8 @@ State on 2026-11-29. Evidence is in the
    `home/server.mjs` also contains a default client address.
 10. **No client packaging.** The installer expects one flat folder with
     `bin\nexus-live-wasapi.exe`. This repository does not assemble it.
-11. No deploy script, HOME container or CI job exists yet.
+11. Only the clock server has a deploy script. No HOME container or CI job
+    exists yet.
 
 ## Housekeeping
 
