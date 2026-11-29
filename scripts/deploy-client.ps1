@@ -65,7 +65,7 @@ if (!$Target) {
   Assert-Success 'Installing'
 } else {
   $remote = "nexus-audio/client-releases/$commit-$ClientId"
-  ssh @ssh $Target "powershell -NoProfile -Command New-Item -ItemType Directory -Force $remote | Out-Null"
+  ssh @ssh $Target "powershell -NoProfile -Command New-Item -ItemType Directory -Force $remote" | Out-Null
   Assert-Success 'Creating the release folder'
   scp @ssh -q -r "$release/." "${Target}:$remote/"
   Assert-Success 'scp'
