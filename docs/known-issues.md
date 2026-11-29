@@ -64,11 +64,13 @@ State on 2026-11-29. Evidence is in the
     (`bin\nexus-live-wasapi.exe`) and the scheduled tasks must already exist.
     `install-home-native-client.ps1` was not changed or run.
 11. No CI job exists yet.
-11a. **HOME crashes when a speaker does not answer the capability probe.** On
-    2026-11-29, with both adapters down, a `BackendError` ("Native INTEL
-    capability probe failed") from `server.mjs` line 120 was not caught. Node
-    exited and Docker restarted the container. Pairing state is on the volume.
-    The renderers kept playing (see 7a).
+11a. **A speaker that did not answer used to crash HOME** (fixed 2026-11-29).
+    With both adapters down, a `BackendError` ("Native INTEL capability probe
+    failed") escaped the command queue and Node exited. A thrown error is now a
+    group failure. Reproduced before and after with the real `server.mjs`, a stub
+    cast library and unreachable speakers; not retried with real speakers down.
+    Only the command queue was covered. Other unawaited calls in `server.mjs`
+    were not all audited. A renderer can still keep playing (see 7a).
 11b. **The HOME healthcheck needs YouTube.** The container is healthy only while
     HOME has a pairing code and reports no pairing or receiver error. Without
     internet access it should turn unhealthy (not tested). Docker does not

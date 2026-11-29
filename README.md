@@ -10,9 +10,9 @@ repository.** The code was copied from a working lab setup. In that setup,
 ReVanced → HOME → two Windows speakers played once on 2026-11-29 (user report).
 The phone has paired with the HOME container on the Linux host. **Good playback
 with this HOME is not verified**: the one cast tried so far failed, with the
-speaker adapters still pointing at the old HOME, and HOME crashed. The renderer
-is not yet built or installed from here. Read
-[known issues](docs/known-issues.md) first.
+speaker adapters still pointing at the old HOME, and HOME crashed. The crash is
+fixed; no cast has been tried since. The renderer is not yet built or installed
+from here. Read [known issues](docs/known-issues.md) first.
 
 ## Components
 
