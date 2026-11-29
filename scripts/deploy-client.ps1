@@ -54,6 +54,20 @@ Assert-Success 'Renderer build'
 Copy-Item (Join-Path $build 'Release/nexus-live-wasapi.exe') $release
 Remove-Item -LiteralPath $archive, $source -Recurse -Force
 
+# The pinned yt-dlp, from its official release. The unpacked build starts faster
+# than the single-file one. Its checksum is committed, and checked on every use.
+$ytName = "yt-dlp_win-$($config.ytDlp.version).zip"
+$cached = Join-Path $root "release/cache/$ytName"
+if (!(Test-Path -LiteralPath $cached)) {
+  New-Item -ItemType Directory -Path (Split-Path $cached) -Force | Out-Null
+  Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($config.ytDlp.version)/yt-dlp_win.zip" -OutFile $cached
+}
+if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $config.ytDlp.sha256) {
+  Remove-Item -LiteralPath $cached
+  throw "yt-dlp $($config.ytDlp.version) does not match its committed checksum"
+}
+Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp_win.zip')
+
 $client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
 $hashes = Get-ChildItem $release -File | Sort-Object Name | ForEach-Object {

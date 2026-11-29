@@ -116,3 +116,12 @@ test('the next song is loaded ahead and used by its prepare; a stop keeps it',as
   assert.equal(r.children.length,2);assert.equal(r.adapter.standby,null);
  }finally{r.clean();}
 });
+
+test('the installed yt-dlp goes first on the renderer PATH',()=>{
+ const r=rig();try{
+  assert.equal(r.adapter.ytDlpFolder,null);assert.equal(r.adapter.rendererEnvironment,process.env);
+  const folder=path.join(r.lab,'tools','yt-dlp-abc');fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'yt-dlp.exe'),'');fs.writeFileSync(path.join(r.lab,'tools','yt-dlp.txt'),'yt-dlp-abc\r\n');
+  const env=r.adapter.rendererEnvironment;const key=Object.keys(env).find(name=>name.toUpperCase()==='PATH');
+  assert.ok(env[key].startsWith(folder+path.delimiter));
+ }finally{r.clean();}
+});

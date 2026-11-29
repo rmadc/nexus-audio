@@ -37,7 +37,12 @@ server. It is kept for now.
   files stay until the new setup has been used for a while. A rollback to a
   release from before the pipe design restores the files and enables the task
   (not yet tried on a speaker).
-- `yt-dlp` and `ffmpeg` come from WinGet and must be on the task's `PATH`.
+- `ffmpeg` comes from WinGet and must be on the task's `PATH`. `yt-dlp` is the
+  unpacked official build pinned by version and checksum in
+  `client/windows/client-config.json`. The install unpacks it under `tools\`
+  and the adapter puts it first on the renderer's `PATH`. A WinGet `yt-dlp` is
+  only the fallback. To update, change the version and checksum, then deploy.
+  A newer version can add delays: measure a start after updating.
 - Health: `http://localhost:32129/preflight`. It checks the renderer, `yt-dlp`,
   `ffmpeg` and that the audio device opens (`renderer --probe`).
 - Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new

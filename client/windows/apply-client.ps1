@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $managed = 'home-v2-adapter.mjs', 'renderer-process.mjs', 'start-nexus-adapter.ps1',
-  'client.json', 'nexus-live-wasapi.exe', 'installed.json'
+  'client.json', 'yt-dlp.txt', 'nexus-live-wasapi.exe', 'installed.json'
 # Files of the earlier PowerShell agent. An install disables its task and leaves
 # them in place, so that a rollback has everything it needs.
 $agentFiles = 'nexus-agent.ps1', 'nexus-agent-command.ps1', 'play-youtube-stream.ps1'
@@ -19,7 +19,9 @@ if (!(Test-Path -LiteralPath $Lab -PathType Container)) { throw "No client folde
 
 # Releases and backups are flat; only the renderer lives in a subfolder.
 function Get-InstallPath([string]$Name) {
-  if ($Name -eq 'nexus-live-wasapi.exe') { Join-Path $Lab "bin\$Name" } else { Join-Path $Lab $Name }
+  if ($Name -eq 'nexus-live-wasapi.exe') { Join-Path $Lab "bin\$Name" }
+  elseif ($Name -eq 'yt-dlp.txt') { Join-Path $Lab "tools\$Name" }
+  else { Join-Path $Lab $Name }
 }
 function Get-Sha([string]$Path) {
   if (Test-Path -LiteralPath $Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() } else { '' }
@@ -50,7 +52,7 @@ if ($Rollback) {
     if ((Get-Sha (Join-Path $PSScriptRoot $name)) -ne $hash) { throw "Release file does not match its hash: $name" }
     $hashes[$name] = $hash
   }
-  $install = @($managed | Where-Object { $_ -ne 'installed.json' })
+  $install = @($managed | Where-Object { $_ -notin 'installed.json', 'yt-dlp.txt' })
   foreach ($name in $install) { if (!$hashes[$name]) { throw "Release lacks $name" } }
   $commit = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'COMMIT') -Raw).Trim()
 
@@ -79,6 +81,19 @@ if ($Rollback) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Get-InstallPath $name) -Force
     if ((Get-Sha (Get-InstallPath $name)) -ne $hashes[$name]) { throw "Copy does not match: $name" }
     $record.files[$name] = $hashes[$name]
+  }
+  # yt-dlp is unpacked into its own folder, named by the zip's hash. A release
+  # points at its folder with tools\yt-dlp.txt, so a rollback finds the old one.
+  if ($hashes['yt-dlp_win.zip']) {
+    $folder = "yt-dlp-$($hashes['yt-dlp_win.zip'].Substring(0, 12))"
+    $unpacked = Join-Path $Lab "tools\$folder"
+    if (!(Test-Path -LiteralPath (Join-Path $unpacked 'yt-dlp.exe'))) {
+      New-Item -ItemType Directory -Path $unpacked -Force | Out-Null
+      Expand-Archive -LiteralPath (Join-Path $PSScriptRoot 'yt-dlp_win.zip') -DestinationPath $unpacked -Force
+    }
+    if (!(Test-Path -LiteralPath (Join-Path $unpacked 'yt-dlp.exe'))) { throw 'yt-dlp.exe is missing after unpacking' }
+    Set-Content -LiteralPath (Join-Path $Lab 'tools\yt-dlp.txt') -Value $folder -Encoding ascii
+    $record.files['yt-dlp_win.zip'] = $hashes['yt-dlp_win.zip']
   }
   $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Lab 'installed.json') -Encoding ascii
   Write-Host "Installed $commit as $newId into $Lab (previous files in $saveTo)"

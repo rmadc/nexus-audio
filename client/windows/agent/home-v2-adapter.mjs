@@ -39,12 +39,24 @@ export class Adapter {
   this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,error:''};
   this.renderer=null;this.standby=null;this.busy=Promise.resolve();this.observationSequence=0;this.observedPlaying=false;
   this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
-  this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,args,{stdio:['pipe','pipe','pipe'],windowsHide:true})));
+  this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,args,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
   this.preparedAtMs=0;this.homeSeenAt=0;this.probed=null;this.cancelled=0;
  }
  get capabilities(){return NATIVE_CAPABILITIES;}
  get exe(){return path.join(this.opt.lab,'bin','nexus-live-wasapi.exe');}
  get logFile(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
+ // The yt-dlp the install unpacked, if any; otherwise the one on PATH.
+ get ytDlpFolder(){
+  try{const folder=path.join(this.opt.lab,'tools',fs.readFileSync(path.join(this.opt.lab,'tools','yt-dlp.txt'),'utf8').trim());
+   return fs.existsSync(path.join(folder,'yt-dlp.exe'))?folder:null;
+  }catch{return null;}
+ }
+ // The renderer starts yt-dlp by name, so its folder goes first on PATH.
+ get rendererEnvironment(){
+  const folder=this.ytDlpFolder;if(!folder)return process.env;
+  const env={...process.env};const key=Object.keys(env).find(name=>name.toUpperCase()==='PATH')||'Path';
+  env[key]=`${folder}${path.delimiter}${env[key]||''}`;return env;
+ }
  get failureFile(){return path.join(this.opt.lab,'logs','renderer-errors.log');}
  get gain(){return this.current.muted?0:this.current.volume;}
  get clockHost(){return this.opt.clockHost||JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).clockHost;}
@@ -59,7 +71,7 @@ export class Adapter {
  get preflight(){
   const items={};
   items.nativePlayer={ok:fs.existsSync(this.exe),path:this.exe};
-  items.ytDlp={ok:onPath('yt-dlp.exe')};
+  items.ytDlp={ok:!!this.ytDlpFolder||onPath('yt-dlp.exe'),path:this.ytDlpFolder||'PATH'};
   items.ffmpeg={ok:onPath('ffmpeg.exe')};
   const probe=items.nativePlayer.ok?this.audioProbe():{ok:false,detail:'no renderer'};
   items.audioDevice={ok:probe.ok,detail:probe.detail};
