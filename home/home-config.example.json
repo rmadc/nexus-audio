@@ -1,6 +1,6 @@
 {
   "clients": [
-    { "id": "INTEL", "url": "http://192.168.1.37:32129", "selected": true, "delayMs": 0, "volumeDb": 0, "muted": false },
-    { "id": "THINKPAD", "url": "http://192.168.1.38:32129", "selected": true, "delayMs": 0, "volumeDb": 0, "muted": false }
+    { "id": "INTEL", "url": "http://192.168.1.37:32129", "selected": true, "delayMs": 0, "volumeOffset": 0, "muted": false },
+    { "id": "THINKPAD", "url": "http://192.168.1.38:32129", "selected": true, "delayMs": 0, "volumeOffset": 0, "muted": false }
   ]
 }

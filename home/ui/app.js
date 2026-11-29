@@ -78,7 +78,7 @@ document.addEventListener('selectionchange',()=>{
 });
 
 const DELAY_STEP_MS=10;
-const VOLUME_STEP_DB=1;
+const VOLUME_STEP=3; // the phone's own step, in percentage points
 let saveChain=Promise.resolve();
 function adjustDelay(id, delta){
  saveChain=saveChain.catch(()=>{}).then(()=>{
@@ -109,13 +109,13 @@ function renderClients(data){
   mute.title=`${isMuted?'Unmute':'Mute'} ${c.id} (does not disconnect speaker)`;
   mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
   const makeControl=(field,value,step,min,max,unit)=>{
-   const group=document.createElement('div');group.className=`bias-control ${field==='volumeDb'?'gain-bias':'delay-bias'}`;
-   group.title=`${c.id} ${field==='volumeDb'?'volume bias':'delay bias'} (${unit})`;
+   const group=document.createElement('div');group.className=`bias-control ${field==='volumeOffset'?'gain-bias':'delay-bias'}`;
+   group.title=`${c.id} ${field==='volumeOffset'?'volume offset':'delay'} (${unit})`;
    const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
    const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
-   const input=document.createElement('input');input.type='number';input.inputMode=field==='volumeDb'?'decimal':'numeric';input.min=String(min);input.max=String(max);input.step=field==='volumeDb'?'0.5':'1';input.value=String(value);
-   input.setAttribute('aria-label',`${c.id} ${field==='volumeDb'?'volume in dB':'delay in ms'}`);
-   const apply=n=>{const bounded=Math.max(min,Math.min(max,field==='volumeDb'?Math.round(n*2)/2:Math.round(n)));
+   const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
+   input.setAttribute('aria-label',`${c.id} ${field==='volumeOffset'?'volume offset in percent':'delay in ms'}`);
+   const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
     if(!Number.isFinite(bounded)){input.value=String(value);return;}
     setClientField(c.id,field,bounded);
    };
@@ -125,23 +125,23 @@ function renderClients(data){
    const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
    group.append(minus,input,plus,suffix);return group;
   };
-  const gain=makeControl('volumeDb',c.volumeDb??0,VOLUME_STEP_DB,-30,12,'dB');
-  // The box shows the volume the speaker gets: the phone's volume with this
-  // speaker's dB offset, at most 100. + and - still move the offset.
-  const level=volumes[c.id];
-  if(Number.isFinite(level)){
-   const [,old,plus,suffix]=gain.children,offset=c.volumeDb??0;
-   const box=old.cloneNode();box.value=String(level);box.min='0';box.max='100';box.step='1';box.inputMode='numeric';
-   box.setAttribute('aria-label',`${c.id} volume in percent`);old.replaceWith(box);suffix.textContent='%';
-   gain.title=`${c.id} volume ${level} % · offset ${offset>0?'+':''}${offset} dB from the phone volume${c.muted?' · muted':''}`;
-   // More offset would be kept but could not be heard.
-   plus.disabled=level>=100;
-   // A typed percentage becomes the offset that gives it at this phone volume.
-   box.addEventListener('change',()=>{
-    const wanted=Number(box.value),master=level>0?level/Math.pow(10,offset/20):0;
-    if(!Number.isFinite(wanted)||wanted<=0||!master){box.value=String(level);return;}
-    setClientField(c.id,'volumeDb',Math.max(-30,Math.min(12,Math.round(40*Math.log10(Math.min(100,wanted)/master))/2)));
-   });
+  const gain=makeControl('volumeOffset',c.volumeOffset??0,VOLUME_STEP,-100,100,'%');
+  // The box shows the volume the speaker gets: the phone's volume plus this
+  // speaker's offset, within 0 to 100.
+  const level=volumes[c.id],master=Number(data.playback?.volume?.level);
+  if(Number.isFinite(level)&&Number.isFinite(master)){
+   const [oldMinus,oldInput,oldPlus]=gain.children,offset=c.volumeOffset??0;
+   const box=oldInput.cloneNode();box.value=String(level);box.min='0';box.max='100';
+   box.setAttribute('aria-label',`${c.id} volume in percent`);oldInput.replaceWith(box);
+   gain.title=`${c.id} volume ${level} % · ${offset>0?'+':''}${offset} from the phone's ${master} %${c.muted?' · muted':''}`;
+   // Every change starts from the volume shown, so no press is ever without effect.
+   const set=wanted=>{
+    if(!Number.isFinite(wanted)){box.value=String(level);return;}
+    setClientField(c.id,'volumeOffset',Math.max(0,Math.min(100,Math.round(wanted)))-master);
+   };
+   oldMinus.onclick=()=>set(level-VOLUME_STEP);oldPlus.onclick=()=>set(level+VOLUME_STEP);
+   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100;
+   box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
   }
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
   const details=document.createElement('div');details.className='client-detail-fields';details.hidden=true;
@@ -198,7 +198,10 @@ function renderTrackInfo(playback){
  titleNode.title=id||'';
  const artistNode=$('artist');if(artistNode && artistNode.textContent!==artist)artistNode.textContent=artist;
 }
+let homeStart=null;
 function render(data){
+ // HOME was restarted, perhaps with new dashboard code.
+ if(data.started){if(homeStart&&data.started!==homeStart){location.reload();return;}homeStart=data.started;}
  $('connection').textContent=data.error||'● Online';
  $('connection').dataset.health=data.error?'failed':(data.groupHealth&&!data.groupHealth.ok?'degraded':'online');$('code').textContent=data.pairingCode||'Waiting for code…';
  $('phones').textContent=`${data.phoneCount||0} connected`;

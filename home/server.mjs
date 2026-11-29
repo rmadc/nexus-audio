@@ -39,10 +39,11 @@ function validate(body){
   return {clients:body.clients.map(c=>{
     if(!validId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
     ids.add(c.id);
-    const volumeDb=c.volumeDb===undefined?0:c.volumeDb;
+    // Percentage points added to the phone's volume.
+    const volumeOffset=c.volumeOffset===undefined?0:c.volumeOffset;
     const muted=c.muted===undefined?false:c.muted;
-    if(typeof volumeDb!=='number'||!Number.isFinite(volumeDb)||volumeDb< -30||volumeDb>12||!Number.isInteger(volumeDb*2)||typeof muted!=='boolean')throw Error('Invalid mute or volume bias (-30 to +12 dB, 0.5 dB resolution)');
-    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeDb,muted};
+    if(!Number.isInteger(volumeOffset)||volumeOffset< -100||volumeOffset>100||typeof muted!=='boolean')throw Error('Invalid mute or volume offset (-100 to +100 percentage points)');
+    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeOffset,muted};
   })};
 }
 let config;
@@ -63,9 +64,10 @@ function leaderClient(){
 }
 function selectedWithLeaderFirst(){const active=selectedClients(),lead=leaderClient();return lead?[lead,...active.filter(c=>c.id!==lead.id)]:[];}
 function clientVolume(c){
- // User volume is the master. Bias is a relative amplitude gain, capped at 100.
+ // The phone's volume is the master. The offset is in the same percentage
+ // points, so one step here sounds like one step on the phone.
  const master=Number(playback.volume?.level)||0;
- const level=Math.max(0,Math.min(100,Math.round(master*Math.pow(10,(c.volumeDb||0)/20))));
+ const level=Math.max(0,Math.min(100,Math.round(master+(c.volumeOffset||0))));
  return {level,muted:Boolean(playback.volume?.muted||c.muted)};
 }
 // Each step is logged: what HOME sent, what the adapter applied and, from its
@@ -77,6 +79,7 @@ async function sendVolume(c){
  return answer;
 }
 const rendererGain={};
+const homeStarted=Date.now();
 let runningGroup=null;
 // Repeated presses of + or - become one change. While nothing plays, the new
 // delay simply applies at the next start.
@@ -335,7 +338,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,leader,measurements};
 }
-function state(){return {ok:true,kind:'HOME v2 standalone Windows playback trial',pairingCode:code,phoneCount:connected,error:err,playback:{...playback,position:currentPosition()},clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,recent,clientHealth,clientTiming,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,kind:'HOME v2 standalone Windows playback trial',pairingCode:code,phoneCount:connected,error:err,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,recent,clientHealth,clientTiming,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;recent.unshift({type,at:new Date().toISOString(),...data});recent.length=Math.min(recent.length,25);
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -775,7 +778,7 @@ const server=http.createServer(async(req,res)=>{
     const changed=!prior||prior.url!==url;
     if(!prior&&config.clients.length>=24){json(res,409,{error:'Client limit reached'});return;}
     if(changed){
-      const candidate={clients:prior?config.clients.map(c=>c.id===registration.id?{...c,url}:c):[...config.clients,{id:registration.id,url,selected:false,delayMs:0,volumeDb:0,muted:false}]};
+      const candidate={clients:prior?config.clients.map(c=>c.id===registration.id?{...c,url}:c):[...config.clients,{id:registration.id,url,selected:false,delayMs:0,volumeOffset:0,muted:false}]};
       const updated=validate(candidate),tmp=configTmpFile;
       await writeFile(tmp,JSON.stringify(updated,null,2)+'\n',{mode:0o600});await rename(tmp,configFile);
       config=updated;emit(prior?'client-address-updated':'client-registered',{clientId:registration.id});
@@ -803,7 +806,7 @@ const server=http.createServer(async(req,res)=>{
     // No restart/rejoin is necessary just to mute or calibrate volume.
     for(const c of next.clients){
       const old=before.get(c.id);
-      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeDb!==c.volumeDb)){
+      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeOffset!==c.volumeOffset)){
         if(playback.videoId)void sendVolume(c).catch(e=>console.warn('Nexus volume:',c.id,e.message));
       }
     }
