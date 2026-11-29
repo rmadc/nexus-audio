@@ -19,8 +19,8 @@
  +--------------------------------------------------+
 ```
 
-HOME and the clock server run on the Linux host. The speaker PCs still run the
-lab installation. See [operations](operations.md).
+HOME and the clock server run on the Linux host. The speaker PCs run the client
+scripts from this repository with the lab-built renderer. See [operations](operations.md).
 
 ## Who is responsible for what
 

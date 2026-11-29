@@ -5,13 +5,14 @@ phone, and several speakers play the same song in sync.
 
 ## Status
 
-**HOME and the clock server deploy to the Linux host. The Windows clients do not
-deploy yet.** The code was copied from a working lab setup. In that setup,
+**HOME, the clock server and the Windows client scripts deploy from this
+repository.** The code was copied from a working lab setup. In that setup,
 ReVanced → HOME → two Windows speakers played once on 2026-11-29 (user report).
-From this repository, the clock server has served that lab playback. The HOME
-container runs on the host and offers a pairing code; **phone pairing and
-playback with it are not verified**. Read [known issues](docs/known-issues.md)
-first.
+The phone has paired with the HOME container on the Linux host. **Good playback
+with this HOME is not verified**: the one cast tried so far failed, with the
+speaker adapters still pointing at the old HOME, and HOME crashed. The renderer
+is not yet built or installed from here. Read
+[known issues](docs/known-issues.md) first.
 
 ## Components
 

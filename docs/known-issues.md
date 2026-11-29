@@ -35,6 +35,9 @@ State on 2026-11-29. Evidence is in the
 7b. **Both adapter tasks stopped during that playback**, with task result 0 on
     INTEL (THINKPAD's result was not read). Cause unknown. Starting the tasks
     again restored them.
+    Seen again the same day during a cast to the HOME container: both adapter
+    tasks stopped (result 0 on INTEL, 1 on THINKPAD) and one renderer on each
+    PC kept playing.
 7c. **A command right after an agent error can report the old error.** A `stop`
     returned HTTP 409 with the previous error, although the agent then went
     idle. Likely a race in `agentAccept`; the same may affect `prepare`.
@@ -52,19 +55,20 @@ State on 2026-11-29. Evidence is in the
    `home/home-config.example.json`) it starts with no clients.
 8a. **Chromium-era code remains in HOME**, for example its sync correction and
    old labels. It shares `server.mjs` with the native path.
-9. **Addresses and identity are hardcoded.**
-   `client/windows/agent/play-youtube-stream.ps1` sets the clock host.
-   `start-nexus-adapter.ps1` sets the HOME address (the Linux host) and the
-   client ID **`INTEL`**. Do not install it unchanged on another speaker.
-   `home/server.mjs` also contains a default client address.
-10. **No client packaging.** The installer expects one flat folder with
-    `bin\nexus-live-wasapi.exe`. This repository does not assemble it.
-11. The Windows clients have no deploy script. No CI job exists yet.
-11a. **Installed adapters do not report to the new HOME.** On 2026-11-29 the
-    installed launcher on INTEL still set the observation URL to the lab HOME
-    (`192.168.1.37`). THINKPAD's was not read. The repository launcher points at
-    the Linux host, but nothing installs it yet (roadmap step 4). Do not expect
-    correct playback state or next-song from the new HOME until then.
+9. **Some addresses are still hardcoded.** `home/server.mjs` contains a default
+   client address. `home/home-config.example.json` lists the speaker addresses.
+   The client scripts take the HOME address, clock host and client ID from
+   `client.json`, but port 32129 and the client folder are fixed in code.
+10. **Client packaging is partial.** `scripts/deploy-client.ps1` installs the
+    scripts and configuration only. The renderer
+    (`bin\nexus-live-wasapi.exe`) and the scheduled tasks must already exist.
+    `install-home-native-client.ps1` was not changed or run.
+11. No CI job exists yet.
+11a. **HOME crashes when a speaker does not answer the capability probe.** On
+    2026-11-29, with both adapters down, a `BackendError` ("Native INTEL
+    capability probe failed") from `server.mjs` line 120 was not caught. Node
+    exited and Docker restarted the container. Pairing state is on the volume.
+    The renderers kept playing (see 7a).
 11b. **The HOME healthcheck needs YouTube.** The container is healthy only while
     HOME has a pairing code and reports no pairing or receiver error. Without
     internet access it should turn unhealthy (not tested). Docker does not

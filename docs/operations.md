@@ -26,12 +26,43 @@ server. It is kept for now.
 
 ## Speaker PCs
 
-- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`.
+- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The six client scripts and
+  `client.json` come from this repository. `installed.json` records the commit
+  and hashes. The renderer and other files there are still from the lab.
 - Scheduled tasks `NexusNativeSyncAdapter` and `NexusNativeSyncAgent` run in the
   interactive session and start at logon.
 - `yt-dlp` and `ffmpeg` come from WinGet.
 - Health: `http://localhost:32129/preflight`.
 - Renderer log: `logs\m28-stream-<computername>.log`.
+
+The HOME address, clock host and known client IDs are in
+`client/windows/client-config.json`. Install the current commit, on INTEL:
+
+```powershell
+pwsh scripts/deploy-client.ps1 -ClientId INTEL
+```
+
+```powershell
+pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target thinkpad
+```
+
+Windows did not always resolve `thinkpad`. Then connect by address; the host key
+must still match the one stored for that name:
+
+```powershell
+pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target ra@192.168.1.38 -HostKeyAlias thinkpad
+```
+
+Add `-Rollback` to restore the files the last install replaced (kept in
+`nexus-backups\` in the client folder). The install refuses a client ID that
+differs from the PC's current one. It restarts the adapter task, and the agent
+task only if the agent script changed. It does not stop a running renderer.
+
+Installed on 2026-11-29: INTEL at `0f6148a`, THINKPAD at `45ade7a` (the client
+files are the same in both). Both adapters then listened on 32129 and answered
+the HOME container. Install and rollback were tested on a copy of INTEL's client
+folder; no rollback was run on a speaker. Observations reaching the new HOME
+during playback are not verified.
 
 ## HOME
 
@@ -56,8 +87,8 @@ not used and the phone does not find HOME by itself.
 Checked on 2026-11-29: clean build, healthy with a pairing code, no error,
 `/data` identical after a container restart, dashboard reachable from INTEL, and
 both adapters answered the container on 32129. About 75 MiB of memory when idle.
-The other containers kept their IDs and start times. Phone pairing, playback and
-a host reboot are not verified.
+The other containers kept their IDs and start times. The phone then paired with
+a TV code. Good playback and a host reboot are not verified.
 
 Stop, on `octopi`: `docker stop nexus-audio-home-1`.
 
