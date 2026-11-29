@@ -30,12 +30,12 @@ State on 2026-11-29. Evidence is in the
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
 6. Pause, resume, seek and nonzero start positions are not implemented. Seek is
-   out of scope for the first release; the others are in it. Until then, pause on
-   the phone does not stop the speakers. The change that makes HOME reject them
-   was loaded in the lab HOME but not tested. Seen with the HOME container:
-   HOME logged `native pause unsupported`, the speakers kept playing and the
-   user could not stop them. The renderers had to be force-killed. HOME then
-   still showed the playback as not paused.
+   out of scope for the first release; the others are in it. Phone pause now
+   stops the speakers, and resume is rejected, so choose a song again. Pause is
+   passed on only after HOME reports the song as playing. Not yet tested on
+   speakers. Before this change HOME logged `native pause unsupported`, the
+   speakers kept playing and the user could not stop them; the renderers had to
+   be force-killed, and HOME still showed the playback as not paused.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not
    reject it as stale, has not been tested.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
