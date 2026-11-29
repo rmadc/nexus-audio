@@ -33,7 +33,10 @@ State on 2026-11-29. Evidence is in the
    50 ms. In some, the error fell back within one or two blocks. Late wake-ups
    are shown; their cause is not. The agent's scheduled task runs below normal
    priority, which the renderer likely inherited. At `c5cbd80` the renderer
-   raises its priority and uses MMCSS; the effect is not yet measured.
+   raises its priority and uses MMCSS. Both speakers then logged an inherited
+   BelowNormal class, raised, with MMCSS registered. The one renderer log kept
+   from that test (about 160 telemetry lines each) has no mute on either; the
+   other renderer runs were not checked.
    HOME repeated an old trace after a new start (fixed at `c5cbd80`).
 3b. **HOME's sync monitor never got a usable sample** (fixed in source
     2026-11-29): the adapter sends no `sampledAt`. Native speakers now report
