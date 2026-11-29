@@ -11,9 +11,11 @@ $ErrorActionPreference='Stop'
 $Lab=Join-Path $HOME 'Code\nexus-wasapi-lab'
 $Exe=Join-Path $Lab 'bin\nexus-live-wasapi.exe'
 if (!(Test-Path $Exe)) { throw "Missing $Exe" }
+$ClockHost=(Get-Content -LiteralPath (Join-Path $PSScriptRoot 'client.json') -Raw | ConvertFrom-Json).clockHost
+if (!$ClockHost) { throw 'client.json lacks clockHost' }
 if ($Track -notmatch '^[A-Za-z0-9_-]{11}$') { throw 'Track must be an eleven-character YouTube ID' }
 New-Item -ItemType Directory -Force "$Lab\logs" | Out-Null
-$argsList=@('--host','192.168.1.81','--seconds',[string]$Seconds,'--stream-track',$Track,'--volume',([string]$Volume), '--experimental-scheduler','--log',"$Lab\logs\m28-stream-$env:COMPUTERNAME.log")
+$argsList=@('--host',$ClockHost,'--seconds',[string]$Seconds,'--stream-track',$Track,'--volume',([string]$Volume), '--experimental-scheduler','--log',"$Lab\logs\m28-stream-$env:COMPUTERNAME.log")
 if ($GainFile) { $argsList+=@('--gain-file',$GainFile) }
 if ($StartFile) {
  if (!$ReadyFile) { throw 'ReadyFile required with StartFile' }

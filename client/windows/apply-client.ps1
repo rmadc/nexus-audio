@@ -1,0 +1,93 @@
+# Runs on a speaker PC, from a release folder made by scripts/deploy-client.ps1.
+# Installs the release into the client folder, or restores the files that the
+# last install replaced. Must work in Windows PowerShell 5.1.
+[CmdletBinding()]
+param(
+  [string]$Lab = (Join-Path $HOME 'Code\nexus-wasapi-lab'),
+  [switch]$Rollback,
+  [switch]$NoRestart  # copy files only; for testing against a scratch folder
+)
+$ErrorActionPreference = 'Stop'
+$managed = 'home-v2-adapter.mjs', 'native-start-bridge.mjs', 'nexus-agent.ps1',
+  'nexus-agent-command.ps1', 'play-youtube-stream.ps1', 'start-nexus-adapter.ps1',
+  'client.json', 'installed.json'
+$backups = Join-Path $Lab 'nexus-backups'
+if (!(Test-Path -LiteralPath $Lab -PathType Container)) { throw "No client folder: $Lab" }
+
+function Get-Sha([string]$Path) {
+  if (Test-Path -LiteralPath $Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() } else { '' }
+}
+$agentFile = Join-Path $Lab 'nexus-agent.ps1'
+$agentBefore = Get-Sha $agentFile
+
+if ($Rollback) {
+  $backup = Get-ChildItem -LiteralPath $backups -Directory -ErrorAction SilentlyContinue |
+    Where-Object Name -match '^\d{8}-\d{9}$' | Sort-Object Name | Select-Object -Last 1
+  if (!$backup) { throw 'Nothing to roll back' }
+  foreach ($name in $managed) {
+    $saved = Join-Path $backup.FullName $name
+    $target = Join-Path $Lab $name
+    if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination $target -Force }
+    elseif (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target }
+  }
+  Rename-Item -LiteralPath $backup.FullName -NewName "$($backup.Name)-restored"
+  Write-Host "Restored the files saved at $($backup.Name)"
+} else {
+  # 1. The whole release must match its recorded hashes before anything changes.
+  $hashes = @{}
+  foreach ($line in Get-Content -LiteralPath (Join-Path $PSScriptRoot 'FILES.sha256')) {
+    $hash, $name = $line -split '  ', 2
+    if ((Get-Sha (Join-Path $PSScriptRoot $name)) -ne $hash) { throw "Release file does not match its hash: $name" }
+    $hashes[$name] = $hash
+  }
+  $install = @($managed | Where-Object { $_ -ne 'installed.json' })
+  foreach ($name in $install) { if (!$hashes[$name]) { throw "Release lacks $name" } }
+  $commit = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'COMMIT') -Raw).Trim()
+
+  # A PC keeps its client ID. This catches a wrong -ClientId or -Target.
+  $newId = (Get-Content -LiteralPath (Join-Path $PSScriptRoot 'client.json') -Raw | ConvertFrom-Json).clientId
+  $launcher = Join-Path $Lab 'start-nexus-adapter.ps1'
+  $installedConfig = Join-Path $Lab 'client.json'
+  $oldId = $null
+  if (Test-Path -LiteralPath $installedConfig) {
+    $oldId = (Get-Content -LiteralPath $installedConfig -Raw | ConvertFrom-Json).clientId
+  } elseif (Test-Path -LiteralPath $launcher) {
+    $match = Select-String -LiteralPath $launcher -Pattern "NEXUS_OBSERVATION_CLIENT_ID='([^']+)'"
+    if ($match) { $oldId = $match.Matches[0].Groups[1].Value }
+  }
+  if ($oldId -and $oldId -cne $newId) { throw "This PC is client $oldId, but the release is for $newId" }
+
+  # 2. Save what is about to be replaced, then copy and verify.
+  $saveTo = Join-Path $backups (Get-Date -Format 'yyyyMMdd-HHmmssfff')
+  New-Item -ItemType Directory -Path $saveTo -Force | Out-Null
+  foreach ($name in $managed) {
+    $current = Join-Path $Lab $name
+    if (Test-Path -LiteralPath $current) { Copy-Item -LiteralPath $current -Destination $saveTo }
+  }
+  $record = [ordered]@{ commit = $commit; installedAt = (Get-Date -Format o); files = [ordered]@{} }
+  foreach ($name in $install) {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $Lab $name) -Force
+    if ((Get-Sha (Join-Path $Lab $name)) -ne $hashes[$name]) { throw "Copy does not match: $name" }
+    $record.files[$name] = $hashes[$name]
+  }
+  $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Lab 'installed.json') -Encoding ascii
+  Write-Host "Installed $commit as $newId into $Lab (previous files in $saveTo)"
+}
+
+if ($NoRestart) { return }
+# 3. Restart the adapter. Restart the agent only if its script changed.
+$tasks = @('NexusNativeSyncAdapter')
+if ((Get-Sha $agentFile) -ne $agentBefore) { $tasks += 'NexusNativeSyncAgent' }
+foreach ($task in $tasks) {
+  Stop-ScheduledTask -TaskName $task
+  Start-ScheduledTask -TaskName $task
+  Write-Host "Restarted $task"
+}
+for ($try = 0; $try -lt 20; $try++) {
+  Start-Sleep -Seconds 1
+  if (Get-NetTCPConnection -LocalPort 32129 -State Listen -ErrorAction SilentlyContinue) {
+    Write-Host 'The adapter listens on 32129'
+    return
+  }
+}
+throw 'The adapter did not start listening on 32129. To go back, run again with -Rollback.'

@@ -1,0 +1,5 @@
+{
+  "homeUrl": "http://192.168.1.81:32127",
+  "clockHost": "192.168.1.81",
+  "clientIds": ["INTEL", "THINKPAD"]
+}

@@ -2,8 +2,11 @@
 param([Parameter(Mandatory=$true)][string]$NodeExe,[string]$Lab=(Join-Path $HOME 'Code\nexus-wasapi-lab'))
 $ErrorActionPreference='Stop'
 $env:NEXUS_ADAPTER_PORT='32129'
-$env:NEXUS_HOME_OBSERVATION_URL='http://192.168.1.81:32127/api/observation'
-$env:NEXUS_OBSERVATION_CLIENT_ID='INTEL'
+# client.json is written by scripts/deploy-client.ps1.
+$client=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'client.json') -Raw | ConvertFrom-Json
+if(!$client.homeUrl -or !$client.clientId){throw 'client.json lacks homeUrl or clientId'}
+$env:NEXUS_HOME_OBSERVATION_URL="$($client.homeUrl)/api/observation"
+$env:NEXUS_OBSERVATION_CLIENT_ID=$client.clientId
 $adapter=Join-Path $Lab 'home-v2-adapter.mjs'
 if(!(Test-Path -LiteralPath $NodeExe)){throw "Node runtime not found: $NodeExe"}
 if(!(Test-Path -LiteralPath $adapter)){throw "Adapter not found: $adapter"}
