@@ -95,10 +95,12 @@ verified.
 
 Stop, on `octopi`: `docker stop nexus-audio-home-1`.
 
-The lab HOME on INTEL was run by hand. Do not use it together with the container:
+The lab HOME on INTEL was run by hand. Its folders are now in
+`Code\multiroom_cleanup`; the command has not been run since the move. Do not use
+it together with the container:
 
 ```powershell
-node "$HOME\Code\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\nexus-home-isolated-m51" --native
+node "$HOME\Code\multiroom_cleanup\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\multiroom_cleanup\nexus-home-isolated-m51" --native
 ```
 
 ## Clock server
