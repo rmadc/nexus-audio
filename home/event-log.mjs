@@ -51,7 +51,8 @@ export function startMonitor({log,clients,clockAddress,intervalMs=3000,slowMs=15
       if(!reply.ok)throw Error(`HTTP ${reply.status}`);
       const status=await reply.json(),took=Date.now()-started,summary=describeSpeaker(status);
       log.change(`reach:${c.id}`,c.id,'adapter reachable');
-      log.change(`state:${c.id}`,c.id,summary.text,summary.level);
+      // The adapter sends no agent state while that file is being rewritten.
+      if(status.agent)log.change(`state:${c.id}`,c.id,summary.text,summary.level);
       if(took>=slowMs)log.add(c.id,`slow status reply: ${took} ms`,'warn');
     }catch(e){log.change(`reach:${c.id}`,c.id,`adapter unreachable: ${e.name==='TimeoutError'?`no reply in ${timeoutMs} ms`:e.cause?.code||e.message}`,'error');}
   }
