@@ -32,8 +32,10 @@ State on 2026-11-29. Evidence is in the
 6. Pause, resume, seek and nonzero start positions are not implemented. Seek is
    out of scope for the first release; the others are in it. Phone pause now
    stops the speakers, and resume is rejected, so choose a song again. Pause is
-   passed on only after HOME reports the song as playing. Not yet tested on
-   speakers. Before this change HOME logged `native pause unsupported`, the
+   passed on only after HOME reports the song as playing. Checked once on both
+   speakers with HOME `32b79f4`: the user heard both go silent, no renderer was
+   left, both adapters were idle and HOME showed `stopped`. Resume was rejected.
+   Before this change HOME logged `native pause unsupported`, the
    speakers kept playing and the user could not stop them; the renderers had to
    be force-killed, and HOME still showed the playback as not paused.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not

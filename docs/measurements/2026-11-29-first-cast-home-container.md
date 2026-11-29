@@ -54,5 +54,15 @@ phase `starting` and `paused: false`.
 Stop from the phone, switching songs, the end of a song, the next queued song,
 volume and audible offset.
 
+## Later the same day: pause fix
+
+HOME `32b79f4` makes phone pause stop the speakers. A song was cast and paused
+about 6 s after its scheduled start. The user heard both speakers go silent. No
+renderer was left, both adapters were `IDLE` and HOME showed `stopped`, with no
+restart. HOME rejected each resume with `native resume unsupported`. Before that
+song, HOME also switched from one queue item to the next and started it on both
+speakers; whether that was audible was not reported. This run was too short to
+say anything about the INTEL phase error.
+
 Phase error comes from each renderer's `songPhaseErrorMs` and is measured against
 that client's own target. It does not show the offset between the speakers.
