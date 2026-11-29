@@ -19,8 +19,9 @@ State on 2026-11-29. Evidence is in the
    sync. THINKPAD stayed within 0.6 ms.
    Mechanism found in that cast: INTEL's audio output
    [lost time](measurements/2026-11-29-first-cast-home-container.md#intel-spike-analysis)
-   at each jump. Why it stalled is not proven. One lead: nothing raises the
-   renderer's priority.
+   at each jump. Why it stalled is not proven. Leads: nothing raises the
+   renderer's priority (THINKPAD runs the same way without stalls), other load on
+   INTEL, and its audio driver.
 3b. **HOME's sync monitor never gets a usable sample.** The adapter sends no
     `sampledAt`, so HOME marks every native observation `stale-telemetry` and
     measures no drift.

@@ -79,14 +79,19 @@ So INTEL's render loop missed callbacks and the output fell behind by that much.
 Correction then needed about 15 s per 300 ms at its 2% limit. In those lines the
 clock estimate's uncertainty and rate did not move, the song had been fully
 downloaded, and no wait reached the 250 ms event timeout. A smaller jump at
-17:32:49, from 1.6 to 8.7 ms, came with about 8 ms of lost audio. THINKPAD showed
-no such loss in the sampled lines.
+17:32:49, from 1.6 to 8.7 ms, came with about 8 ms of lost audio. THINKPAD lost
+more than 10 ms in none of 68 lines (at least 100 callbacks each).
 
 Checked afterwards on INTEL: both scheduled tasks have priority 7, and the
 adapter and agent processes run `BelowNormal`. The renderer was not running, so
 its priority was not read; it is started from the agent. The renderer source has
 no MMCSS or thread priority call. That could explain stalls on a busy PC, but it
-is a hypothesis. THINKPAD's priority was not checked. INTEL is also the
+is a hypothesis. THINKPAD has the same task priority 7 and its adapter and
+agent also run `BelowNormal`, so priority alone does not explain the difference.
+Two differences remain, neither tested: what else runs on the PC, and the audio
+device (INTEL logs `High Definition Audio Device`, which may be the generic
+Windows driver; THINKPAD logs `Realtek(R) Audio`). Total CPU load read
+afterwards was 35% on INTEL and 17% on THINKPAD. INTEL is also the
 development PC, and its load during the cast was not recorded. Claude Code ran
 commands on INTEL during part of this cast, which may have added load.
 
