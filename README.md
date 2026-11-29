@@ -8,7 +8,7 @@ phone, and several speakers play the same song in sync.
 **Baseline import. Only the clock server is deployable.** The code was copied
 from a working lab setup. In that setup, ReVanced → HOME → two Windows speakers
 played once on 2026-11-29 (user report). From this repository, only the clock server
-has run on real hardware; playback has not. Read [known issues](docs/known-issues.md) first.
+has run on real hardware. The lab HOME and clients have played with it. Read [known issues](docs/known-issues.md) first.
 
 ## Components
 

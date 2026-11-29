@@ -5,14 +5,17 @@ State on 2026-11-29. Evidence is in the
 
 ## Synchronization
 
-1. **Clients get different start values.** In one playback, one target was
-   2.853 ms later than the other. Phase error cannot show this, because each
+1. **Clients get different start values.** INTEL's target was 2.853 ms later
+   than THINKPAD's in one playback and 0.237 ms later in another. Phase error cannot show this, because each
    client measures against its own target. The audible offset was not measured.
 2. **Per-speaker delay does nothing for native clients.** HOME passes
    `delayMs` to the native group, which never applies it. Both values were 0.
-3. **Phase error spikes on INTEL.** One run: median 0.36 ms, maximum 61.7 ms,
-   with rate correction up to 19000 ppm. The other client stayed under 0.73 ms
-   in the same playback. Cause unknown.
+3. **Phase error spikes on INTEL.** Seen in two playbacks with different clock
+   servers: maximum 61.7 and 33.4 ms, rate correction up to 20000 ppm.
+   THINKPAD stayed under 0.9 ms in both. Cause unknown.
+3a. **A cast that starts partway through a song fails** with `Native start at
+    nonzero position requires seek support`. Seen once; a second attempt
+    started.
 
 ## Playback
 

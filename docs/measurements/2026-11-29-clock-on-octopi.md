@@ -30,4 +30,5 @@ uncertainty under 10 ms.
   they do not show worst-case jitter.
 - No comparison with the old server or with Docker's bridge network was made.
 - These figures say nothing about the audible offset between speakers.
-- Playback with this server has not been tested.
+- Playback was tested later the same day:
+  [first playback](2026-11-29-first-playback-new-clock.md).

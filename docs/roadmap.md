@@ -10,7 +10,7 @@ a configuration value that is verified to work. No pause, resume or seek.
 | # | Step | Done when |
 |---|---|---|
 | 1 | Baseline import | The code is in Git and `scripts/check.ps1` passes |
-| 2 | Clock server on the Linux host | Done 2026-11-29: both PCs got every reply; [figures](measurements/2026-11-29-clock-on-octopi.md). Playback not yet tested |
+| 2 | Clock server on the Linux host | Done 2026-11-29: both PCs got every reply; [figures](measurements/2026-11-29-clock-on-octopi.md). Lab playback [worked](measurements/2026-11-29-first-playback-new-clock.md) |
 | 3 | HOME container | Starts from a clean build, keeps pairing state in a volume, pairs with the phone |
 | 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards |
 | 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client |
