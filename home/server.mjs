@@ -483,9 +483,10 @@ const server=http.createServer(async(req,res)=>{
     const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{11}$/.test(value);
     if(!validId(incoming.videoId)||!Number.isInteger(incoming.epoch)||!Number.isInteger(incoming.sequence)||!allowedEvents.has(incoming.event)||!Number.isFinite(incoming.position)||!Number.isFinite(incoming.duration)){json(res,400,{ok:false,error:'Invalid observation'});return;}
     if(incoming.epoch!==playback.epoch){json(res,200,{ok:true,ignored:'stale-epoch'});return;}
-    const previousSequence=lastObservationSequence.get(incoming.clientId)||0;
-    if(incoming.sequence<=previousSequence){json(res,200,{ok:true,ignored:'duplicate'});return;}
-    lastObservationSequence.set(incoming.clientId,incoming.sequence);
+    // A restarted adapter counts from 1 again, so only compare within one playback.
+    const previous=lastObservationSequence.get(incoming.clientId);
+    if(previous?.epoch===incoming.epoch&&incoming.sequence<=previous.sequence){json(res,200,{ok:true,ignored:'duplicate'});return;}
+    lastObservationSequence.set(incoming.clientId,{epoch:incoming.epoch,sequence:incoming.sequence});
     if(incoming.event==='ended'||incoming.event==='track-change')console.log('HOME trace:',JSON.stringify({event:'media-transition-signal',cause:incoming.event,at:Date.now(),position:incoming.position,duration:incoming.duration,epoch:incoming.epoch}));
     const measured={event:incoming.event,epoch:incoming.epoch,videoId:incoming.videoId,
       position:incoming.position,duration:incoming.duration,paused:incoming.paused,

@@ -28,6 +28,14 @@ State on 2026-11-29. Evidence is in the
 3a. **A cast that starts partway through a song fails** with `Native start at
     nonzero position requires seek support`. Seen once; a second attempt
     started.
+3c. **A restarted adapter made HOME stop every song** about 10 s after the
+    commit (2026-11-29, after a reboot of INTEL, the lead speaker). The
+    adapter's observation sequence restarted, but HOME kept the old one and
+    ignored each report as a duplicate, so `playing` was never confirmed. The
+    cause was read from code and HOME's state. HOME now compares sequences only
+    within one playback; a retest after an adapter restart is still needed. An
+    earlier attempt that day also failed with INTEL's `Renderer exited
+    unexpectedly`; that is not explained.
 
 ## Playback
 
