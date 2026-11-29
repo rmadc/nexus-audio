@@ -31,9 +31,10 @@ State on 2026-11-29. Evidence is in the
    traces the renderer woke late around the mute: 16 to 72 ms between wake-ups
    instead of 10, and the audio queue was empty in three. Errors reached 6 to
    50 ms. In some, the error fell back within one or two blocks. Late wake-ups
-   are shown; their cause is not. Not yet tried: MMCSS thread priority.
-   HOME also repeats an old trace after a new start, because the renderer does
-   not clear it (not fixed).
+   are shown; their cause is not. The agent's scheduled task runs below normal
+   priority, which the renderer likely inherited. At `c5cbd80` the renderer
+   raises its priority and uses MMCSS; the effect is not yet measured.
+   HOME repeated an old trace after a new start (fixed at `c5cbd80`).
 3b. **HOME's sync monitor never got a usable sample** (fixed in source
     2026-11-29): the adapter sends no `sampledAt`. Native speakers now report
     their own phase error and mute state, which the dashboard graphs.
