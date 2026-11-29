@@ -442,7 +442,7 @@ class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   }
 }
 const homePlayer=new HomePlayer();
-const receiver=new YouTubeApp(homePlayer,{screenName:'YouTube Music Nexus',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
+const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
 let naturalAdvanceInFlight=false;
 let lastNaturalAdvanceKey='';
