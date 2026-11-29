@@ -216,5 +216,5 @@ body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
 /* Every new event flashes blue, then fades to its own background: white, mild
    yellow or mild red. A colour fade is not motion, so it also runs when the
    system asks for reduced motion, which the rule above would otherwise stop. */
-.log-row.log-new{animation:log-flash 5s ease-out}@keyframes log-flash{0%,40%{background-color:#6fb8ff}}
+.log-row.log-new{animation:log-flash 5s ease-out}@keyframes log-flash{0%,40%{background-color:#c4e0ff}}
 @media(prefers-reduced-motion:reduce){.log-row.log-new{animation:log-flash 5s ease-out!important}}
