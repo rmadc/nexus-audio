@@ -180,7 +180,7 @@ export class Adapter {
   if(req.method==='GET'&&req.url==='/capabilities')return json(res,200,{ok:true,...this.capabilities});
   if(req.method==='GET'&&req.url==='/preflight')return json(res,200,{ok:true,...this.preflight});
   if(req.method==='GET'&&req.url==='/clock')return json(res,200,{receivedAt:ms(),sentAt:ms()});
-  if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,adapter:this.current,agent:this.status,ready:!!this.readyState,renderer:this.rendererTelemetry});
+  if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,lastExit:process.env.NEXUS_LAST_EXIT||null,adapter:this.current,agent:this.status,ready:!!this.readyState,renderer:this.rendererTelemetry});
   if(req.method==='POST'&&req.url==='/command'){
    let body='';req.setEncoding('utf8');req.on('data',c=>{body+=c;if(body.length>32768)req.destroy();});req.on('end',()=>{
     let parsed;try{parsed=JSON.parse(body);if(typeof parsed.action!=='string'||!parsed.args||typeof parsed.args!=='object')throw Error('Invalid command');}catch(e){return json(res,400,{ok:false,error:e.message});}
@@ -194,6 +194,10 @@ export class Adapter {
  start(){this.server=http.createServer(this.handle.bind(this));this.server.listen(this.opt.port,'0.0.0.0');return this.server;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+ // Recorded in the adapter log: what ended this process, as far as it can tell.
+ process.on('exit',code=>console.log(`adapter exit event, code ${code}`));
+ process.on('beforeExit',()=>console.log('adapter has no more work to wait for'));
+ process.on('uncaughtExceptionMonitor',error=>console.log(`uncaught: ${error?.stack||error}`));
  const port=Number(process.env.NEXUS_ADAPTER_PORT||32129);const observationUrl=process.env.NEXUS_HOME_OBSERVATION_URL||null;const app=new Adapter({port,observationUrl});app.start();if(observationUrl){setInterval(()=>app.pollObservation().catch(e=>console.error('HOME observation:',e.message)),1000).unref();}console.log(`HOME v2 native adapter preview port ${port}; existing receiver :32128 unchanged`);
 }
 

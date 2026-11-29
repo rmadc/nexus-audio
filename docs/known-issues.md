@@ -130,6 +130,18 @@ State on 2026-11-29. Evidence is in the
     speaker, and later plays failed at INTEL's capability check. So one dead
     speaker still stops playback (not fixed). The song-end report worked: HOME
     moved to the next song.
+    **Cause found and fixed (2026-11-29).** The launch script ran Node with
+    `2>&1` under `$ErrorActionPreference='Stop'`. In Windows PowerShell the
+    first line on standard error then ends the script and Node, and that line is
+    not logged. Any logged warning killed the adapter. In the last case HOME held
+    its reply to `ended` while it started the next song, the adapter's 3 s
+    timeout logged a line, and it died at that moment. Reproduced with the
+    installed script and a program that printed one error line. That the earlier
+    exits had the same cause is likely, not proven. Now the launcher logs every
+    line with a time, logs each exit with its code, restarts Node and passes the
+    exit to HOME, which shows `ADAPTER CRASHED` in Events. HOME answers
+    `ended` at once. One speaker out of reach no longer stops the others: it is
+    left out at the next play, and HOME keeps telling it to stop.
 7e. **A client install could leave the old adapter running** (fixed 2026-11-29).
     Stopping the task left `node.exe` on port 32129, and the install took that as
     success. It now stops that process and requires a new one. Adapter changes

@@ -11,6 +11,23 @@ $adapter=Join-Path $Lab 'home-v2-adapter.mjs'
 if(!(Test-Path -LiteralPath $NodeExe)){throw "Node runtime not found: $NodeExe"}
 if(!(Test-Path -LiteralPath $adapter)){throw "Adapter not found: $adapter"}
 $logDir=Join-Path $Lab 'logs';New-Item -ItemType Directory -Path $logDir -Force | Out-Null
-# Keep the task running as long as Node runs. No detached processes.
-& $NodeExe $adapter 2>&1 | Out-File -FilePath (Join-Path $logDir 'm43-adapter.log') -Append -Encoding utf8
-if($LASTEXITCODE -ne 0){throw "Adapter exited with $LASTEXITCODE"}
+$log=Join-Path $logDir 'm43-adapter.log'
+function Write-Line([string]$Text){"$(Get-Date -Format o) $Text" | Out-File -FilePath $log -Append -Encoding utf8}
+# Node's error output is only to be logged. With 'Stop', Windows PowerShell ends
+# this script, and Node with it, at the first line on standard error, and that
+# line never reaches the log. This killed the adapter on any logged warning.
+$ErrorActionPreference='Continue'
+# An exit is a fault: it is logged with its code and reported to HOME. The
+# restart only brings the speaker back while the cause is looked at.
+$delay=1
+while($true){
+  Write-Line 'launcher: starting the adapter'
+  $started=Get-Date
+  & $NodeExe --trace-uncaught --trace-exit $adapter 2>&1 | ForEach-Object { Write-Line "$_" }
+  $code=$LASTEXITCODE;$ran=[int]((Get-Date)-$started).TotalSeconds
+  Write-Line "launcher: ADAPTER EXITED code=$code after $ran s"
+  $env:NEXUS_LAST_EXIT="$(Get-Date -Format o) exit code $code after $ran s"
+  # Wait longer while it keeps failing at once.
+  $delay=if($ran -ge 60){2}else{[Math]::Min($delay*2,60)}
+  Start-Sleep -Seconds $delay
+}

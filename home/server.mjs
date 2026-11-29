@@ -106,6 +106,29 @@ function groupFailure(action,selected,failures){
  void Promise.allSettled(selected.map(c=>apiClient(c,'stop',{epoch:playback.epoch})));
  return false;
 }
+// A speaker that missed a pause or stop may still be playing. Keep telling it to
+// stop until it answers or a new start includes it. A speaker HOME cannot reach
+// cannot be stopped from here.
+const stopRetries=new Map();
+function retryStop(c){
+ const token={};stopRetries.set(c.id,token);
+ void (async()=>{
+   for(let attempt=0;attempt<720&&stopRetries.get(c.id)===token;attempt++){
+     try{await apiClient(c,'stop',{epoch:playback.epoch});if(stopRetries.get(c.id)===token){stopRetries.delete(c.id);if(attempt)eventLog.add(c.id,'stop reached the speaker after retrying');}return;}
+     catch{await new Promise(done=>setTimeout(done,5000));}
+   }
+ })();
+}
+// Succeeds when at least one speaker did it; the others are told to stop.
+function partial(action,phase,epoch,selected,done){
+ const missed=selected.filter((c,i)=>!done[i]);
+ if(missed.length===selected.length){for(const c of missed)retryStop(c);return groupFailure(action,selected,missed.map(c=>`${c.id} ${action} failed`));}
+ const failures=missed.map(c=>`${c.id} ${action} failed`);
+ groupHealth={ok:!failures.length,phase,epoch,failures,at:Date.now()};
+ if(failures.length)emit(`speaker-${action}-failed`,{failures});
+ for(const c of missed)retryStop(c);
+ return true;
+}
 async function apiClient(c,action,args={}) {
   return backendRouter.dispatch(c,action,args);
 }
@@ -129,33 +152,32 @@ function queueDispatch(action,args={}) {
     // NEXUS_M39_NATIVE_GROUP: opt-in, native-only HOME transaction.
     // No Chromium clock offset, rate servo or manual acoustic delay added to epoch.
     if(process.env.NEXUS_M39_NATIVE_GROUP==='1'){
-      const families=await Promise.all(selected.map(c=>backendRouter.resolve(c)));
+      // A speaker that does not answer says nothing about the group's kind.
+      const answers=await Promise.allSettled(selected.map(c=>backendRouter.resolve(c)));
+      const families=answers.filter(a=>a.status==='fulfilled').map(a=>a.value);
+      if(!families.length)return groupFailure(action,selected,['No speaker answered']);
       const nativeCount=families.filter(c=>c.family==='native-audio').length;
       if(nativeCount>0){
-        if(nativeCount!==selected.length)return groupFailure(action,selected,['Mixed native/Chromium group is not supported']);
+        if(nativeCount!==families.length)return groupFailure(action,selected,['Mixed native/Chromium group is not supported']);
         if(action==='stop'){
           const results=await nativeGroup.stop(selected);
-          const errors=results.flatMap((r,i)=>r.status==='rejected'||r.value?.ok!==true?[selected[i].id+' STOP failed']:[]);
-          if(errors.length)return groupFailure(action,selected,errors);
-          groupHealth={ok:true,phase:'stopped',epoch:args.epoch,failures:[],at:Date.now()};
-          return true;
+          return partial(action,'stopped',args.epoch,selected,results.map(r=>r.status==='fulfilled'&&r.value?.ok===true));
         }
         if(action==='pause'){
           const results=await Promise.allSettled(selected.map(c=>apiClient(c,'pause',{epoch:args.epoch})));
-          const errors=results.flatMap((r,i)=>r.status==='rejected'?[selected[i].id+' PAUSE failed']:[]);
-          // groupFailure also stops every speaker, so nothing keeps playing.
-          if(errors.length)return groupFailure(action,selected,errors);
-          groupHealth={ok:true,phase:'paused',epoch:args.epoch,failures:[],at:Date.now()};
-          return true;
+          return partial(action,'paused',args.epoch,selected,results.map(r=>r.status==='fulfilled'));
         }
         if(action==='volume'){
           const results=await Promise.allSettled(selected.map(c=>sendVolume(c)));
-          const errors=results.flatMap((r,i)=>r.status==='rejected'?[selected[i].id+' volume failed']:[]);
-          return errors.length?groupFailure(action,selected,errors):true;
+          // A missed volume change leaves that speaker playing; only report it.
+          const missed=selected.filter((c,i)=>results[i].status==='rejected').map(c=>`${c.id} volume failed`);
+          if(missed.length)emit('volume-failed',{failures:missed});
+          return missed.length<selected.length;
         }
         if(action!=='play')return groupFailure(action,selected,[action+' is not supported for Native Audio yet']);
         if(selected.length===1)return groupFailure(action,selected,['Native solo play not yet integrated']);
         try{
+          for(const c of selected)stopRetries.delete(c.id);
           const nativeResult=await nativeGroup.start({
             clients:selected,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
             volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
@@ -166,6 +188,7 @@ function queueDispatch(action,args={}) {
           if(!nativeResult.started.includes(leaderId))leaderId=nativeResult.started[0];
           groupHealth={ok:!failures.length,phase:'starting',epoch:args.epoch,failures,at:nativeResult.at};
           if(failures.length)emit('speaker-start-failed',{failures});
+          for(const c of selected)if(!nativeResult.started.includes(c.id))retryStop(c);
           emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
           return true;
         }catch(e){console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
@@ -678,7 +701,7 @@ const server=http.createServer(async(req,res)=>{
     playback.observedAt=now;playback.updatedAt=now;playback.starting=false;
     let observedStatus;
     if(incoming.event==='ended'){
-      if(!playback.seekedToEnd&&!incoming.seeking){await naturalAdvance(playback.videoId,'media-ended');json(res,200,{ok:true,advanced:true});return;}
+      if(!playback.seekedToEnd&&!incoming.seeking){void naturalAdvance(playback.videoId,'media-ended').catch(e=>eventLog.add('HOME',`next song failed: ${e.message}`,'error'));json(res,200,{ok:true,advanced:true});return;}
       playback.paused=true;observedStatus=PLAYER_STATUSES.PAUSED;
     }
     if(incoming.event==='playing'){playback.paused=false;observedStatus=PLAYER_STATUSES.PLAYING;}

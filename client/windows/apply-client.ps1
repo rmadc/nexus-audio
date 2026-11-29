@@ -97,6 +97,9 @@ foreach ($task in $tasks) {
   if ($task -eq 'NexusNativeSyncAdapter') {
     # Stopping the task can leave its Node process running. It would keep the
     # port, so the new adapter could not start and the old code would stay live.
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+      Where-Object { $_.CommandLine -like '*start-nexus-adapter.ps1*' -and $_.ProcessId -ne $PID } |
+      ForEach-Object { taskkill.exe /T /F /PID $_.ProcessId | Out-Null; Write-Host "Stopped the old adapter launcher $($_.ProcessId)" }
     Get-CimInstance Win32_Process -Filter "Name='node.exe'" |
       Where-Object CommandLine -like '*home-v2-adapter.mjs*' |
       ForEach-Object { Stop-Process -Id $_.ProcessId -Force; Write-Host "Stopped the old adapter process $($_.ProcessId)" }

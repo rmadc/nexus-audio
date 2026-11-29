@@ -23,33 +23,37 @@ export function createNativeGroup({backends,clock=()=>Date.now(),sleep=ms=>new P
   active=true;
   const members=[...clients];const state={phase:'VALIDATING',videoId,epoch,clients:members.map(c=>c.id)};
   try{
-   for(const c of members){const cap=await backends.resolve(c,{refresh:true});if(cap.family!=='native-audio')throw new GroupStartError(`${c.id} is not Native Audio`);for(const op of ['prepare','startAt','stop','volume'])if(cap.commands?.[op]!==true)throw new GroupStartError(`${c.id} lacks ${op}`);}
-   state.phase='PREPARING'; console.log('HOME native timing:',JSON.stringify({phase:'preparing',at:clock()}));
-   // Parallel preparation is required: a slow Wi-Fi receiver must not cause a staggered start.
-   const pending=members.map(c=>backends.dispatch(c,'prepare',{videoId,epoch,position}));
-   const outcomes=await Promise.allSettled(pending.map(p=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('prepare timeout')),prepareTimeoutMs);Promise.resolve(p).then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)});})));
-   // One speaker that fails does not stop the others: it is stopped and left out.
+   // One speaker that fails does not stop the others: it is left out and told
+   // to stop. A speaker out of reach must not delay them, so nothing waits.
    const failed=[];
-   const drop=async(c,step,error)=>{failed.push({id:c.id,error:`${step}: ${error}`});await stopAll([c]);};
-   const settle=async(group,step,results,ok)=>{
+   const drop=(c,step,error)=>{failed.push({id:c.id,error:`${step}: ${error}`});void stopAll([c]);};
+   const settle=(group,step,results,ok)=>{
      const kept=[];
      for(let i=0;i<group.length;i++){const r=results[i];
        if(r.status==='fulfilled'&&ok(r.value))kept.push(group[i]);
-       else await drop(group[i],step,String(r.reason?.message||'not acknowledged'));}
+       else drop(group[i],step,String(r.reason?.message||'not acknowledged'));}
      if(!kept.length)throw new GroupStartError(`Native ${step} failed`,{failed});
      return kept;
    };
-   let playing=await settle(members,'prepare',outcomes,v=>v?.ok===true&&v.ready===true);
+   const checks=await Promise.allSettled(members.map(async c=>{const cap=await backends.resolve(c,{refresh:true});if(cap.family!=='native-audio')throw new GroupStartError(`${c.id} is not Native Audio`);for(const op of ['prepare','startAt','stop','volume'])if(cap.commands?.[op]!==true)throw new GroupStartError(`${c.id} lacks ${op}`);return true;}));
+   // A speaker of the wrong kind is a setup error and fails the group.
+   const wrong=checks.find(r=>r.reason instanceof GroupStartError);if(wrong)throw wrong.reason;
+   const reachable=settle(members,'capability check',checks,v=>v===true);
+   state.phase='PREPARING'; console.log('HOME native timing:',JSON.stringify({phase:'preparing',at:clock()}));
+   // Parallel preparation is required: a slow Wi-Fi receiver must not cause a staggered start.
+   const pending=reachable.map(c=>backends.dispatch(c,'prepare',{videoId,epoch,position}));
+   const outcomes=await Promise.allSettled(pending.map(p=>new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('prepare timeout')),prepareTimeoutMs);Promise.resolve(p).then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)});})));
+   let playing=settle(reachable,'prepare',outcomes,v=>v?.ok===true&&v.ready===true);
    state.phase='READY'; console.log('HOME native timing:',JSON.stringify({phase:'ready',at:clock()}));
    const volumes=await Promise.allSettled(playing.map(async c=>volumeById[c.id]===undefined?{ok:true}:backends.dispatch(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])})));
-   playing=await settle(playing,'volume',volumes,v=>v?.ok===true);
+   playing=settle(playing,'volume',volumes,v=>v?.ok===true);
    // The start is a time on the clock server, the same for every speaker, plus
    // that speaker's own delay. One that gets it late joins in step.
    const startNs=(await clockNs())+BigInt(Math.round(startLeadMs*1e6));
    const at=clock()+startLeadMs;
    state.phase='COMMITTING';state.at=at; console.log('HOME native timing:',JSON.stringify({phase:'committing',at:clock(),scheduledAt:at}));
    const commits=await Promise.allSettled(playing.map(c=>backends.dispatch(c,'startAt',{epoch,at,position,startHomeNs:String(startNs+BigInt(Math.round((fixedDelayMsById[c.id]||0)*1e6)))})));
-   playing=await settle(playing,'startAt',commits,v=>v?.ok===true);
+   playing=settle(playing,'startAt',commits,v=>v?.ok===true);
    state.started=playing.map(c=>c.id);state.failed=failed;
    state.phase='PLAYING';return {...state,fixedDelayMsById:{...fixedDelayMsById}};
   }catch(e){state.phase='ROLLBACK';const stopResults=await stopAll(members);throw new GroupStartError(e.message,{...(e.details||{}),rollback:stopResults.map((r,i)=>({id:members[i].id,ok:r.status==='fulfilled'&&r.value?.ok===true}))});}

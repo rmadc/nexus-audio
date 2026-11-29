@@ -54,6 +54,7 @@ export function startMonitor({log,clients,clockAddress,intervalMs=3000,slowMs=15
       log.change(`reach:${c.id}`,c.id,'adapter reachable');
       // The adapter sends no agent state while that file is being rewritten.
       if(status.agent)log.change(`state:${c.id}`,c.id,summary.text,summary.level);
+      if(status.lastExit)log.change(`exit:${c.id}`,c.id,`ADAPTER CRASHED and was restarted: ${status.lastExit}`,'error');
       if(took>=slowMs)log.add(c.id,`slow status reply: ${took} ms`,'warn');
     }catch(e){log.change(`reach:${c.id}`,c.id,`adapter unreachable: ${e.name==='TimeoutError'?`no reply in ${timeoutMs} ms`:e.cause?.code||e.message}`,'error');}
   }
