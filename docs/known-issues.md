@@ -141,6 +141,13 @@ State on 2026-11-29. Evidence is in the
     renderers at a start. A change during playback waits for the next play,
     resume or seek, and nothing says so at the time. Not verified by ear with a
     large delay.
+    Later the same day, deployed, not yet heard or seen by the user: a delay
+    change now applies while playing (that speaker drops out for about 0.2 s);
+    the dashboard shows each speaker's volume in percent; the pinned unpacked
+    `yt-dlp` 2026.11.23 is installed. With it, three silent prepares per speaker
+    took 2.9-3.3 s, no faster than about 3.0 s measured with 2026.10.26 through
+    the same renderer on INTEL, so the hoped-for 0.5 s was not seen. An install
+    that failed on a locked renderer file is fixed.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up
