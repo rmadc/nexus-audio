@@ -46,3 +46,13 @@ test('writes agent commands itself, without rounding, in increasing order',async
   assert.ok(await a.invoke('GAIN',{gain:0.5})>first);assert.equal(JSON.parse(read()).gain,0.5);
  }finally{fs.rmSync(lab,{recursive:true,force:true});}
 });
+
+test('reports the end of a completely decoded song once, never of a failed download',async()=>{
+ const events=[];const a=new Adapter({observationUrl:'http://home',post:async(u,req)=>{events.push(JSON.parse(req.body).event);return {ok:true,json:async()=>({ok:true})};}});
+ a.current={...a.current,videoId:'DpNa6b61daw',epoch:4,phase:'PLAYING',startHomeNs:'7'};
+ let telemetry={started:true,clockReady:true,streamDone:true,ytExit:1,ffExit:0,position:100,duration:100,startHomeNs:'7'};
+ Object.defineProperty(a,'rendererTelemetry',{get:()=>telemetry});
+ await a.pollObservation();await a.pollObservation();assert.deepEqual(events,['playing','timeupdate']);
+ telemetry={...telemetry,ytExit:0};
+ await a.pollObservation();assert.equal(await a.pollObservation(),null);assert.deepEqual(events,['playing','timeupdate','ended']);
+});

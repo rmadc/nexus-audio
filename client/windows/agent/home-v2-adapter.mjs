@@ -33,7 +33,7 @@ export const NATIVE_CAPABILITIES=Object.freeze({
  commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,resume:false,seek:false,play:false},
  synchronization:{authority:'home',strategy:'client-managed',homeMonotonicClock:true,localDriftCorrection:true,
    preciseAcousticLatency:false,fixedDelayManagedByHome:true},
- observations:{playing:true,timeupdate:true,ended:false,enabledByDefault:false}
+ observations:{playing:true,timeupdate:true,ended:true,enabledByDefault:false}
 });
 
 export class Adapter {
@@ -75,12 +75,16 @@ export class Adapter {
    const t=this.rendererTelemetry;if(!t?.started||!t.clockReady)return null;
    // After a resume or seek, older lines still describe the previous start.
    if(t.startHomeNs!==undefined&&t.startHomeNs!==this.current.startHomeNs)return null;
-   const event=this.observedPlaying?'timeupdate':'playing';
+   // The end is reported once, and only for a song that was downloaded and
+   // decoded without errors: a cut-off download must not skip to the next song.
+   if(this.endedStart!==undefined&&this.endedStart===this.current.startHomeNs)return null;
+   const ended=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&t.duration>0&&t.position>=t.duration-0.05;
+   const event=ended?'ended':this.observedPlaying?'timeupdate':'playing';
    const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false,...(Number.isFinite(t.errorMs)?{errorMs:t.errorMs,muted:t.muted,mutes:t.mutes}:{}),...(Number.isFinite(t.peakMs)?{peakMs:t.peakMs,traceMute:t.traceMute,trace:t.trace}:{})};
    const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
    if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
    const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
-   if(!answer.ignored){this.observedPlaying=true;this.sentStamp=t.stamp;}return {payload,answer};
+   if(!answer.ignored){this.observedPlaying=true;this.sentStamp=t.stamp;if(ended)this.endedStart=this.current.startHomeNs;}return {payload,answer};
  }
 
  canReuse(videoId,positionMs){

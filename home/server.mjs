@@ -383,6 +383,10 @@ function restartAt(position){
   return startPlayback(playback.videoId,target,Date.now());
 }
 class HomePlayer extends Player {
+  // The library switches its queue and reports "loading" before it calls doPlay.
+  // Until then, report the new song's start, not the old song's position.
+  play(video,position,AID){this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
+  pendingSong(){const next=this.requested;return next&&this.queue.current?.id===next.id&&playback.videoId!==next.id?next:null;}
   async doPlay(video,position){
     const callbackAt=Date.now();
     playback={...playback,videoId:video.id,title:'',artist:'',queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,lastSeekAt:0,seekedToEnd:false,seekTarget:0};
@@ -412,8 +416,8 @@ class HomePlayer extends Player {
     return (await restartAt(playback.position))==='started';
   }
   async doSetVolume(volume){playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
-  async doGetPosition(){return currentPosition();}
-  async doGetDuration(){return playback.duration;}
+  async doGetPosition(){return this.pendingSong()?.position??currentPosition();}
+  async doGetDuration(){return this.pendingSong()?0:playback.duration;}
   async doGetVolume(){return playback.volume;}
 }
 const logger=new DefaultLogger();logger.setLevel('warn');
