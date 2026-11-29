@@ -46,6 +46,8 @@ try {
         'PREPARE' {
           $id=[string]$request.track
           if ($id -cnotmatch '^[A-Za-z0-9_-]{11}$') {throw 'Invalid YouTube track ID'}
+          $positionMs=if($request.positionMs){[long]$request.positionMs}else{0}
+          if ($positionMs -lt 0 -or $positionMs -gt 43200000) {throw 'Invalid start position'}
           Stop-Renderer
           $track=$id;$phase='PREPARING'
           $sec=if($request.seconds){[int]$request.seconds}else{3600}
@@ -53,7 +55,7 @@ try {
           'GAIN 1' | Set-Content -LiteralPath $gainFile -Encoding ASCII
           $gainValue=1.0
           $scriptPath=Join-Path $Lab 'play-youtube-stream.ps1'
-          $command="& '$scriptPath' -Track '$id' -Seconds $sec -Volume $vol -StartFile '$start' -ReadyFile '$ready' -GainFile '$gainFile'"
+          $command="& '$scriptPath' -Track '$id' -Seconds $sec -Volume $vol -StartFile '$start' -ReadyFile '$ready' -GainFile '$gainFile' -PositionMs $positionMs"
           $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
           $child=Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand',$encoded)
         }

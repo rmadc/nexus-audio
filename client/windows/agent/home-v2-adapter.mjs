@@ -9,6 +9,12 @@ import {pathToFileURL} from 'node:url';
 
 const defaults={port:32129,lab:path.join(os.homedir(),'Code','nexus-wasapi-lab'),deviceId:os.hostname()};
 const ms=()=>Date.now();
+// HOME sends seconds; the renderer takes whole milliseconds.
+function startPositionMs(position){
+ const value=position??0;
+ if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>43200)throw Error('Invalid start position');
+ return Math.round(value*1000);
+}
 const sleep=(n)=>new Promise(r=>setTimeout(r,n));
 // M33 diagnostics only: telemetry proves actual audio output; START ack alone does not.
 export function parseRendererTelemetry(line){
@@ -74,6 +80,7 @@ export class Adapter {
    const argv=['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Action',action];
    if(args.track)argv.push('-Track',args.track);
    if(args.homeNs)argv.push('-HomeNs',String(args.homeNs));
+   if(args.positionMs)argv.push('-PositionMs',String(args.positionMs));
    if(args.seconds)argv.push('-Seconds',String(args.seconds));
    if(args.volume!==undefined)argv.push('-Volume',String(args.volume));
    if(args.gain!==undefined)argv.push('-Gain',String(args.gain));
@@ -103,19 +110,20 @@ export class Adapter {
   if(action==='prepare'){
     if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
     if(!Number.isInteger(args.epoch))throw Error('Invalid epoch');
-    if(args.position && args.position!==0)throw Error('Nonzero prepare position requires native seek support');
+    const positionMs=startPositionMs(args.position);
     if(args.epoch<this.current.epoch)throw Error('Stale epoch');
-    this.current={...this.current,videoId:args.videoId,epoch:args.epoch,phase:'PREPARING'};this.observedPlaying=false;this.telemetryEpoch=args.epoch;this.preparedAtMs=ms();
-    await this.agentAccept('PREPARE',{track:args.videoId,volume:0.05});
+    this.current={...this.current,videoId:args.videoId,epoch:args.epoch,positionMs,phase:'PREPARING'};this.observedPlaying=false;this.telemetryEpoch=args.epoch;this.preparedAtMs=ms();
+    await this.agentAccept('PREPARE',{track:args.videoId,volume:0.05,positionMs});
     await this.agentAccept('GAIN',{gain:this.current.muted?0:this.current.volume});
-    const deadline=ms()+25000;
+    // A later start position needs more of the song decoded before READY.
+    const deadline=ms()+28000;
     while(ms()<deadline){let s=this.status;if(s?.phase==='ERROR')throw Error(s.error);if(s?.phase==='READY'&&this.readyState){this.current.phase='READY';return {ok:true,ready:true};}await sleep(100);}
     throw Error('PCM prebuffer timeout');
   }
   if(action==='startAt'){
     if(args.epoch!==this.current.epoch||this.current.phase!=='READY')throw Error('Not READY for requested epoch');
     if(typeof args.at!=='number'||!Number.isFinite(args.at))throw Error('Invalid start time');
-    if(args.position&&args.position!==0)throw Error('Nonzero start position not supported');
+    if(startPositionMs(args.position)!==(this.current.positionMs||0))throw Error('Start position differs from the prepared position');
     const ready=this.readyState;
     if(!ready)throw Error('Missing HOME mapping');
     // HOME v2 sends client-clock-adjusted at. The READY file contains an NCLK1

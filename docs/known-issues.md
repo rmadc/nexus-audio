@@ -25,9 +25,8 @@ State on 2026-11-29. Evidence is in the
 3b. **HOME's sync monitor never gets a usable sample.** The adapter sends no
     `sampledAt`, so HOME marks every native observation `stale-telemetry` and
     measures no drift.
-3a. **A cast that starts partway through a song fails** with `Native start at
-    nonzero position requires seek support`. Seen once; a second attempt
-    started.
+3a. **Starting partway through a song** was refused until 2026-11-29. It is now
+    implemented (see 6); not yet tested by ear.
 3c. **A restarted adapter made HOME stop every song** about 10 s after the
     commit (2026-11-29, after a reboot of INTEL, the lead speaker). The
     adapter's observation sequence restarted, but HOME kept the old one and
@@ -42,15 +41,15 @@ State on 2026-11-29. Evidence is in the
 4. Starting playback takes several seconds.
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
-6. Pause, resume, seek and nonzero start positions are not implemented. Seek is
-   out of scope for the first release; the others are in it. Phone pause now
-   stops the speakers, and resume is rejected, so choose a song again. Pause is
-   passed on only after HOME reports the song as playing. Checked once on both
-   speakers with HOME `32b79f4`: the user heard both go silent, no renderer was
-   left, both adapters were idle and HOME showed `stopped`. Resume was rejected.
-   Before this change HOME logged `native pause unsupported`, the
-   speakers kept playing and the user could not stop them; the renderers had to
-   be force-killed, and HOME still showed the playback as not paused.
+6. **Pause, resume, seek and mid-song start** are done by stopping and starting
+   again. A native speaker has no real pause: pause stops it and HOME remembers
+   the position. Resume, seek and a cast from partway through prepare the song
+   again at that position, so they take about as long as a start (about 9 s).
+   The renderer decodes from the beginning of the song, so a late position may
+   take longer and can exceed the adapter's 28 s limit on a slow download; not
+   measured. The phone accepts pause only after HOME reports the song as
+   playing. Pause was checked on both speakers; resume, seek and mid-song start
+   are covered by unit tests only so far.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not
    reject it as stale, has not been tested.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers

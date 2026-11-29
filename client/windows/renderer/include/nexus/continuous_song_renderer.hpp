@@ -46,13 +46,21 @@ class ContinuousSongRenderer {
   explicit ContinuousSongRenderer(StreamingPcm& stream,int64_t start_home_ns,double gain,AbsoluteHomeStart)
       : pcm_(empty_pcm_),stream_(&stream),start_ns_(static_cast<long double>(start_home_ns)),gain_(gain){}
 
+  // Starts partway through the song: sample `frames` is heard at the HOME start
+  // time given to the constructor. Call before the first render.
+  void set_start_position(double frames) {
+    if(stats_.started||!std::isfinite(frames)||frames<=0)return;
+    offset_=frames;
+    start_ns_-=static_cast<long double>(frames)*1000000000.L/48000.L;
+  }
+
   void render(float* dst,size_t frames,unsigned channels,double home_ns,bool clock_valid) {
     if(!dst||!channels)return;
     const bool valid=clock_valid&&std::isfinite(home_ns)&&home_ns>=0;
     const long double target=valid?(static_cast<long double>(home_ns)-start_ns_)*48000.L/1000000000.L:0.L;
     if(!stats_.started){
       if(!valid){++stats_.clock_missing;silence(dst,frames,channels);return;}
-      if(target+static_cast<long double>(frames)<=0){silence(dst,frames,channels);return;}
+      if(target+static_cast<long double>(frames)<=offset_){silence(dst,frames,channels);return;}
       // Negative initial position represents precisely the silent frames before
       // the shared HOME grid crossing, including a crossing within this buffer.
       position_=target;
@@ -92,14 +100,14 @@ class ContinuousSongRenderer {
     const auto& samples=stream_?stream_->pcm_:pcm_;
     for(size_t i=0;i<frames;++i){
       float v=0;
-      if(position_>=0 && position_<static_cast<long double>(samples.size())){
+      if(position_>=offset_ && position_<static_cast<long double>(samples.size())){
         const size_t index=static_cast<size_t>(position_);
         const long double frac=position_-static_cast<long double>(index);
         const float a=std::isfinite(samples[index])?samples[index]:0;
         const float b=(index+1<samples.size()&&std::isfinite(samples[index+1]))?samples[index+1]:a;
         // Fade in on actual audio start, even if the first block arrives late.
         // This also avoids an abrupt transient from a nonzero first PCM sample.
-        const long double fade=std::clamp(position_/480.L,0.L,1.L);
+        const long double fade=std::clamp((position_-offset_)/480.L,0.L,1.L);
         v=static_cast<float>((a+(b-a)*frac)*gain_*fade);
       }
       for(unsigned c=0;c<channels;++c)dst[i*channels+c]=v;
@@ -113,7 +121,7 @@ class ContinuousSongRenderer {
   const std::vector<float> empty_pcm_{};
   const std::vector<float>& pcm_;
   StreamingPcm* stream_=nullptr;
-  long double start_ns_,position_=0,correction_=0;
+  long double start_ns_,position_=0,correction_=0,offset_=0;
   double gain_;
   Stats stats_{};
 };

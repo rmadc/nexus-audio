@@ -144,7 +144,7 @@ class StreamDecoder {
   nexus::StreamingPcm& buffer_;HANDLE reader_=nullptr,yt_process_=nullptr,ff_process_=nullptr;
   std::thread worker_;std::atomic<bool> done_{false};std::atomic<uint64_t> received_{0};
 };
-struct Args {std::string host;int port=48790,seconds=30;double volume=0.02;bool silent=false,experimental=false,pulse=false;std::string log,song,stream_track,start_file,ready_file,gain_file;int64_t song_start_id=-1, start_home_ns=-1;};
+struct Args {std::string host;int port=48790,seconds=30;double volume=0.02;bool silent=false,experimental=false,pulse=false;std::string log,song,stream_track,start_file,ready_file,gain_file;int64_t song_start_id=-1, start_home_ns=-1, start_position_ms=0;};
 Args args(int argc,char** argv){Args a;for(int i=1;i<argc;i++){
  std::string k=argv[i];if(k=="--help"){std::cout<<"nexus-live-wasapi --host HOME_IP [--port 48790] [--seconds 30] [--volume 0.02] [--silent] [--shared-pulse] [--song SONG.f32] [--stream-track YOUTUBE_ID_OR_URL] [--song-start-id N] [--experimental-scheduler] [--log PATH]\n";std::exit(0);}
  if(k=="--silent"){a.silent=true;continue;}
@@ -152,8 +152,10 @@ Args args(int argc,char** argv){Args a;for(int i=1;i<argc;i++){
  if(k=="--experimental-scheduler"){a.experimental=true;continue;}
  if(i+1>=argc)throw std::invalid_argument("Missing value: "+k);
  std::string v=argv[++i];
- if(k=="--host")a.host=v;else if(k=="--port")a.port=std::stoi(v);else if(k=="--seconds")a.seconds=std::stoi(v);else if(k=="--volume")a.volume=std::stod(v);else if(k=="--log")a.log=v;else if(k=="--song")a.song=v;else if(k=="--stream-track")a.stream_track=v;else if(k=="--song-start-id")a.song_start_id=std::stoll(v);else if(k=="--start-file")a.start_file=v;else if(k=="--ready-file")a.ready_file=v;else if(k=="--gain-file")a.gain_file=v;else throw std::invalid_argument("Unknown argument: "+k);
+ if(k=="--host")a.host=v;else if(k=="--port")a.port=std::stoi(v);else if(k=="--seconds")a.seconds=std::stoi(v);else if(k=="--volume")a.volume=std::stod(v);else if(k=="--log")a.log=v;else if(k=="--song")a.song=v;else if(k=="--stream-track")a.stream_track=v;else if(k=="--song-start-id")a.song_start_id=std::stoll(v);else if(k=="--start-position-ms")a.start_position_ms=std::stoll(v);else if(k=="--start-file")a.start_file=v;else if(k=="--ready-file")a.ready_file=v;else if(k=="--gain-file")a.gain_file=v;else throw std::invalid_argument("Unknown argument: "+k);
  }
+ if(a.start_position_ms<0||a.start_position_ms>43200000)throw std::invalid_argument("--start-position-ms must be 0 to 43200000");
+ if(a.start_position_ms>0&&a.stream_track.empty())throw std::invalid_argument("--start-position-ms requires --stream-track");
  if(!a.stream_track.empty()&&!a.song.empty())throw std::invalid_argument("--stream-track excludes --song");
  if(!a.stream_track.empty()&&a.song_start_id<0&&a.start_file.empty())throw std::invalid_argument("--stream-track requires --song-start-id");
  if(!a.stream_track.empty()&&(a.silent||a.pulse))throw std::invalid_argument("--stream-track excludes --silent and --shared-pulse");
@@ -232,10 +234,16 @@ int main(int argc,char**argv){try{
  // committed. Nobody can claim READY until real decoded samples exist.
  if(decoder){
    auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(120);
-   while(run && decoder->received_samples()<48000 && !decoder->done() && std::chrono::steady_clock::now()<deadline)
+   // The song is decoded from the beginning, so READY waits for one second past
+   // the start position (less if the song ends first).
+   const uint64_t start_samples=static_cast<uint64_t>(a.start_position_ms)*48;
+   const uint64_t wanted=start_samples+48000;
+   while(run && decoder->received_samples()<wanted && !decoder->done() && std::chrono::steady_clock::now()<deadline)
      std::this_thread::sleep_for(std::chrono::milliseconds(25));
    detail<<"STREAM_PREBUFFER samples="<<decoder->received_samples()<<" ytExit="<<decoder->yt_exit()<<" ffExit="<<decoder->ff_exit()<<"\n";detail.flush();
    if(decoder->received_samples()<48000)throw std::runtime_error("Stream prebuffer failed: less than 1 second PCM");
+   if(decoder->received_samples()<wanted&&!(decoder->done()&&decoder->received_samples()>start_samples))
+     throw std::runtime_error("Stream prebuffer failed: start position not reached");
    if(!a.start_file.empty()){
      // Publish a fresh HOME timestamp continuously while awaiting the commit.
      // The controller reads INTEL's HOME timestamp directly, never Windows UTC.
@@ -276,6 +284,7 @@ int main(int argc,char**argv){try{
  if(!a.stream_track.empty()){
    if(a.start_home_ns>=0) song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,a.start_home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
    else song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,a.song_start_id,a.volume);
+   song_renderer->set_start_position(static_cast<double>(a.start_position_ms)*48.0);
  }
  else song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(song_samples,a.song_start_id,a.volume);
  if(!a.song.empty())std::cout<<"Native song samples="<<song_samples.size()<<" startId="<<a.song_start_id<<" startHOMEms="<<(a.song_start_id*5000LL)<<"\n";

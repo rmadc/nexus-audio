@@ -22,6 +22,23 @@ int main() {
  require(b[2*240]==0.0f,"first song sample starts faded");
  require(b[2*300]>0 && b[2*300]<.4f,"post-start samples fade in");
  require(crossing.stats().started,"crossing must start");
+ // A start partway through is silent until the HOME start time, then plays from
+ // the requested sample.
+ {
+  std::vector<float> ramp(48000*3);
+  for(size_t i=0;i<ramp.size();++i)ramp[i]=static_cast<float>(i)/static_cast<float>(ramp.size());
+  nexus::ContinuousSongRenderer mid(ramp,start_id,1.0);
+  mid.set_start_position(48000);
+  mid.render(b,480,2,start-20e6,true);
+  require(!mid.stats().started&&b[2*479]==0.0f,"mid-song start must wait for the HOME time");
+  mid.render(b,480,2,start-5e6,true);
+  require(mid.stats().started,"mid-song start must begin in the crossing block");
+  for(int i=0;i<240;++i)require(b[2*i]==0.0f,"audio before the start position must be silent");
+  require(b[2*240]==0.0f&&b[2*300]>0,"mid-song start fades in");
+  mid.render(b,480,2,start+5e6,true);
+  require(near(mid.stats().position_frames,48000+720,1.0),"cursor must be at the requested position");
+  require(near(b[2*479],ramp[48000+719],1e-4),"samples must come from the requested position");
+ }
  // Clock loss BEFORE first start cannot initiate audio.
  nexus::ContinuousSongRenderer inactive(constant,start_id,1.0);
  inactive.render(b,480,2,0,false);

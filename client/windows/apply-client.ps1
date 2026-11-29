@@ -10,10 +10,14 @@ param(
 $ErrorActionPreference = 'Stop'
 $managed = 'home-v2-adapter.mjs', 'native-start-bridge.mjs', 'nexus-agent.ps1',
   'nexus-agent-command.ps1', 'play-youtube-stream.ps1', 'start-nexus-adapter.ps1',
-  'client.json', 'installed.json'
+  'client.json', 'nexus-live-wasapi.exe', 'installed.json'
 $backups = Join-Path $Lab 'nexus-backups'
 if (!(Test-Path -LiteralPath $Lab -PathType Container)) { throw "No client folder: $Lab" }
 
+# Releases and backups are flat; only the renderer lives in a subfolder.
+function Get-InstallPath([string]$Name) {
+  if ($Name -eq 'nexus-live-wasapi.exe') { Join-Path $Lab "bin\$Name" } else { Join-Path $Lab $Name }
+}
 function Get-Sha([string]$Path) {
   if (Test-Path -LiteralPath $Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLower() } else { '' }
 }
@@ -26,9 +30,10 @@ if ($Rollback) {
   if (!$backup) { throw 'Nothing to roll back' }
   foreach ($name in $managed) {
     $saved = Join-Path $backup.FullName $name
-    $target = Join-Path $Lab $name
+    $target = Get-InstallPath $name
     if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination $target -Force }
-    elseif (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target }
+    # Older backups lack the renderer. Keep it rather than leave none.
+    elseif ($name -ne 'nexus-live-wasapi.exe' -and (Test-Path -LiteralPath $target)) { Remove-Item -LiteralPath $target }
   }
   Rename-Item -LiteralPath $backup.FullName -NewName "$($backup.Name)-restored"
   Write-Host "Restored the files saved at $($backup.Name)"
@@ -61,13 +66,13 @@ if ($Rollback) {
   $saveTo = Join-Path $backups (Get-Date -Format 'yyyyMMdd-HHmmssfff')
   New-Item -ItemType Directory -Path $saveTo -Force | Out-Null
   foreach ($name in $managed) {
-    $current = Join-Path $Lab $name
+    $current = Get-InstallPath $name
     if (Test-Path -LiteralPath $current) { Copy-Item -LiteralPath $current -Destination $saveTo }
   }
   $record = [ordered]@{ commit = $commit; installedAt = (Get-Date -Format o); files = [ordered]@{} }
   foreach ($name in $install) {
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $Lab $name) -Force
-    if ((Get-Sha (Join-Path $Lab $name)) -ne $hashes[$name]) { throw "Copy does not match: $name" }
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Get-InstallPath $name) -Force
+    if ((Get-Sha (Get-InstallPath $name)) -ne $hashes[$name]) { throw "Copy does not match: $name" }
     $record.files[$name] = $hashes[$name]
   }
   $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Lab 'installed.json') -Encoding ascii

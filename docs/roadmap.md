@@ -15,13 +15,13 @@ use.
 | 2 | Clock server on the Linux host | Done 2026-11-29: both PCs got every reply; [figures](measurements/2026-11-29-clock-on-octopi.md). Lab playback [worked](measurements/2026-11-29-first-playback-new-clock.md) |
 | 3 | HOME container | Starts from a clean build, keeps pairing state in a volume, pairs with the phone. Done 2026-11-29 |
 | 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards |
-| 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client. Scripts and configuration done 2026-11-29; the renderer binary and scheduled tasks are not packaged |
+| 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client. Scripts and configuration done 2026-11-29; the renderer is built and installed too since 2026-11-29; the scheduled tasks are not packaged |
 | 5 | One start value | Both clients log the same start value; phase error measured before and after |
 | 6 | Fixed delay | A nonzero delay shifts that speaker once, confirmed by measurement |
 | 6a | Speakers stop without a controller (proposed) | Stopping HOME or an adapter during playback silences the speakers within a stated time |
 | 6b | Start partway through a song | Both speakers start in sync at a nonzero position, including a cast of a song already in progress |
 | 6c | Pause and resume | Phone pause silences both speakers; resume continues from that position in sync |
-| 7 | Deploy script (clock, HOME and client scripts done; renderer open) | Refuses uncommitted changes, restarts only Nexus, records the commit and file hashes |
+| 7 | Deploy script (clock, HOME, client scripts and renderer done) | Refuses uncommitted changes, restarts only Nexus, records the commit and file hashes |
 | 8 | Acceptance test | The scope above works on real hardware |
 
 Import first, then change one thing at a time and measure it.

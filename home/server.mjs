@@ -115,6 +115,8 @@ function queueDispatch(action,args={}) {
   const receivedAt=Date.now();
   return dispatchQueue(async()=>{
     const dispatchStartedAt=Date.now();
+    // A newer pause, stop, seek or song replaced this start before its turn.
+    if(action==='play'&&args.epoch!==playback.epoch)return false;
     console.log('HOME trace:',JSON.stringify({event:'dispatch-start',action,receivedAt,dispatchStartedAt,queueWaitMs:dispatchStartedAt-receivedAt}));
     eventLog.add('HOME',`sending ${action} to speakers (waited ${dispatchStartedAt-receivedAt} ms in queue)`);
     const selected=selectedClients();
@@ -142,10 +144,9 @@ function queueDispatch(action,args={}) {
         }
         if(action!=='play')return groupFailure(action,selected,[action+' is not supported for Native Audio yet']);
         if(selected.length===1)return groupFailure(action,selected,['Native solo play not yet integrated']);
-        if(Math.max(0,args.position||0)!==0)return groupFailure(action,selected,['Native start at nonzero position requires seek support']);
         try{
           const nativeResult=await nativeGroup.start({
-            clients:selected,videoId:args.videoId,epoch:args.epoch,position:0,
+            clients:selected,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
             volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
             fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0]))
           });
@@ -205,7 +206,8 @@ function queueDispatch(action,args={}) {
 let playback={videoId:null,title:'',artist:'',queuePosition:null,position:0,duration:0,paused:true,volume:{level:100,muted:false},updatedAt:Date.now(),observedAt:Date.now(),epoch:Date.now()};
 function currentPosition(){
   let position=playback.position;
-  if(!playback.paused&&playback.observedAt)position+=Math.max(0,(Date.now()-playback.observedAt)/1000);
+  // While a start is pending nothing is audible yet, so the position stands still.
+  if(!playback.paused&&!playback.starting&&playback.observedAt)position+=Math.max(0,(Date.now()-playback.observedAt)/1000);
   return playback.duration>0?Math.min(playback.duration,position):Math.max(0,position);
 }
 const recent=[],subscribers=new Set();
@@ -329,6 +331,33 @@ async function joinSpeaker(c,epoch,videoId){
   }
  }finally{if(joinsInFlight.get(c.id)===marker)joinsInFlight.delete(c.id);}
 }
+const nativeSelected=()=>process.env.NEXUS_M39_NATIVE_GROUP==='1' && selectedClients().some(c=>nativeIds.includes(c.id));
+// Starts the speakers and waits for the lead speaker to report that it plays.
+// Returns 'started', 'failed', or 'superseded' when a newer command took over.
+async function startPlayback(videoId,position,callbackAt){
+  const epoch=playback.epoch;
+  playback.starting=true;
+  const dispatched=await queueDispatch('play',{videoId,position,epoch});
+  if(playback.epoch!==epoch)return 'superseded';
+  const leader=leaderClient();
+  const confirmed=dispatched?(!leader||await waitForLeaderPlaying(epoch,videoId)):false;
+  if(playback.epoch!==epoch)return 'superseded';
+  if(!dispatched||!confirmed){
+    playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.epoch++;
+    console.log('HOME trace:',JSON.stringify({event:'playback-confirmation-failed',at:Date.now(),epoch:playback.epoch,dispatched,confirmed}));
+    emit('playback-failed');void queueDispatch('stop',{epoch:playback.epoch});return 'failed';
+  }
+  emit('play',{videoId,position,queuePosition:playback.queuePosition,callbackAt});
+  return 'started';
+}
+// Starts the current song again from a position, for resume and seek.
+function restartAt(position){
+  // Stay 2 s short of the end, so the speakers still have audio to start with.
+  const target=playback.duration>0?Math.max(0,Math.min(position,playback.duration-2)):Math.max(0,position);
+  playback={...playback,position:target,paused:false,starting:true,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1};
+  latestLeaderPlaying=null;
+  return startPlayback(playback.videoId,target,Date.now());
+}
 class HomePlayer extends Player {
   async doPlay(video,position){
     const callbackAt=Date.now();
@@ -336,23 +365,28 @@ class HomePlayer extends Player {
     latestLeaderPlaying=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
     eventLog.add('HOME','phone asked to play');
-    const dispatched=await queueDispatch('play',{videoId:video.id,position,epoch:playback.epoch});
-    const leader=leaderClient();
-    const confirmed=dispatched?(!leader||await waitForLeaderPlaying(playback.epoch,video.id)):false;
-    if(!dispatched||!confirmed){
-      playback.paused=true;playback.observedAt=Date.now();playback.epoch++;
-      console.log('HOME trace:',JSON.stringify({event:'playback-confirmation-failed',at:Date.now(),epoch:playback.epoch,dispatched,confirmed}));
-      emit('playback-failed');void queueDispatch('stop',{epoch:playback.epoch});return false;
-    }
-    emit('play',{videoId:video.id,position,queuePosition:playback.queuePosition,callbackAt});
-    return true;
+    // A newer command counts as success here: it reports the phone's state itself.
+    return (await startPlayback(video.id,position,callbackAt))!=='failed';
   }
-  async doPause(){const native=process.env.NEXUS_M39_NATIVE_GROUP==='1' && selectedClients().some(c=>nativeIds.includes(c.id));playback.position=currentPosition();playback.paused=true;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('pause');
-    // Native speakers cannot pause yet, so pause stops them. Resume is still rejected.
+  async doPause(){const native=nativeSelected();playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();
+    // Native speakers pause by stopping; resume starts again at this position. The
+    // new epoch makes late reports and a pending start from before the pause stale.
+    if(native)playback.epoch++;
+    emit('pause',{position:Math.round(playback.position*10)/10});
     void queueDispatch(native?'stop':'pause',{epoch:playback.epoch});return true;}
-  async doResume(){if(process.env.NEXUS_M39_NATIVE_GROUP==='1' && selectedClients().some(c=>nativeIds.includes(c.id))){console.log('HOME: native resume unsupported');eventLog.add('HOME','phone asked to resume: rejected, resume is not supported yet. Choose the song again','warn');return false;}playback.paused=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('resume');void queueDispatch('resume',{videoId:playback.videoId,position:playback.position,epoch:playback.epoch});return true;}
-  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
-  async doSeek(position){if(process.env.NEXUS_M39_NATIVE_GROUP==='1' && selectedClients().some(c=>nativeIds.includes(c.id))){console.log('HOME: native seek unsupported');return false;}playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.lastSeekAt=Date.now();playback.seekTarget=playback.position;playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});void queueDispatch('seek',{position:playback.position,epoch:playback.epoch});return true;}
+  async doResume(){
+    if(!nativeSelected()){playback.paused=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('resume');void queueDispatch('resume',{videoId:playback.videoId,position:playback.position,epoch:playback.epoch});return true;}
+    if(!playback.videoId)return false;
+    eventLog.add('HOME','phone asked to resume');
+    return (await restartAt(playback.position))==='started';
+  }
+  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;if(nativeSelected())playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
+  async doSeek(position){playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.lastSeekAt=Date.now();playback.seekTarget=playback.position;playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
+    if(!nativeSelected()){void queueDispatch('seek',{position:playback.position,epoch:playback.epoch});return true;}
+    // While paused, only remember the spot: the library calls resume next.
+    if(playback.paused)return true;
+    return (await restartAt(playback.position))==='started';
+  }
   async doSetVolume(volume){playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
   async doGetPosition(){return currentPosition();}
   async doGetDuration(){return playback.duration;}
@@ -595,7 +629,7 @@ const server=http.createServer(async(req,res)=>{
     playback.position=Math.max(0,incoming.position);
     playback.duration=Math.max(0,incoming.duration);
     if(playback.duration>0)playback.position=Math.min(playback.position,playback.duration);
-    playback.observedAt=now;playback.updatedAt=now;
+    playback.observedAt=now;playback.updatedAt=now;playback.starting=false;
     let observedStatus;
     if(incoming.event==='ended'){
       if(!playback.seekedToEnd&&!incoming.seeking){await naturalAdvance(playback.videoId,'media-ended');json(res,200,{ok:true,advanced:true});return;}
