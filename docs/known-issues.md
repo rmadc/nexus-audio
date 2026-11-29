@@ -27,6 +27,18 @@ State on 2026-11-29. Evidence is in the
    was loaded in the lab HOME but not tested.
 7. A change that gives HOME a timestamp-based first epoch, so clients do not
    reject it as stale, has not been tested.
+7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
+    were still playing when HOME and both adapters were no longer running. They
+    had to be killed with `taskkill`. The agent asks the renderer to run for up
+    to 3600 s unless told otherwise.
+7b. **Both adapter tasks stopped during that playback**, with task result 0 on
+    INTEL (THINKPAD's result was not read). Cause unknown. Starting the tasks
+    again restored them.
+7c. **A command right after an agent error can report the old error.** A `stop`
+    returned HTTP 409 with the previous error, although the agent then went
+    idle. Likely a race in `agentAccept`; the same may affect `prepare`.
+7d. **A cursor keeps moving until it leaves the screen** (user report, seen
+    before). Which screen is not yet recorded.
 
 ## Running from this repository
 
