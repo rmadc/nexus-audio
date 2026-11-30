@@ -33,6 +33,11 @@ Import first, then change one thing at a time and measure it.
 - Automated deployment, with the manual script as fallback.
 - A Windows container build agent, as a Jenkins exercise.
 - Investigate the INTEL phase error spikes (may move earlier).
+- Song cache (wanted by the user, 2026-11-30): play a song heard before from a
+  stored file instead of `yt-dlp`, so a new song that is not the preloaded next
+  one starts sooner. First measure how much sooner a local file prepares.
+  Undecided: one cache on each speaker, or one shared cache on the Pi. A Pi
+  cache must not make HOME send audio.
 
 ## Later, if wanted
 
