@@ -19,7 +19,7 @@ const nativeGroup=createNativeGroup({backends:backendRouter,clockNs:()=>{
 // Isolated HOME v2 experiment. Does NOT bind the existing 32124/32125 ports.
 // No audio output and no communication with legacy Chrome receivers.
 import http from 'node:http';
-import {mkdir,readFile,writeFile,appendFile,rename} from 'node:fs/promises';
+import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
 
 const root=new URL('./',import.meta.url);
@@ -486,37 +486,7 @@ class HomePlayer extends Player {
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
   async doGetVolume(){return playback.volume;}
 }
-// Temporary probe: what the phone sends with a queue, to see whether it names the
-// playlist. The library hands each such payload to its debug log. Only these
-// values are logged. Others, such as the ctt token, are logged by name only.
-const probeValues=['listId','currentIndex','videoId','currentTime'];
-// These may hold account data, so they go only to a private file in the data
-// volume, never to the event log. At most 40 casts per start.
-const privateFields=['listId','currentIndex','videoId','params','playerParams','videoEntry','eventDetails'];
-let privateCasts=0;
-function keepPrivately(kind,payload){
-  if(privateCasts>=40)return;
-  privateCasts++;
-  const record={at:Date.now(),kind};
-  for(const k of privateFields)if(k in payload)record[k]=payload[k];
-  void appendFile(new URL('cast-probe.jsonl',stateDir),JSON.stringify(record)+String.fromCharCode(10),{mode:0o600})
-    .catch(e=>eventLog.add('HOME',`cast probe file failed: ${e.message}`,'warn'));
-}
-class ProbeLogger extends DefaultLogger {
-  debug(...args){
-    const kind=/'(setPlaylist|updatePlaylist)' message payload/.exec(String(args[0]))?.[1];
-    if(kind&&args[1]&&typeof args[1]==='object'){
-      const payload=args[1];
-      eventLog.add('HOME',`cast ${kind} fields: ${Object.keys(payload).join(' ')}`);
-      const shown=probeValues.filter(k=>k in payload).map(k=>`${k}=${String(payload[k]).slice(0,64)}`);
-      if(typeof payload.videoIds==='string')shown.push(`videoIds: ${payload.videoIds.split(',').length}`);
-      keepPrivately(kind,payload);
-      eventLog.add('HOME',`cast ${kind} values: ${shown.join(' ')}`);
-    }
-    super.debug(...args);
-  }
-}
-const logger=new ProbeLogger();logger.setLevel('warn');
+const logger=new DefaultLogger();logger.setLevel('warn');
 const store=new Store();store.setLogger(logger);
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   async getPreviousNextVideos(target,playlist){
