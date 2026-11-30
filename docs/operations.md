@@ -40,6 +40,12 @@ server. It is kept for now.
   request file stay for the old lab task `NexusNativeSyncPlay`. That task, and
   `Nexus MPV Lab ThinkPad`, which runs from another folder, were left as they
   were.
+- Checked on 2026-11-30, ignoring line endings and byte order marks: the three
+  agent scripts and the launcher on both speakers match versions in Git, and the
+  installer at `1725188` registers both tasks. 40 other PowerShell contents in
+  the speaker folders, mostly lab tools in the archives, are not in Git,
+  including THINKPAD's `nexus-trigger-receiver.ps1`. Do not delete the archives
+  expecting Git to restore them. Other file types there were not compared.
 - One scheduled task, `NexusNativeSyncAdapter`, runs in the interactive session
   and starts at logon. The adapter runs the renderer and controls it through its
   pipes. The earlier `NexusNativeSyncAgent` task is disabled by the install; its

@@ -41,8 +41,10 @@ Import first, then change one thing at a time and measure it.
   - Proposed policy: first, with no account access, cache every played song
     under a size limit, delete the least recently played first, and keep songs
     played at least twice longer.
-  - Wanted: keep liked and playlist songs cached. HOME's code showed no like or
-    playlist handling in a search; what the cast reports is unchecked. Options,
+  - Wanted: keep liked and playlist songs cached. In five casts on 2026-11-30
+    from different places, `listId` was the same `RQ…` value, so it does not
+    name the source playlist. No field name showed a like. The values of
+    `params`, `playerParams`, `videoEntry` and `eventDetails` were not read. Options,
     later: links to public or unlisted playlists, then read-only sign-in through
     the YouTube Data API (its token stays out of the repository). Not browser
     cookies: they give broad account access. Downloading these before a first
