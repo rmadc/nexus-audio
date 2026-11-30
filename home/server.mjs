@@ -799,10 +799,13 @@ const server=http.createServer(async(req,res)=>{
     if(!config.clients.some(c=>c.selected&&c.id===previousLeader))leaderId=null;
     leaderClient();
     emit('clients-changed');json(res,200,state());
-    // Stop deselected clients, including their scheduled browser playback.
+    // Silence deselected clients, including their scheduled browser playback. A
+    // native speaker is only paused: it keeps the song loaded, so selecting it
+    // again is quick. One that does not answer is told to stop until it does.
     for(const prior of before.values())if(prior.selected&&!next.clients.find(c=>c.id===prior.id&&c.selected)){
       joinsInFlight.delete(prior.id);
-      void apiClient(prior,'stop',{epoch:playback.epoch}).catch(e=>console.warn('Nexus stop:',prior.id,e.message));
+      const hold=Boolean(runningGroup&&playback.videoId&&nativeSelected());
+      void apiClient(prior,hold?'pause':'stop',{epoch:playback.epoch}).catch(e=>{console.warn('Nexus deselect:',prior.id,e.message);retryStop(prior);});
     }
     // What each save changed, so a press with no effect is visible too.
     for(const c of next.clients){

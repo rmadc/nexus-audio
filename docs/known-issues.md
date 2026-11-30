@@ -134,8 +134,10 @@ State on 2026-11-29. Evidence is in the
       9 ms (INTEL) and 11 ms (THINKPAD), seen once in HOME's log.
     - A selected speaker that is not reporting joins the running song, at most
       three times per start. Rejoin works (user, 2026-11-30, at `61ecb4b`), but
-      felt slow. HOME now joins a just-selected speaker at once instead of at
-      its next check. The faster join is not yet timed or heard.
+      felt slow. HOME then joined a just-selected speaker at once, but it
+      still took about 3 s (user, and HOME's log: prepare 2.9-3.0 s), because
+      deselecting sent `stop`, which closes the renderer. Deselecting now pauses
+      a native speaker so the song stays loaded. Not yet timed or heard.
     - A speaker stops its own audio after 15 s without HOME. This does not help
       while an adapter is stuck. Untested on speakers.
     Heard on 2026-11-30 at `7453cfe` (user): everything better, volume seems
