@@ -91,7 +91,12 @@ It takes the sound card for itself.
      11 ms, maximum 213 ms.
    - `yt-dlp` came from nixpkgs (2026.10.26), older than the version the
      Windows speakers pin. Not yet pinned for Linux.
-4. Make the adapter work on both systems.
+4. Done: the adapter is in `client/adapter/` and picks program names and the
+   output from the system. On Linux it reads `NEXUS_CLIENT_DIR` (default
+   `~/nexus-client`) and `NEXUS_ALSA_DEVICE`.
+   Muted test on `raptop` on 2026-11-30, without HOME: prepare, start, preload,
+   pause, resume, the preloaded next song and stop worked through the adapter,
+   with no underrun.
 5. A deploy script that records the commit and hashes, and a systemd service.
 6. Add `raptop` to HOME, then listen.
 

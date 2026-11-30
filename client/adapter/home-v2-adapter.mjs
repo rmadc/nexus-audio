@@ -1,5 +1,6 @@
 // HOME v2 adapter. Runs the renderer itself and controls it through its pipes.
-// It must run in the user's desktop session, where the audio device is.
+// It runs where the audio device can be opened: on Windows in the user's
+// desktop session, on Linux as a user in the audio group.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,7 +9,15 @@ import {spawn,spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {RendererProcess} from './renderer-process.mjs';
 
-const defaults={port:32129,lab:path.join(os.homedir(),'Code','nexus-wasapi-lab'),deviceId:os.hostname()};
+// What differs between the systems a speaker can run on. `lab` is the client
+// folder, relative to the home directory.
+export const PLATFORMS=Object.freeze({
+ win32:Object.freeze({output:'wasapi',lab:['Code','nexus-wasapi-lab'],renderer:'nexus-live-wasapi.exe',ytDlp:'yt-dlp.exe',ffmpeg:'ffmpeg.exe',
+   exclusiveOutput:false}),
+ // The ALSA renderer takes the sound card for itself while it plays.
+ linux:Object.freeze({output:'alsa',lab:['nexus-client'],renderer:'nexus-live-alsa',ytDlp:'yt-dlp',ffmpeg:'ffmpeg',exclusiveOutput:true})
+});
+const defaults={port:32129,deviceId:os.hostname()};
 const PREPARE_LIMIT_MS=28000;
 const HEARTBEAT_LIMIT_MS=5000;
 // Without HOME nothing can pause or stop the speaker, so it stops itself.
@@ -26,7 +35,7 @@ const ACTIVE=['PREPARING','READY','PLAYING','PAUSED'];
 
 // A backend-neutral declaration. Unsupported operations are intentionally false.
 export const NATIVE_CAPABILITIES=Object.freeze({
- protocol:'nexus-home-v2-adapter-preview', protocolVersion:1, family:'native-audio', output:'wasapi',
+ protocol:'nexus-home-v2-adapter-preview', protocolVersion:1, family:'native-audio',
  commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,preload:true,resume:false,seek:false,play:false},
  synchronization:{authority:'home',strategy:'client-managed',homeMonotonicClock:true,localDriftCorrection:true,
    preciseAcousticLatency:false,fixedDelayManagedByHome:true},
@@ -35,20 +44,24 @@ export const NATIVE_CAPABILITIES=Object.freeze({
 
 export class Adapter {
  constructor(options={}){
-  this.opt={...defaults,...options};
+  const name=options.platform||process.platform;this.platform=PLATFORMS[name];
+  if(!this.platform)throw Error(`Unsupported platform ${name}`);
+  this.opt={...defaults,lab:path.join(os.homedir(),...this.platform.lab),...options};
   this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,error:''};
   this.renderer=null;this.standby=null;this.busy=Promise.resolve();this.observationSequence=0;this.observedPlaying=false;
   this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
-  this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,args,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
+  this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,[...args,...this.deviceArgs],{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
   this.preparedAtMs=0;this.homeSeenAt=0;this.probed=null;this.cancelled=0;
  }
- get capabilities(){return NATIVE_CAPABILITIES;}
- get exe(){return path.join(this.opt.lab,'bin','nexus-live-wasapi.exe');}
+ get capabilities(){return {...NATIVE_CAPABILITIES,output:this.platform.output};}
+ get exe(){return path.join(this.opt.lab,'bin',this.platform.renderer);}
+ // Only the ALSA renderer takes a device name; without one it uses its default.
+ get deviceArgs(){return this.platform.output==='alsa'&&this.opt.audioDevice?['--device',this.opt.audioDevice]:[];}
  get logFile(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
  // The yt-dlp the install unpacked, if any; otherwise the one on PATH.
  get ytDlpFolder(){
   try{const folder=path.join(this.opt.lab,'tools',fs.readFileSync(path.join(this.opt.lab,'tools','yt-dlp.txt'),'utf8').trim());
-   return fs.existsSync(path.join(folder,'yt-dlp.exe'))?folder:null;
+   return fs.existsSync(path.join(folder,this.platform.ytDlp))?folder:null;
   }catch{return null;}
  }
  // The renderer starts yt-dlp by name, so its folder goes first on PATH.
@@ -60,19 +73,23 @@ export class Adapter {
  get failureFile(){return path.join(this.opt.lab,'logs','renderer-errors.log');}
  get gain(){return this.current.muted?0:this.current.volume;}
  get clockHost(){return this.opt.clockHost||JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).clockHost;}
- // The renderer opens the default output as it would to play. That fails
- // outside a desktop session with an audio device.
+ // The renderer opens its output as it would to play. That fails without an
+ // audio device it may use.
  audioProbe(){
+  // A second opener of an exclusive device is refused: the renderer that holds
+  // it is the proof that it opens.
+  if(this.platform.exclusiveOutput&&this.renderer?.alive&&['PLAYING','PAUSED'].includes(this.current.phase))
+   return {ok:true,detail:'in use by the renderer'};
   if(this.probed&&(this.renderer?.alive||ms()-this.probed.at<60000))return this.probed;
-  const result=spawnSync(this.exe,['--probe','--host','127.0.0.1'],{encoding:'utf8',timeout:8000,windowsHide:true});
+  const result=spawnSync(this.exe,['--probe','--host','127.0.0.1',...this.deviceArgs],{encoding:'utf8',timeout:8000,windowsHide:true});
   this.probed={at:ms(),ok:result.status===0,detail:result.status===0?'':String(result.error?.message||result.stderr||`exit ${result.status}`).trim().slice(-200)};
   return this.probed;
  }
  get preflight(){
   const items={};
   items.nativePlayer={ok:fs.existsSync(this.exe),path:this.exe};
-  items.ytDlp={ok:!!this.ytDlpFolder||onPath('yt-dlp.exe'),path:this.ytDlpFolder||'PATH'};
-  items.ffmpeg={ok:onPath('ffmpeg.exe')};
+  items.ytDlp={ok:!!this.ytDlpFolder||onPath(this.platform.ytDlp),path:this.ytDlpFolder||'PATH'};
+  items.ffmpeg={ok:onPath(this.platform.ffmpeg)};
   const probe=items.nativePlayer.ok?this.audioProbe():{ok:false,detail:'no renderer'};
   items.audioDevice={ok:probe.ok,detail:probe.detail};
   return {readyForIntegration:Object.values(items).every(x=>x.ok),items,renderer:{phase:this.current.phase},
@@ -268,7 +285,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1]
  process.on('beforeExit',()=>console.log('adapter has no more work to wait for'));
  process.on('uncaughtExceptionMonitor',error=>console.log(`uncaught: ${error?.stack||error}`));
  const port=Number(process.env.NEXUS_ADAPTER_PORT||32129);const observationUrl=process.env.NEXUS_HOME_OBSERVATION_URL||null;
- const app=new Adapter({port,observationUrl});app.start();
+ const app=new Adapter({port,observationUrl,audioDevice:process.env.NEXUS_ALSA_DEVICE||null,
+   ...(process.env.NEXUS_CLIENT_DIR?{lab:process.env.NEXUS_CLIENT_DIR}:{})});
+ app.start();
  setInterval(()=>app.watch(),1000).unref();
  if(observationUrl){setInterval(()=>app.pollObservation().catch(e=>console.log('HOME observation:',e.message)),1000).unref();}
  console.log(`HOME v2 native adapter port ${port}`);

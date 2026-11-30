@@ -15,7 +15,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = 'client/windows/agent', 'client/renderer', 'client/windows/apply-client.ps1', 'client/windows/client-config.json'
+$paths = 'client/adapter', 'client/windows/agent', 'client/renderer', 'client/windows/apply-client.ps1', 'client/windows/client-config.json'
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -44,6 +44,7 @@ $config = Get-Content (Join-Path $windows 'client-config.json') -Raw | ConvertFr
 if ($ClientId -cnotin $config.clientIds) { throw "Unknown client ID. Known: $($config.clientIds -join ', ')" }
 Get-ChildItem (Join-Path $windows 'agent') -File | Where-Object Name -notlike '*install*' |
   Copy-Item -Destination $release
+Get-ChildItem (Join-Path $source 'client/adapter') -File | Copy-Item -Destination $release
 Copy-Item (Join-Path $windows 'apply-client.ps1') $release
 # Build the renderer from the committed source, outside the working tree.
 $build = Join-Path $source 'renderer-build'

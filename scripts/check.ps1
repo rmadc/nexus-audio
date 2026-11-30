@@ -20,7 +20,7 @@ function Invoke-Step([string]$Name, [scriptblock]$Body) {
 if ($Only -contains 'node') {
   Invoke-Step 'HOME syntax' { node --check (Join-Path $root 'home/server.mjs') }
   Invoke-Step 'Node tests' {
-    $tests = Get-ChildItem (Join-Path $root 'home/tests'), (Join-Path $root 'client/windows/agent/tests') -Filter *.test.mjs
+    $tests = Get-ChildItem (Join-Path $root 'home/tests'), (Join-Path $root 'client/adapter/tests') -Filter *.test.mjs
     node --test $tests.FullName
   }
 }

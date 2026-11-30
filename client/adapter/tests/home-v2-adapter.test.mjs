@@ -120,7 +120,7 @@ test('the next song is loaded ahead and used by its prepare; a stop keeps it',as
 test('the installed yt-dlp goes first on the renderer PATH',()=>{
  const r=rig();try{
   assert.equal(r.adapter.ytDlpFolder,null);assert.equal(r.adapter.rendererEnvironment,process.env);
-  const folder=path.join(r.lab,'tools','yt-dlp-abc');fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'yt-dlp.exe'),'');fs.writeFileSync(path.join(r.lab,'tools','yt-dlp.txt'),'yt-dlp-abc\r\n');
+  const folder=path.join(r.lab,'tools','yt-dlp-abc');fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,r.adapter.platform.ytDlp),'');fs.writeFileSync(path.join(r.lab,'tools','yt-dlp.txt'),'yt-dlp-abc\r\n');
   const env=r.adapter.rendererEnvironment;const key=Object.keys(env).find(name=>name.toUpperCase()==='PATH');
   assert.ok(env[key].startsWith(folder+path.delimiter));
  }finally{r.clean();}
@@ -133,5 +133,22 @@ test('a new start time for the running playback moves it without a new prepare',
   await r.adapter.command('startAt',{epoch:1,startHomeNs:'1100000000',position:0});
   assert.equal(r.children[0].commands.at(-1).homeNs,'1100000000');assert.equal(r.adapter.current.startHomeNs,'1100000000');
   await assert.rejects(r.adapter.command('startAt',{epoch:2,startHomeNs:'5',position:0}),/Not READY/);
+ }finally{r.clean();}
+});
+test('each system gets its own program names, output and device argument',()=>{
+ const windows=rig({},{platform:'win32',audioDevice:'plughw:1,0'});const linux=rig({},{platform:'linux',audioDevice:'plughw:1,0'});
+ try{
+  assert.equal(path.basename(windows.adapter.exe),'nexus-live-wasapi.exe');assert.equal(windows.adapter.capabilities.output,'wasapi');
+  assert.deepEqual(windows.adapter.deviceArgs,[]);
+  assert.equal(path.basename(linux.adapter.exe),'nexus-live-alsa');assert.equal(linux.adapter.capabilities.output,'alsa');
+  assert.deepEqual(linux.adapter.deviceArgs,['--device','plughw:1,0']);assert.equal(linux.adapter.capabilities.family,'native-audio');
+  assert.throws(()=>new Adapter({platform:'plan9'}),/Unsupported platform/);
+ }finally{windows.clean();linux.clean();}
+});
+test('an exclusive device is not probed while the renderer holds it',async()=>{
+ const r=rig({},{platform:'linux'});try{
+  await r.adapter.command('prepare',prepare);
+  await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
+  assert.deepEqual(r.adapter.audioProbe(),{ok:true,detail:'in use by the renderer'});
  }finally{r.clean();}
 });
