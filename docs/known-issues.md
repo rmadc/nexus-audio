@@ -174,6 +174,11 @@ State on 2026-11-29. Evidence is in the
 6f. **A start with one selected speaker was refused** until 2026-11-30 (`Native
     solo play not yet integrated`). The check is removed; playback with one
     speaker then worked (user, 2026-11-30).
+6f. **An adapter restarted during a song is ignored by HOME** (seen 2026-11-30,
+    after a deploy to both speakers). The new adapter numbers its reports from
+    zero again, so HOME drops them as duplicates until the next song
+    (`server.mjs`, the observation sequence check). INTEL was rejoined and played,
+    but did not count as reporting, so HOME made no attempt to rejoin THINKPAD.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The earlier agent asked the renderer to run

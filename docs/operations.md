@@ -98,6 +98,12 @@ Later that day HOME `5075afa`, which allows a start with one speaker, was
 deployed; `4a454bd` is now the previous release. The user then reported that
 all works.
 
+Installed on 2026-11-30: both speakers at `988432b` (branch `linux-client`);
+both installs reported ready. INTEL then played in sync. THINKPAD stayed idle
+during that song (known issue 6f) and joined after the next song command. A
+headphone test then worked (user). Remote desktop, standby and battery were
+not tried on this version.
+
 Installed on 2026-11-30: both speakers at `bc3b817`; both adapters reported
 ready. No playback or device change was tried afterwards. The first try, at
 `61400ac`, failed after copying the files and left both adapters stopped.
