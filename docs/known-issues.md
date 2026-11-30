@@ -158,7 +158,8 @@ State on 2026-11-29. Evidence is in the
     headphones, remote desktop and standby). The renderer failed with
     `0x88890004` (device invalidated) several times. The adapter task also ended
     with result `0x8007042B`; why is unknown, and Task Scheduler history was
-    off. Changed, not yet deployed or tried with a real device change: the
+    off. Changed, deployed to both speakers at `bc3b817`, not yet tried with a real
+    device change: the
     renderer opens the device only after START, and opens the current default
     device again when it is lost, stalls or stops being the default, then
     rejoins the song. A preloaded renderer so holds no device (before, the

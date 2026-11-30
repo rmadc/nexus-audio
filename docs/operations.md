@@ -87,6 +87,10 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It restarts the adapter task, and the agent
 task only if the agent script changed. It does not stop a running renderer.
 
+Installed on 2026-11-30: both speakers at `bc3b817`; both adapters reported
+ready. No playback or device change was tried afterwards. The first try, at
+`61400ac`, failed after copying the files and left both adapters stopped.
+
 Installed on 2026-11-29: both speakers at `23987f9` and HOME at `61ecb4b`, with the renderer (silent
 prepares only, no cast; see known issues 4 and 4a). Run the deploy script from
 PowerShell: from Git Bash its `tar` step fails. Earlier at `17e183b`, a muted
