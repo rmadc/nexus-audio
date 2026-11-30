@@ -106,3 +106,12 @@ target_compile_definitions(nexus-continuous-song-tests PRIVATE NDEBUG)
 add_executable(nexus-streaming-pcm-tests tests/test_streaming_pcm.cpp)
 target_link_libraries(nexus-streaming-pcm-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-streaming-pcm-tests COMMAND nexus-streaming-pcm-tests)
+
+# The Linux decoder and pipe link, with stand-ins for yt-dlp and ffmpeg.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+ add_executable(nexus-linux-process-tests tests/test_linux_process.cpp)
+ target_include_directories(nexus-linux-process-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux")
+ target_link_libraries(nexus-linux-process-tests PRIVATE nexus_sync Threads::Threads)
+ add_test(NAME nexus-linux-process COMMAND nexus-linux-process-tests)
+ set_tests_properties(nexus-linux-process PROPERTIES TIMEOUT 60)
+endif()

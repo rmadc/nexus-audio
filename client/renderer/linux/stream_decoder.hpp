@@ -1,0 +1,225 @@
+// The Linux side of the audio source, with the same behaviour as StreamDecoder in
+// windows/nexus_live_wasapi.cpp: yt-dlp owns all YouTube network I/O and writes
+// compressed audio to FFmpeg, which only decodes it to mono 48 kHz float PCM.
+// No shell, temporary audio files, or HTTP requests from FFmpeg.
+#pragma once
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <array>
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <cstdint>
+#include <cstring>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+#include "nexus/continuous_song_renderer.hpp"
+
+class StreamDecoder {
+ public:
+  // The exit value reported while a program still runs, as on Windows.
+  static constexpr unsigned long running = 259;
+
+  // error_log: yt-dlp and ffmpeg append their errors to it. Empty: they use the
+  // renderer's standard error.
+  StreamDecoder(nexus::StreamingPcm& output, const std::string& track, bool visionos = true,
+                const std::string& error_log = std::string())
+      : buffer_(output) {
+    if (track.find('"') != std::string::npos || track.find('\n') != std::string::npos ||
+        track.find('\r') != std::string::npos)
+      throw std::runtime_error("Invalid track argument");
+    const bool is_id = track.size() == 11 && track.find_first_not_of(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
+    const std::string url = is_id ? "https://www.youtube.com/watch?v=" + track : track;
+    // A URL that begins with a dash would be read as an option.
+    if (url.empty() || url.front() == '-') throw std::runtime_error("Invalid track argument");
+
+    // -o - emits media bytes progressively. The default clients start slower;
+    // some versions also add a 5 s ad wait.
+    std::vector<std::string> yt{"yt-dlp", "--no-playlist", "--no-warnings", "--quiet"};
+    if (visionos) yt.insert(yt.end(), {"--extractor-args", "youtube:player_client=visionos"});
+    yt.insert(yt.end(), {"-f", "bestaudio", "-o", "-", url});
+    // Never pass signed media URLs to FFmpeg: input is solely pipe:0.
+    const std::vector<std::string> ff{"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+        "-i", "pipe:0", "-vn", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "1", "-ar", "48000", "pipe:1"};
+
+    // Every descriptor closes on exec; a child keeps only what it is given.
+    Descriptor download_read, download_write, pcm_read, pcm_write;
+    make_pipe(download_read, download_write, "yt-dlp pipe creation failed");
+    make_pipe(pcm_read, pcm_write, "FFmpeg pipe creation failed");
+    Descriptor no_input{open("/dev/null", O_RDONLY | O_CLOEXEC)};
+    Descriptor errors{error_log.empty() ? -1
+        : open(error_log.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644)};
+
+    yt_.start(yt, no_input.fd, download_write.fd, errors.fd, "yt-dlp process launch failed");
+    download_write.close();
+    try {
+      ff_.start(ff, download_read.fd, pcm_write.fd, errors.fd, "FFmpeg process launch failed");
+    } catch (...) {
+      yt_.stop();
+      throw;
+    }
+    reader_ = pcm_read.release();
+    worker_ = std::thread([this] { read_loop(); });
+  }
+
+  StreamDecoder(const StreamDecoder&) = delete;
+  StreamDecoder& operator=(const StreamDecoder&) = delete;
+
+  ~StreamDecoder() {
+    stopping_ = true;
+    yt_.stop();
+    ff_.stop();
+    if (worker_.joinable()) worker_.join();
+    if (reader_ >= 0) ::close(reader_);
+    buffer_.finish();
+  }
+
+  bool done() const { return done_.load(); }
+  uint64_t received_samples() const { return received_.load(); }
+  bool failed_early() const { return done() && received_samples() == 0; }
+  unsigned long yt_exit() const { return yt_.exit_code(); }
+  unsigned long ff_exit() const { return ff_.exit_code(); }
+
+ private:
+  struct Descriptor {
+    int fd = -1;
+    Descriptor() = default;
+    explicit Descriptor(int value) : fd(value) {}
+    Descriptor(const Descriptor&) = delete;
+    ~Descriptor() { close(); }
+    void close() { if (fd >= 0) ::close(fd); fd = -1; }
+    int release() { const int value = fd; fd = -1; return value; }
+  };
+
+  static void make_pipe(Descriptor& read_end, Descriptor& write_end, const char* what) {
+    int ends[2];
+    if (pipe2(ends, O_CLOEXEC) != 0) throw std::runtime_error(what);
+    read_end.fd = ends[0];
+    write_end.fd = ends[1];
+  }
+
+  class Child {
+   public:
+    // The kernel kills the child if the thread that started it ends, so start
+    // decoders only from the renderer's main thread.
+    void start(const std::vector<std::string>& command, int in, int out, int errors, const char* what) {
+      std::vector<char*> argv;
+      for (const auto& part : command) argv.push_back(const_cast<char*>(part.c_str()));
+      argv.push_back(nullptr);
+      // The child writes here only if it cannot run the program.
+      Descriptor failed_read, failed_write;
+      make_pipe(failed_read, failed_write, what);
+      const pid_t parent = getpid();
+      const pid_t child = fork();
+      if (child < 0) throw std::runtime_error(what);
+      if (child == 0) {
+        // Only async-signal-safe work between fork and exec.
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        if (getppid() != parent) _exit(127);
+        // Its own group, so that stopping it also stops what it starts.
+        setpgid(0, 0);
+        std::signal(SIGPIPE, SIG_DFL);
+        if (dup2(in, STDIN_FILENO) >= 0 && dup2(out, STDOUT_FILENO) >= 0 &&
+            (errors < 0 || dup2(errors, STDERR_FILENO) >= 0))
+          execvp(argv[0], argv.data());
+        const char byte = 1;
+        const ssize_t ignored = ::write(failed_write.fd, &byte, 1);
+        (void)ignored;
+        _exit(127);
+      }
+      setpgid(child, child);
+      failed_write.close();
+      char byte = 0;
+      ssize_t count;
+      do count = ::read(failed_read.fd, &byte, 1); while (count < 0 && errno == EINTR);
+      if (count > 0) {
+        waitpid(child, nullptr, 0);
+        throw std::runtime_error(what);
+      }
+      pid_ = child;
+    }
+
+    unsigned long exit_code() const {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (pid_ > 0 && !reaped_) reap(WNOHANG);
+      return code_;
+    }
+
+    void stop() {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (pid_ <= 0 || reaped_) return;
+      reap(WNOHANG);
+      if (reaped_) return;
+      kill(-pid_, SIGKILL);
+      reap(0);
+    }
+
+   private:
+    void reap(int options) const {
+      int status = 0;
+      pid_t result;
+      do result = waitpid(pid_, &status, options); while (result < 0 && errno == EINTR);
+      if (result != pid_) return;
+      reaped_ = true;
+      code_ = WIFEXITED(status) ? static_cast<unsigned long>(WEXITSTATUS(status))
+                                : 128UL + static_cast<unsigned long>(WTERMSIG(status));
+    }
+    mutable std::mutex mutex_;
+    pid_t pid_ = -1;
+    mutable bool reaped_ = false;
+    mutable unsigned long code_ = running;
+  };
+
+  void read_loop() {
+    std::vector<float> floats(8194);
+    std::array<unsigned char, 4> leftover{};
+    unsigned carry = 0;
+    std::array<unsigned char, 32768> chunk{};
+    while (!stopping_) {
+      // A timeout, so that a process that kept the pipe open cannot block the end.
+      pollfd waiting{reader_, POLLIN, 0};
+      const int ready = poll(&waiting, 1, 100);
+      if (ready == 0 || (ready < 0 && errno == EINTR)) continue;
+      if (ready < 0) break;
+      const ssize_t got = ::read(reader_, chunk.data(), chunk.size());
+      if (got < 0 && errno == EINTR) continue;
+      if (got <= 0) break;
+      const size_t n = static_cast<size_t>(got);
+      size_t i = 0, count = 0;
+      if (carry) {
+        while (carry < 4 && i < n) leftover[carry++] = chunk[i++];
+        if (carry == 4) {
+          float x;
+          std::memcpy(&x, leftover.data(), 4);
+          floats[count++] = x;
+          carry = 0;
+        }
+      }
+      while (i + 4 <= n) {
+        float x;
+        std::memcpy(&x, chunk.data() + i, 4);
+        floats[count++] = x;
+        i += 4;
+      }
+      while (i < n) leftover[carry++] = chunk[i++];
+      buffer_.append(floats.data(), count);
+      received_ += count;
+    }
+    buffer_.finish();
+    done_ = true;
+  }
+
+  nexus::StreamingPcm& buffer_;
+  Child yt_, ff_;
+  int reader_ = -1;
+  std::thread worker_;
+  std::atomic<bool> stopping_{false}, done_{false};
+  std::atomic<uint64_t> received_{0};
+};

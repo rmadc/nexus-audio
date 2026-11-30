@@ -74,8 +74,10 @@ backend.
 A native speaker on the NixOS laptop `raptop`, on branch `linux-client`. Plain
 ALSA on the `default` device, without a sound server.
 
-1. Move the shared renderer code to `client/renderer/`.
-2. Linux process pipes and adapter link; build and test on `raptop` with Nix.
+1. Done: the renderer code is in `client/renderer/`.
+2. Done: Linux decoder and pipe link in `client/renderer/linux/`. On `raptop`,
+   22 tests passed in a `nix-shell` with `cmake`, `gcc` and `gnumake`. The
+   decoder ran stand-in programs, not real `yt-dlp` or `ffmpeg`.
 3. ALSA output with the same sync rules; start muted, measure phase error and
    Wi-Fi jitter.
 4. Make the adapter work on both systems.
