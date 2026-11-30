@@ -14,7 +14,7 @@ Limits of this release:
 
 - **No tested install on a new PC.** `deploy-client.ps1` updates a speaker whose
   client folder and scheduled task already exist. The task installer is not part
-  of the release it builds, and the existing folders still hold lab files.
+  of the release it builds.
 - **Manual requirements.** Each speaker needs Node.js and `ffmpeg` (versions not
   pinned). The PC that deploys needs PowerShell 7, CMake and the MSVC build
   tools.
