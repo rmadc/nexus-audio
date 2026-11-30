@@ -168,6 +168,11 @@ State on 2026-11-29. Evidence is in the
     0.3 ms. The same change removes the renderer's 0.05 test ceiling: at HOME
     level 100 a speaker had played at 5% of the song's amplitude, and now plays
     it unchanged.
+    Heard on 2026-11-30 after the install (user): playback survived a switch
+    from speakers to headphones, and the volume was right. Remote desktop,
+    standby and battery were not reported then. Later the same day (user): battery
+    power played without a glitch, and remote desktop caused a glitch of about
+    1 s, which is acceptable. Standby was not reported.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up
