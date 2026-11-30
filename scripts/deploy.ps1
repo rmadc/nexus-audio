@@ -30,7 +30,11 @@ New-Item -ItemType Directory -Path $release -Force | Out-Null
 $archive = Join-Path $root "release/nexus-$Service.tar"
 git -C $root archive --format=tar --output=$archive $commit -- $paths
 Assert-Success 'git archive'
-tar -xf $archive -C $release
+# Under Git Bash, tar is GNU tar. It reads "C:" as a host and "\" as an escape,
+# so unpack from inside the folder and name the archive with a relative path.
+Push-Location $release
+tar -xf (Resolve-Path -Relative $archive).Replace('\', '/')
+Pop-Location
 Assert-Success 'tar'
 Remove-Item -LiteralPath $archive
 

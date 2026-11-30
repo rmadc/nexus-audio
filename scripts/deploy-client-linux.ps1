@@ -34,7 +34,11 @@ foreach ($old in $release, $source) { if (Test-Path $old) { Remove-Item -Literal
 New-Item -ItemType Directory -Path $release, $source -Force | Out-Null
 git -C $root archive --format=tar --output=$archive $commit -- $paths
 Assert-Success 'git archive'
-tar -xf $archive -C $source
+# Under Git Bash, tar is GNU tar. It reads "C:" as a host and "\" as an escape,
+# so unpack from inside the folder and name the archive with a relative path.
+Push-Location $source
+tar -xf (Resolve-Path -Relative $archive).Replace('\', '/')
+Pop-Location
 Assert-Success 'tar'
 $config = Get-Content (Join-Path $source 'client/client-config.json') -Raw | ConvertFrom-Json
 if ($ClientId -cnotin $config.clients.linux) { throw "Unknown Linux client ID. Known: $($config.clients.linux -join ', ')" }
