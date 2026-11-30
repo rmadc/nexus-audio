@@ -5,14 +5,30 @@ phone, and several speakers play the same song in sync.
 
 ## Status
 
-**HOME, the clock server and the Windows client scripts deploy from this
-repository.** The code was copied from a working lab setup. In that setup,
-ReVanced → HOME → two Windows speakers played once on 2026-11-29 (user report).
-The phone has paired with the HOME container on the Linux host. **Good playback
-with this HOME is not verified**: the one cast tried so far failed, with the
-speaker adapters still pointing at the old HOME, and HOME crashed. The crash is
-fixed; no cast has been tried since. The renderer is not yet built or installed
-from here. Read [known issues](docs/known-issues.md) first.
+**v0.1.0 works on one home setup** (2026-11-30): a Linux host running HOME and
+the clock server, and two Windows speaker PCs. All three parts are built and
+installed from this repository. Playback was judged by one listener by ear, not
+measured acoustically.
+
+Limits of this release:
+
+- **No tested install on a new PC.** `deploy-client.ps1` updates a speaker whose
+  client folder and scheduled task already exist. The task installer is not part
+  of the release it builds, and the existing folders still hold lab files.
+- **Manual requirements.** Each speaker needs Node.js and `ffmpeg` (versions not
+  pinned). The PC that deploys needs PowerShell 7, CMake and the MSVC build
+  tools.
+- **One network is built in.** Addresses and client IDs are in
+  `client/windows/client-config.json` and `home/home-config.example.json`.
+- **Rollback** was not run on a speaker, and not across the current adapter and
+  renderer design. A reboot of the Linux host is untested.
+- **Not confirmed on speakers:** automatic next song, speakers stopping after
+  they lose HOME, the phone's time position on a song change, and muting one
+  speaker from the dashboard.
+- Source only: no built files are attached.
+
+Read [known issues](docs/known-issues.md) for details. Its older entries describe
+earlier states.
 
 ## Components
 
@@ -50,7 +66,7 @@ pwsh scripts/check.ps1 -Only node,renderer
 - [Architecture](docs/architecture.md)
 - [Known issues](docs/known-issues.md)
 - [Roadmap](docs/roadmap.md)
-- [Operations: the setup as installed today](docs/operations.md)
+- [Operations: the installed setup](docs/operations.md)
 - [Measurements](docs/measurements/)
 - [History](docs/history.md)
 - [Decision records](docs/adr/)

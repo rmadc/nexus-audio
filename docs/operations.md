@@ -1,8 +1,8 @@
-# Operations: the setup as installed on 2026-11-29
+# Operations: the installed setup
 
-Except for the HOME container and the clock server, this describes the **lab
-installation**, which does not come from this repository. Inspect the machines
-before relying on it.
+HOME, the clock server and the speakers' client files come from this repository.
+The speaker folders also still hold files from the earlier **lab
+installation**. Inspect the machines before relying on this document.
 
 ## Machines
 
