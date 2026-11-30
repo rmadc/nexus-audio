@@ -79,10 +79,11 @@ The adapter's `POST /command` has no authentication: any device that reaches TCP
 `raptop`'s `Master` mixer control was at 0% and off before the switch. After it,
 `Master` read 69% and on, with no `amixer` command run. Set a low level before
 the first playback and raise it while listening. This was done at 30%
-(-45.75 dB) on 2026-11-30:
+(-45.75 dB) on 2026-11-30. That was far too quiet to hear well; the user
+accepted 75% (-16.5 dB):
 
 ```sh
-sudo amixer -c 0 sset Master 30% unmute
+sudo amixer -c 0 sset Master 75% unmute
 ```
 
 Without `sudo` or the `audio` group, `amixer` cannot open the card. Persistence

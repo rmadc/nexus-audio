@@ -11,6 +11,7 @@ machines before relying on this document.
 | `octopi` | Linux host: NixOS, Docker. Runs HOME and the clock | Wired, `192.168.1.81` |
 | INTEL | Speaker, development PC, Jenkins lab. Windows 11 Home | Wired, `192.168.1.37` |
 | THINKPAD | Speaker. Windows 11 Pro | Wi-Fi, `192.168.1.38` |
+| `raptop` | Speaker laptop, NixOS. In HOME as `RAPTOP` | Wi-Fi, `192.168.1.43` on 2026-11-30 |
 
 Nexus shares `octopi` with unrelated Docker services. Do not disturb them.
 The old `octopi-buster` nspawn container holds the earlier HOME and clock
@@ -121,7 +122,19 @@ run on a speaker, and rollback of the renderer is untested. Observations from bo
 reach the new HOME during playback, but its sync monitor cannot use them (known
 issue 3b).
 
-## Linux speaker (not installed yet)
+## Linux speaker
+
+`raptop` runs `f55c0fb`, first installed on 2026-11-30. After the install,
+`nexus-adapter` was active, and `/preflight` from INTEL reported the renderer,
+`yt-dlp`, FFmpeg and the audio device as ready. Rollback of this install has not
+been run.
+
+It was added to HOME on 2026-11-30 while music was playing. It joined that song
+and followed a later song change. The user accepted the volume with `Master` at
+75%; `Master` is the first thing to check if `raptop` is very quiet. Its renderer
+logs showed no underrun and no gate mute in 37 telemetry lines. The user judged
+it in sync by ear with `RAPTOP` at delay 0, `INTEL` at 20 ms and `THINKPAD` at 0.
+That was a short listen; it was not measured.
 
 ```powershell
 pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
