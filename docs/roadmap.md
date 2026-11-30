@@ -111,7 +111,12 @@ switch are gone; the timing estimate behind it, now `queue_estimate.hpp` and
 36 of 38 log lines. The renderer log is shorter: older measurements name
 fields it no longer writes. Not deployed; no real device change was tried.
 
-5. A deploy script that records the commit and hashes, and a systemd service.
+5. Written: `scripts/deploy-client-linux.ps1`, `client/linux/`, the pinned Linux
+   `yt-dlp` and the [NixOS settings](raptop-nixos.md). On `raptop`, from
+   uncommitted files into a scratch folder: install, reinstall, rollback,
+   rejection of a changed release and muted playback under a temporary service
+   worked. The whole deploy script has not run, and the settings are not
+   applied.
 6. Add `raptop` to HOME, then listen.
 
 NixOS settings (the `audio` group, TCP 32129, packages, the service, no sleep)

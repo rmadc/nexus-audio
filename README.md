@@ -38,7 +38,8 @@ earlier states.
 | Clock server | [`clock/`](clock/) | Linux host, Docker | Gives all speakers one time reference (`NCLK1` over UDP) |
 | Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | Windows launcher and install scripts. Shared settings are in [`client/client-config.json`](client/client-config.json) |
 | Adapter | [`client/adapter/`](client/adapter/) | Each speaker PC, natively | Receives commands from HOME and controls the renderer. Windows and Linux |
-| Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. WASAPI on Windows, ALSA on Linux (not yet deployable) |
+| Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. WASAPI on Windows, ALSA on Linux |
+| Linux client | [`client/linux/`](client/linux/) | A NixOS speaker, natively | Package, start script and installer. Not installed yet ([settings](docs/raptop-nixos.md)) |
 
 ## Check the code
 

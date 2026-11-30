@@ -87,7 +87,7 @@ code used.
 | `client/adapter/` | The adapter, the same on every system. One table holds what differs |
 | `client/renderer/include/nexus/` | Everything the renderers share: command line, clock, sync, commands, stream start, telemetry, failure log |
 | `client/renderer/windows/`, `client/renderer/linux/` | Per system: the main program, its audio output (`wasapi_output.hpp`, `alsa_output.hpp`), `stream_decoder.hpp` (runs `yt-dlp` and `ffmpeg`) and `pipe_io.hpp` (moves the protocol's bytes). Windows also has `queue_estimate.hpp`, which says when a queued block is heard; ALSA reports that itself |
-| `client/windows/` | Launcher and install scripts. Linux ones are not written yet |
+| `client/windows/`, `client/linux/` | Per system: the launcher and the installer that runs on the speaker. Linux also has `runtime.nix`, which builds the renderer and collects what it runs with |
 | `client/client-config.json` | Addresses, client IDs and the pinned `yt-dlp` for each system |
 
 Code that behaves the same on both systems goes in the shared folders.

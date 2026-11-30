@@ -1,0 +1,80 @@
+# Builds a Linux speaker release from the current commit, copies it to one
+# machine and installs it there. The installed files are never edited by hand.
+# The renderer is built on that machine with Nix, from the release's source. The
+# Windows counterpart is deploy-client.ps1.
+# Usage: pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
+# Roll back the last install: add -Rollback.
+[CmdletBinding()]
+param(
+  [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
+  [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target,
+  [switch]$Rollback
+)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path $PSScriptRoot -Parent
+$paths = 'client/adapter', 'client/renderer', 'client/linux', 'client/client-config.json'
+
+function Assert-Success([string]$What) {
+  if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
+}
+
+# 1. Only committed code is deployed.
+$changed = @(git -C $root status --porcelain --untracked-files=no)
+$changed += @(git -C $root status --porcelain -- $paths)
+if ($changed) { throw "Commit or discard these changes first:`n$(($changed | Sort-Object -Unique) -join "`n")" }
+$commit = git -C $root rev-parse HEAD
+Assert-Success 'git rev-parse'
+
+# 2. Build the release folder from the commit, add this client's configuration
+#    and record hashes.
+$release = Join-Path $root "release/nexus-client-$ClientId"
+$source = Join-Path $root 'release/nexus-client-source'
+$archive = Join-Path $root 'release/nexus-client.tar'
+foreach ($old in $release, $source) { if (Test-Path $old) { Remove-Item -LiteralPath $old -Recurse -Force } }
+New-Item -ItemType Directory -Path $release, $source -Force | Out-Null
+git -C $root archive --format=tar --output=$archive $commit -- $paths
+Assert-Success 'git archive'
+tar -xf $archive -C $source
+Assert-Success 'tar'
+$config = Get-Content (Join-Path $source 'client/client-config.json') -Raw | ConvertFrom-Json
+if ($ClientId -cnotin $config.clients.linux) { throw "Unknown Linux client ID. Known: $($config.clients.linux -join ', ')" }
+Get-ChildItem (Join-Path $source 'client/linux'), (Join-Path $source 'client/adapter') -File |
+  Copy-Item -Destination $release
+Copy-Item (Join-Path $source 'client/renderer') $release -Recurse
+Remove-Item -LiteralPath $archive, $source -Recurse -Force
+
+# The pinned yt-dlp, from its official release: the platform-independent file,
+# run with the runtime's Python. Its checksum is committed.
+$pin = $config.ytDlp.linux
+$cached = Join-Path $root "release/cache/yt-dlp-linux-$($pin.version)"
+if (!(Test-Path -LiteralPath $cached)) {
+  New-Item -ItemType Directory -Path (Split-Path $cached) -Force | Out-Null
+  Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($pin.version)/yt-dlp" -OutFile $cached
+}
+if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $pin.sha256) {
+  Remove-Item -LiteralPath $cached
+  throw "yt-dlp $($pin.version) does not match its committed checksum"
+}
+Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp')
+
+$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost }
+[IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
+$hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach-Object {
+  $relative = [IO.Path]::GetRelativePath($release, $_.FullName).Replace('\', '/')
+  "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $relative"
+}
+[IO.File]::WriteAllText((Join-Path $release 'FILES.sha256'), (($hashes -join "`n") + "`n"))
+[IO.File]::WriteAllText((Join-Path $release 'COMMIT'), "$commit`n")
+Write-Host "Release $commit for $ClientId ($($hashes.Count) files) in $release"
+
+# 3. Copy to a new folder on the machine and install there. apply-client.sh
+#    verifies the hashes before it changes anything.
+$remote = "nexus-audio/client-releases/$commit-$ClientId"
+ssh -o BatchMode=yes $Target "rm -rf $remote && mkdir -p $remote"
+Assert-Success 'Creating the release folder'
+scp -o BatchMode=yes -q -r "$release/." "${Target}:$remote/"
+Assert-Success 'scp'
+$switches = if ($Rollback) { '--rollback' } else { '' }
+ssh -o BatchMode=yes $Target "sh $remote/apply-client.sh $switches"
+Assert-Success 'Installing'
+Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"

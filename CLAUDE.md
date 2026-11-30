@@ -24,6 +24,7 @@ other documents win. Do not read it unless the task needs history.
   prove that audio, phone pairing or synchronization work.
 - Deploy a Linux service: `pwsh scripts/deploy.ps1 -Service clock|home -Target <ssh host>`
 - Install a speaker client: `pwsh scripts/deploy-client.ps1 -ClientId <id> [-Target <ssh host>] [-Rollback]`
+- Linux speaker: `pwsh scripts/deploy-client-linux.ps1 -ClientId <id> -Target <ssh host> [-Rollback]`
 
 ## Rules
 

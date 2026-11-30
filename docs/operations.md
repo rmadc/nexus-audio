@@ -121,6 +121,22 @@ run on a speaker, and rollback of the renderer is untested. Observations from bo
 reach the new HOME during playback, but its sync monitor cannot use them (known
 issue 3b).
 
+## Linux speaker (not installed yet)
+
+```powershell
+pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
+```
+
+The script builds a release from the commit, with the pinned `yt-dlp`. On the
+speaker, `apply-client.sh` checks the hashes, builds and tests the renderer with
+Nix from that machine's nixpkgs, installs into `~/nexus-client` and restarts the
+`nexus-adapter` service. `installed.json` records the commit, hashes, Nix store
+path and nixpkgs version. Add `-Rollback` to restore the previous install. The
+service and other system settings come from [NixOS settings](raptop-nixos.md).
+Without the service, an install only copies files. The adapter logs to the
+journal (`journalctl -u nexus-adapter`); renderer logs are in
+`~/nexus-client/logs/`. Old releases and backups are not removed.
+
 ## HOME
 
 Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:

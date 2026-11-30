@@ -1,11 +1,18 @@
 {
   "homeUrl": "http://192.168.1.81:32127",
   "clockHost": "192.168.1.81",
-  "clientIds": ["INTEL", "THINKPAD"],
+  "clients": {
+    "windows": ["INTEL", "THINKPAD"],
+    "linux": ["RAPTOP"]
+  },
   "ytDlp": {
     "windows": {
       "version": "2026.11.23",
       "sha256": "824860984b96ca01de09f98f7bfd74ed7bbdce72a3340b51af8b9dc5ee037a5f"
+    },
+    "linux": {
+      "version": "2026.11.23",
+      "sha256": "e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256"
     }
   }
 }

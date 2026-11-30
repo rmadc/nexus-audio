@@ -41,7 +41,7 @@ tar -xf $archive -C $source
 Assert-Success 'tar'
 $windows = Join-Path $source 'client/windows'
 $config = Get-Content (Join-Path $source 'client/client-config.json') -Raw | ConvertFrom-Json
-if ($ClientId -cnotin $config.clientIds) { throw "Unknown client ID. Known: $($config.clientIds -join ', ')" }
+if ($ClientId -cnotin $config.clients.windows) { throw "Unknown Windows client ID. Known: $($config.clients.windows -join ', ')" }
 Get-ChildItem $windows -File | Where-Object Name -notlike '*install*' |
   Copy-Item -Destination $release
 Get-ChildItem (Join-Path $source 'client/adapter') -File | Copy-Item -Destination $release
