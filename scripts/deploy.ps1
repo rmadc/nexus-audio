@@ -73,3 +73,9 @@ Assert-Success 'docker compose up'
 ssh -o BatchMode=yes $Target "echo `"`$(date -Is) $Service $commit`" >> nexus-audio/deployments.log && docker ps --filter label=com.docker.compose.project=nexus-audio --format '{{.Names}} {{.Image}} {{.Status}}'"
 Assert-Success 'Recording the deployment'
 Write-Host "Deployed $Service $commit to $Target"
+
+# 6. Delete older releases of this service. PowerShell ends piped text with CRLF,
+#    so the last line is a comment that takes the carriage return.
+$prune = (Get-Content (Join-Path $PSScriptRoot 'prune-releases.sh') -Raw).Replace("`r", '') + "`n#"
+$prune | ssh -o BatchMode=yes $Target "sh -s $Service $commit"
+if ($LASTEXITCODE -ne 0) { Write-Warning 'The deployment succeeded, but removing old releases failed' }
