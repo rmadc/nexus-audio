@@ -91,6 +91,10 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It stops the adapter and any
 running renderer, then restarts the adapter task.
 
+HOME `4a454bd`, without the browser code, was deployed on 2026-11-30. The
+previous release on the host is `cb2ccef`. HOME was healthy and both adapters
+were idle afterwards; playback was not yet tried.
+
 Installed on 2026-11-30: both speakers at `bc3b817`; both adapters reported
 ready. No playback or device change was tried afterwards. The first try, at
 `61400ac`, failed after copying the files and left both adapters stopped.

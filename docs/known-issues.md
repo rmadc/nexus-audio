@@ -166,6 +166,11 @@ State on 2026-11-29. Evidence is in the
     standby and battery were not reported then. Later the same day (user): battery
     power played without a glitch, and remote desktop caused a glitch of about
     1 s, which is acceptable. Standby was not reported.
+6e. **A speaker on battery can drop out** (2026-11-30, THINKPAD). Windows
+    logged Modern Standby on idle timeout, a keyboard wake at 10:06:40 and a
+    power source change 2 s later; audio came back then (user). On battery it
+    sleeps after 10 minutes idle. No logged event explains the first loss at
+    09:39:48. The user accepts this if it was ordinary standby.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The earlier agent asked the renderer to run
