@@ -53,6 +53,9 @@ server. It is kept for now.
   and starts at logon. The adapter runs the renderer and controls it through its
   pipes. Installs and rollbacks do not touch the earlier agent's task or files,
   so a rollback to a release from before the pipe design does not work.
+  On INTEL, the disabled `NexusNativeSyncAgent` task, the three agent scripts
+  and the `agent` folder were removed on 2026-11-30; the adapter then reported
+  ready, with no playback check. THINKPAD was unreachable, so its copies remain.
 - `ffmpeg` comes from WinGet and must be on the task's `PATH`. `yt-dlp` is the
   unpacked official build pinned by version and checksum in
   `client/windows/client-config.json`. The install unpacks it under `tools\`
