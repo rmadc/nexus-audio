@@ -193,7 +193,8 @@ it together with the container:
 node "$HOME\Code\multiroom_cleanup\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\multiroom_cleanup\nexus-home-isolated-m51" --native
 ```
 
-The dashboard's **Events** list shows what HOME saw, one column per source, newest on top: phone
+The dashboard's **Events** list shows what HOME saw, newest on top, with one column for HOME and
+one per speaker. The clock entries are the last part of the HOME column. It shows phone
 actions, each command to a speaker with its duration, speaker state changes,
 slow or missing replies, and whether the clock server answers. HOME asks each
 selected speaker for `/status` and sends the clock server one request every 3 s.

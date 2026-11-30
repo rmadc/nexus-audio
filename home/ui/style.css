@@ -195,16 +195,17 @@ input:not([type=checkbox]),button,select{font-family:inherit}input:not([type=che
 
 /* Events list */
 .log-tools{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:9px}.log-tools button{padding:6px 11px;font-size:12px;border-radius:16px;border:1px solid #4b6a8c;background:#fcfcfc;color:#111d29;cursor:pointer}.log-tools button[aria-pressed=true]{background:#14685c;border-color:#14685c;color:#ffffff}.log-tools .log-copy{margin-left:auto}
-.log-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}.log-column{min-width:0;border:1px solid #47698f;border-radius:10px;overflow:hidden;background:#fcfcfc}
+.log-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:8px}.log-column{display:flex;flex-direction:column;min-width:0;border:1px solid #47698f;border-radius:10px;overflow:hidden;background:#fcfcfc}
 .log-source{margin:0;padding:6px 9px;font-size:12px;background:#f7fafc;border-bottom:1px solid #47698f;color:#111d29}
-.log-list{height:420px;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;font:12px/1.45 Consolas,monospace;color:#111d29}
+.log-list{flex:1 0 auto;height:420px;overflow-y:auto;overflow-anchor:none;overscroll-behavior:contain;font:12px/1.45 Consolas,monospace;color:#111d29}
 .log-row{padding:1px 7px;line-height:1.25;border-bottom:1px solid #47678f;overflow-wrap:anywhere}.log-row[data-level=error]{background:#fff4f2;color:#54110a}.log-time{display:block;font-size:10px;line-height:1.15;color:#2b333b}
-@media(max-width:520px){.log-list{height:220px}}
+.log-list:not(:last-child){height:270px}.log-list~.log-list{flex:none;height:120px}.log-list~.log-source{border-top:1px solid #47698f}
+@media(max-width:520px){.log-list,.log-list:not(:last-child){height:220px}.log-list~.log-list{height:120px}}
 body{background:#f9fafc}.card{background:#fcfcfc;border-color:#47698f}
 
 /* High contrast: grey page, white cards with firm edges. */
 body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
-.log-column{border:1.5px solid #5a6b7e}.log-source{background:#d9e0e8;border-bottom:1.5px solid #5a6b7e;color:#000}.log-list{color:#000}.log-row{border-bottom:1px solid #aab6c4}.log-time{color:#303d4c}.log-row[data-level=error]{background:#ffe0dc;color:#5c0b02}
+.log-column{border:1.5px solid #5a6b7e}.log-source{background:#d9e0e8;border-bottom:1.5px solid #5a6b7e;color:#000}.log-list~.log-source{border-top:1.5px solid #5a6b7e}.log-list{color:#000}.log-row{border-bottom:1px solid #aab6c4}.log-time{color:#303d4c}.log-row[data-level=error]{background:#ffe0dc;color:#5c0b02}
 .log-row[data-level=warn]{background:#fff3c4}
 /* Every new event flashes blue, then fades to its own background: white, mild
    yellow or mild red. A colour fade is not motion, so it also runs when the
