@@ -43,7 +43,18 @@ using Microsoft::WRL::ComPtr;
 namespace {
 std::atomic<bool> run{true};
 void on_stop(int){run=false;}
-void check(HRESULT hr,const char* what){if(FAILED(hr)){char err[128];sprintf_s(err,"%s HRESULT=0x%08lX",what,static_cast<unsigned long>(hr));throw std::runtime_error(err);}}
+struct AudioError:std::runtime_error{HRESULT hr;AudioError(HRESULT code,const char* what):std::runtime_error(what),hr(code){}};
+// Errors that a new output stream on the current default device can get past:
+// the device went away, changed format, or the audio service is restarting.
+bool device_lost(HRESULT hr){
+ return hr==AUDCLNT_E_DEVICE_INVALIDATED||hr==AUDCLNT_E_RESOURCES_INVALIDATED||hr==AUDCLNT_E_SERVICE_NOT_RUNNING
+  ||hr==AUDCLNT_E_ENDPOINT_CREATE_FAILED||hr==AUDCLNT_E_DEVICE_IN_USE||hr==HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+}
+std::wstring endpoint_id(IMMDevice* dev){
+ LPWSTR raw=nullptr;if(FAILED(dev->GetId(&raw))||!raw)return {};
+ std::wstring id=raw;CoTaskMemFree(raw);return id;
+}
+void check(HRESULT hr,const char* what){if(FAILED(hr)){char err[128];sprintf_s(err,"%s HRESULT=0x%08lX",what,static_cast<unsigned long>(hr));throw AudioError(hr,err);}}
 struct ComInit{ComInit(){check(CoInitializeEx(nullptr,COINIT_MULTITHREADED),"COM init");}~ComInit(){CoUninitialize();}};
 struct Format{WAVEFORMATEX* p{};~Format(){if(p)CoTaskMemFree(p);}};
 struct Event{HANDLE h{};~Event(){if(h)CloseHandle(h);}};
@@ -201,7 +212,7 @@ Args args(int argc,char** argv){Args a;for(int i=1;i<argc;i++){
  if(a.pipe&&(a.stream_track.empty()||a.song_start_id>=0))throw std::invalid_argument("--pipe requires --stream-track and excludes --song-start-id");
  if(a.probe)return a;
  if(a.silent&&a.pulse)throw std::invalid_argument("--silent and --shared-pulse cannot be combined");
- if(a.host.empty()||a.seconds<1||a.seconds>3600||a.volume<0||a.volume>0.05||a.port<1||a.port>65535)throw std::invalid_argument("Invalid/missing options");
+ if(a.host.empty()||a.seconds<1||a.seconds>3600||a.volume<0||a.volume>1||a.port<1||a.port>65535)throw std::invalid_argument("Invalid/missing options");
  return a;}
 }
 // Set once in pipe mode, so a fatal error also reaches the adapter.
@@ -215,7 +226,6 @@ int main(int argc,char**argv){try{
   ComPtr<IAudioClient> probe;check(output->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(probe.GetAddressOf())),"Activate");
   Format mix;check(probe->GetMixFormat(&mix.p),"GetMixFormat");
   check(probe->Initialize(AUDCLNT_SHAREMODE_SHARED,0,0,0,mix.p,nullptr),"Initialize");
-  if(mix.p->nSamplesPerSec!=48000)throw std::runtime_error("Windows shared output must be 48 kHz");
   return 0;
  }
  std::vector<float> song_samples;
@@ -243,40 +253,13 @@ int main(int argc,char**argv){try{
 
  // Network work is on a separate thread; the render callback only copies a snapshot.
  nexus::LiveHomeClock net(a.host,a.port);net.start();
- ComPtr<IMMDeviceEnumerator> en;check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&en)),"Enumerator");
- ComPtr<IMMDevice> dev;check(en->GetDefaultAudioEndpoint(eRender,eConsole,&dev),"Default endpoint");const auto device_name=endpoint_name(dev.Get());
- ComPtr<IAudioClient> client;check(dev->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(client.GetAddressOf())),"Activate");
- Format fmt;check(client->GetMixFormat(&fmt.p),"GetMixFormat");
- bool f32=fmt.p->wFormatTag==WAVE_FORMAT_IEEE_FLOAT&&fmt.p->wBitsPerSample==32;
- if(fmt.p->wFormatTag==WAVE_FORMAT_EXTENSIBLE&&fmt.p->cbSize>=22){auto* e=reinterpret_cast<WAVEFORMATEXTENSIBLE*>(fmt.p);f32=(e->SubFormat==KSDATAFORMAT_SUBTYPE_IEEE_FLOAT&&fmt.p->wBitsPerSample==32);}
- if(!f32||!fmt.p->nChannels||fmt.p->nBlockAlign!=fmt.p->nChannels*4)throw std::runtime_error("Only float32 Windows shared mix format currently supported");
- UINT32 rate=fmt.p->nSamplesPerSec;UINT32 channels=fmt.p->nChannels;
- if((!a.song.empty()||!a.stream_track.empty())&&rate!=48000)throw std::runtime_error("Song test requires Windows shared output set to 48 kHz");
- check(client->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_EVENTCALLBACK,0,0,fmt.p,nullptr),"Initialize");
- UINT32 buffer=0;check(client->GetBufferSize(&buffer),"GetBufferSize");
- Event event{CreateEventW(nullptr,FALSE,FALSE,nullptr)};if(!event.h)throw std::runtime_error("CreateEvent");check(client->SetEventHandle(event.h),"SetEventHandle");
- ComPtr<IAudioRenderClient> render;check(client->GetService(IID_PPV_ARGS(&render)),"RenderClient");
- ComPtr<IAudioClock> clock;check(client->GetService(IID_PPV_ARGS(&clock)),"AudioClock");
- ComPtr<IAudioClock2> clock2;HRESULT clock2hr=clock.As(&clock2);
- // Prime the initial buffer silently, avoiding falsely claiming it is already on HOME time.
- BYTE* p{};check(render->GetBuffer(buffer,&p),"Prime");check(render->ReleaseBuffer(buffer,AUDCLNT_BUFFERFLAGS_SILENT),"Prime release");
- uint64_t submitted=buffer,callbacks=0,staleCallbacks=0,timeoutTotal=0,consecutiveTimeouts=0;
- nexus::DeviceClockObserver device_observer;
- nexus::StreamFrameCorrelator frame_correlator;
- nexus::PlaybackTimeline timeline;
- nexus::TimestampAlignment timestamp_alignment;
- nexus::ExperimentalScheduler experimental(a.experimental);
- nexus::TimelineConfidenceHysteresis timeline_hysteresis;
+uint64_t callbacks=0,staleCallbacks=0,timeoutTotal=0;
  uint64_t experimental_callbacks=0,fallback_callbacks=0;
  int64_t last_pulse_id=-1; uint64_t pulse_frame_events=0;
  // Count every callback, not only the once-per-second telemetry snapshots.
  std::array<uint64_t,6> fallback_reasons{};
  const char* const fallback_labels[]={"syntheticClock","homeClock","timestamp","timeline","bounds","warmup"};
- nexus::SchedulerDecision last_decision;
- LARGE_INTEGER qpc_freq{};if(!QueryPerformanceFrequency(&qpc_freq)||qpc_freq.QuadPart<=0)throw std::runtime_error("QPC frequency unavailable");
- UINT64 stream_frequency=0;check(clock->GetFrequency(&stream_frequency),"StreamClockFrequency");
- auto begin=std::chrono::steady_clock::now();auto next_log=begin;auto next_console=begin;uint64_t previous_recalibrations=0;
- detail<<"NEXUS LIVE WASAPI M28 0.28.0 machine="<<machine<<"\n"<<"machine="<<machine<<" device=\""<<device_name<<"\" host="<<a.host<<":"<<a.port<<" rate="<<rate<<" channels="<<channels<<" bufferFrames="<<buffer<<" clock2="<<(SUCCEEDED(clock2hr)?"yes":"no")<<" scheduler="<<(a.experimental?"experimental-opt-in":"legacy-default")<<" mode="<<(a.silent?"silent":(a.pulse?"HOME-grid-shared-pulse":(!a.song.empty()?"HOME-grid-continuous-song":(!a.stream_track.empty()?"HOME-grid-stream":"HOME-grid-soft-chime"))))<<"\n";
+ auto begin=std::chrono::steady_clock::now();
  std::cerr<<"NEXUS M27 "<<machine<<" | detailed log: "<<a.log<<"\n";
  nexus::StreamingPcm streaming_pcm;
  std::unique_ptr<StreamDecoder> decoder;
@@ -368,12 +351,81 @@ int main(int argc,char**argv){try{
   ~Mmcss(){if(handle)AvRevertMmThreadCharacteristics(handle);}} mmcss;
  detail<<"PRIORITY inheritedClass="<<inherited_priority<<" raised="<<raised<<" mmcss="<<(mmcss.handle!=nullptr)
        <<" mmcssError="<<(mmcss.handle?0:GetLastError())<<"\n";detail.flush();
+// The output stream. It is opened only now, so a renderer that waits for its
+// start holds no device. When the device is lost or the default changes, a new
+// stream is opened and playback rejoins at the right place in the song.
+ ComPtr<IMMDeviceEnumerator> en;check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&en)),"Enumerator");
+uint64_t submitted_before=0;bool start_replied=false,waiting_logged=false;
+const auto apply=[&](const nexus::PipeCommand& command){
+  if(command.type==nexus::PipeCommand::Type::Hold){fade_out=!held;held=true;}
+  else if(!held&&command.position_ms==playing_position_ms){
+   // The same start, moved: the speaker's delay changed while it plays.
+   song_renderer->retime(command.home_ns);playing_home_ns=command.home_ns;
+  }else{
+   // A new cursor over the same decoded song; the stream keeps running.
+   song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,command.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
+   song_renderer->set_start_position(static_cast<double>(command.position_ms)*48.0);
+   playing_home_ns=command.home_ns;playing_position_ms=command.position_ms;held=false;fade_out=false;
+   // The new start counts its own mutes; drop the previous start's trace.
+   gate_recent.clear();gate_capture.clear();gate_trace="none";
+   gate_seen=0;gate_trace_mute=0;gate_remaining=0;previous_wake_ns=0;
+  }
+  g_pipe->send(nexus::pipe_reply(command.id));
+};
+const auto reply_to_start=[&]{if(!start_replied&&g_pipe)g_pipe->send(nexus::pipe_reply(start_command_id));start_replied=true;};
+// A fresh cursor for the same start: it lands where the song should be by now.
+const auto rejoin=[&]{
+ song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,playing_home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
+ song_renderer->set_start_position(static_cast<double>(playing_position_ms)*48.0);
+ applied_gain=0;fade_out=false;previous_wake_ns=0;
+ gate_recent.clear();gate_capture.clear();gate_trace="none";gate_seen=0;gate_trace_mute=0;gate_remaining=0;
+};
+const bool can_reopen=!a.stream_track.empty()&&a.start_home_ns>=0;
+while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
+ uint64_t submitted=0;
+ try{
+  ComPtr<IMMDevice> dev;check(en->GetDefaultAudioEndpoint(eRender,eConsole,&dev),"Default endpoint");const auto device_name=endpoint_name(dev.Get());
+ ComPtr<IAudioClient> client;check(dev->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(client.GetAddressOf())),"Activate");
+ Format fmt;check(client->GetMixFormat(&fmt.p),"GetMixFormat");
+ bool f32=fmt.p->wFormatTag==WAVE_FORMAT_IEEE_FLOAT&&fmt.p->wBitsPerSample==32;
+ if(fmt.p->wFormatTag==WAVE_FORMAT_EXTENSIBLE&&fmt.p->cbSize>=22){auto* e=reinterpret_cast<WAVEFORMATEXTENSIBLE*>(fmt.p);f32=(e->SubFormat==KSDATAFORMAT_SUBTYPE_IEEE_FLOAT&&fmt.p->wBitsPerSample==32);}
+ if(!f32||!fmt.p->nChannels||fmt.p->nBlockAlign!=fmt.p->nChannels*4)throw std::runtime_error("Only float32 Windows shared mix format currently supported");
+ // The song is 48 kHz. For another device rate, Windows converts.
+ DWORD stream_flags=AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
+ if(fmt.p->nSamplesPerSec!=48000){
+  fmt.p->nSamplesPerSec=48000;fmt.p->nAvgBytesPerSec=48000*fmt.p->nBlockAlign;
+  stream_flags|=AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+ }
+ UINT32 rate=fmt.p->nSamplesPerSec;UINT32 channels=fmt.p->nChannels;
+ check(client->Initialize(AUDCLNT_SHAREMODE_SHARED,stream_flags,0,0,fmt.p,nullptr),"Initialize");
+ UINT32 buffer=0;check(client->GetBufferSize(&buffer),"GetBufferSize");
+ Event event{CreateEventW(nullptr,FALSE,FALSE,nullptr)};if(!event.h)throw std::runtime_error("CreateEvent");check(client->SetEventHandle(event.h),"SetEventHandle");
+ ComPtr<IAudioRenderClient> render;check(client->GetService(IID_PPV_ARGS(&render)),"RenderClient");
+ ComPtr<IAudioClock> clock;check(client->GetService(IID_PPV_ARGS(&clock)),"AudioClock");
+ ComPtr<IAudioClock2> clock2;HRESULT clock2hr=clock.As(&clock2);
+ // Prime the initial buffer silently, avoiding falsely claiming it is already on HOME time.
+ BYTE* p{};check(render->GetBuffer(buffer,&p),"Prime");check(render->ReleaseBuffer(buffer,AUDCLNT_BUFFERFLAGS_SILENT),"Prime release");
+ submitted=buffer;
+ const std::wstring device_id=endpoint_id(dev.Get());
+ uint64_t consecutiveTimeouts=0,previous_recalibrations=0;bool default_changed=false;
+ auto next_log=std::chrono::steady_clock::now();auto next_console=next_log;
+ nexus::DeviceClockObserver device_observer;
+ nexus::StreamFrameCorrelator frame_correlator;
+ nexus::PlaybackTimeline timeline;
+ nexus::TimestampAlignment timestamp_alignment;
+ nexus::ExperimentalScheduler experimental(a.experimental);
+ nexus::TimelineConfidenceHysteresis timeline_hysteresis;
+ nexus::SchedulerDecision last_decision;
+ LARGE_INTEGER qpc_freq{};if(!QueryPerformanceFrequency(&qpc_freq)||qpc_freq.QuadPart<=0)throw std::runtime_error("QPC frequency unavailable");
+ UINT64 stream_frequency=0;check(clock->GetFrequency(&stream_frequency),"StreamClockFrequency");
+ detail<<"NEXUS LIVE WASAPI M28 0.28.0 machine="<<machine<<"\n"<<"machine="<<machine<<" device=\""<<device_name<<"\" host="<<a.host<<":"<<a.port<<" rate="<<rate<<" channels="<<channels<<" bufferFrames="<<buffer<<" clock2="<<(SUCCEEDED(clock2hr)?"yes":"no")<<" scheduler="<<(a.experimental?"experimental-opt-in":"legacy-default")<<" mode="<<(a.silent?"silent":(a.pulse?"HOME-grid-shared-pulse":(!a.song.empty()?"HOME-grid-continuous-song":(!a.stream_track.empty()?"HOME-grid-stream":"HOME-grid-soft-chime"))))<<"\n";
  Session session{client.Get(),false};session.start();
- if(g_pipe)g_pipe->send(nexus::pipe_reply(start_command_id));
- while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
+ waiting_logged=false;
+ reply_to_start();
+ while(run && !default_changed && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
   DWORD w=WaitForSingleObject(event.h,250);
   if(w==WAIT_FAILED)throw std::runtime_error("WASAPI event wait failed");
-  if(w==WAIT_TIMEOUT){++consecutiveTimeouts;++timeoutTotal;if(consecutiveTimeouts>=8)throw std::runtime_error("WASAPI callback stalled >=2 s");continue;}
+  if(w==WAIT_TIMEOUT){++consecutiveTimeouts;++timeoutTotal;if(consecutiveTimeouts>=8)throw AudioError(AUDCLNT_E_DEVICE_INVALIDATED,"WASAPI callback stalled >=2 s");continue;}
   consecutiveTimeouts=0;
   UINT32 padding=0;check(client->GetCurrentPadding(&padding),"Padding");
   if(padding>buffer)throw std::runtime_error("Invalid padding");
@@ -419,20 +471,7 @@ int main(int argc,char**argv){try{
    nexus::PipeCommand command;
    if(g_pipe)live_gain.store(g_pipe->gain());
    if(g_pipe&&g_pipe->take(command)){
-    if(command.type==nexus::PipeCommand::Type::Hold){fade_out=!held;held=true;}
-    else if(!held&&command.position_ms==playing_position_ms){
-     // The same start, moved: the speaker's delay changed while it plays.
-     song_renderer->retime(command.home_ns);playing_home_ns=command.home_ns;
-    }else{
-     // A new cursor over the same decoded song; the stream keeps running.
-     song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,command.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
-     song_renderer->set_start_position(static_cast<double>(command.position_ms)*48.0);
-     playing_home_ns=command.home_ns;playing_position_ms=command.position_ms;held=false;fade_out=false;
-     // The new start counts its own mutes; drop the previous start's trace.
-     gate_recent.clear();gate_capture.clear();gate_trace="none";
-     gate_seen=0;gate_trace_mute=0;gate_remaining=0;previous_wake_ns=0;
-    }
-    g_pipe->send(nexus::pipe_reply(command.id));
+    apply(command);
    }
    if(!a.song.empty()||!a.stream_track.empty()){
     const double first_local_ns=static_cast<double>(sampled_local_ns)+(decision.active_queue_frames*1e9/rate);
@@ -613,7 +652,7 @@ int main(int argc,char**argv){try{
    if(g_pipe){
     const auto s=song_renderer->stats();
     std::ostringstream m;m<<std::fixed<<std::setprecision(3)
-     <<"{\"type\":\"telemetry\",\"startHomeNs\":\""<<playing_home_ns<<"\",\"submittedFrames\":"<<submitted
+     <<"{\"type\":\"telemetry\",\"startHomeNs\":\""<<playing_home_ns<<"\",\"submittedFrames\":"<<(submitted_before+submitted)
      <<",\"cursorFrames\":"<<s.position_frames<<",\"started\":"<<((!held&&s.started)?"true":"false")<<",\"held\":"<<(held?"true":"false")
      <<",\"clockReady\":"<<(valid?"true":"false")<<",\"samples\":"<<(decoder?decoder->received_samples():0)
      <<",\"streamDone\":"<<((decoder&&decoder->done())?"true":"false")<<",\"ytExit\":"<<(decoder?decoder->yt_exit():0)<<",\"ffExit\":"<<(decoder?decoder->ff_exit():0)
@@ -635,10 +674,30 @@ int main(int argc,char**argv){try{
       <<" | timeouts="<<timeoutTotal<<"\n";
     next_console=std::chrono::steady_clock::now()+std::chrono::seconds(5);
    }
+   // Headphones or remote desktop can change the default device while the old
+   // one still works. Playback follows the default.
+   ComPtr<IMMDevice> current;
+   if(SUCCEEDED(en->GetDefaultAudioEndpoint(eRender,eConsole,&current))&&endpoint_id(current.Get())!=device_id)default_changed=true;
    next_log=std::chrono::steady_clock::now()+std::chrono::seconds(1);
   }
  }
- session.stop();net.stop();detail<<"STOPPED CLEANLY machine="<<machine<<" callbacks="<<callbacks<<" staleCallbacks="<<staleCallbacks<<" eventTimeouts="<<timeoutTotal<<" schedulerExperimentalCallbacks="<<experimental_callbacks<<" schedulerFallbackCallbacks="<<fallback_callbacks<<" pulseEvents="<<pulse_frame_events<<"\n";
+ if(!default_changed||!can_reopen){session.stop();break;}
+ detail<<"AUDIO_REOPEN reason=default-device-changed\n";detail.flush();
+ }catch(const AudioError& lost){
+  if(!can_reopen||!device_lost(lost.hr))throw;
+  if(!waiting_logged){keep_failure(std::string("audio output lost, reopening: ")+lost.what());detail<<"AUDIO_REOPEN reason=\""<<lost.what()<<"\"\n";detail.flush();waiting_logged=true;}
+  // Commands still work without a device, and the adapter is told we are alive.
+  reply_to_start();
+  if(g_pipe){
+   nexus::PipeCommand command;while(g_pipe->take(command))apply(command);
+   g_pipe->send("{\"type\":\"waitingForDevice\"}",true);
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+ }
+ submitted_before+=submitted;
+ rejoin();
+}
+ net.stop();detail<<"STOPPED CLEANLY machine="<<machine<<" callbacks="<<callbacks<<" staleCallbacks="<<staleCallbacks<<" eventTimeouts="<<timeoutTotal<<" schedulerExperimentalCallbacks="<<experimental_callbacks<<" schedulerFallbackCallbacks="<<fallback_callbacks<<" pulseEvents="<<pulse_frame_events<<"\n";
  if(a.experimental){
   detail<<"FALLBACK_BREAKDOWN machine="<<machine;
   for(size_t i=0;i<fallback_reasons.size();++i) detail<<" "<<fallback_labels[i]<<"="<<fallback_reasons[i];

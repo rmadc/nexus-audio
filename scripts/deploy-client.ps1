@@ -15,7 +15,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = 'client/windows/agent', 'client/windows/renderer', 'client/windows/apply-client.ps1', 'client/windows/client-config.json'
+$paths = 'client/windows/agent', 'client/renderer', 'client/windows/apply-client.ps1', 'client/windows/client-config.json'
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -47,7 +47,7 @@ Get-ChildItem (Join-Path $windows 'agent') -File | Where-Object Name -notlike '*
 Copy-Item (Join-Path $windows 'apply-client.ps1') $release
 # Build the renderer from the committed source, outside the working tree.
 $build = Join-Path $source 'renderer-build'
-cmake -S (Join-Path $windows 'renderer') -B $build -A x64 | Out-Null
+cmake -S (Join-Path $source 'client/renderer') -B $build -A x64 | Out-Null
 Assert-Success 'Renderer configure'
 cmake --build $build --config Release --target nexus-live-wasapi | Out-Null
 Assert-Success 'Renderer build'

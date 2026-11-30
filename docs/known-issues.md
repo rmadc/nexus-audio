@@ -76,14 +76,7 @@ State on 2026-11-29. Evidence is in the
    It built and its 20 tests passed. Deployed to both speakers at
    `5d98a13`; silent PREPARE then took 3.3-3.5 s on INTEL (three runs) and
    3.6 and 4.1 s on THINKPAD (one in each of two runs). No cast since.
-4a. **The agent could exit during a prepare** (fixed 2026-11-29, deployed at
-    `de1eeee`; the same test with 50 ms reads then passed three prepares on
-    each speaker). A test script on THINKPAD read `agent\status.json` with
-    `Get-Content`, and the agent exited at the second PREPARE, twice. Replacing
-    the file fails while such a reader has it open, and `Write-Status` did not
-    catch it. In a scratch folder with that reader, the old agent exited within
-    seconds and the fixed one ran 40 s. A Node reader, like the adapter, caused
-    no failures in 1500 writes. The fixed agent skips a failed write.
+4a. Removed: a fault in the earlier PowerShell agent (fixed 2026-11-29).
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
 6. **Pause, resume, seek and mid-song start.** Pause holds the speakers: the
@@ -154,10 +147,34 @@ State on 2026-11-29. Evidence is in the
     took 2.9-3.3 s, no faster than about 3.0 s measured with 2026.10.26 through
     the same renderer on INTEL, so the hoped-for 0.5 s was not seen. An install
     that failed on a locked renderer file is fixed.
+6d. **Output device changes stopped a speaker** (2026-11-30, THINKPAD:
+    headphones, remote desktop and standby). The renderer failed with
+    `0x88890004` (device invalidated) several times. The adapter task also ended
+    with result `0x8007042B`; why is unknown, and Task Scheduler history was
+    off. Changed, deployed to both speakers at `bc3b817`, not yet tried with a real
+    device change: the
+    renderer opens the device only after START, and opens the current default
+    device again when it is lost, stalls or stops being the default, then
+    rejoins the song. A preloaded renderer so holds no device (before, the
+    volume mixer showed two). The install now lets the task start and keep
+    running on battery. A muted start of the new renderer on INTEL stayed within
+    0.3 ms. The same change removes the renderer's 0.05 test ceiling: at HOME
+    level 100 a speaker had played at 5% of the song's amplitude, and now plays
+    it unchanged.
+    Heard on 2026-11-30 after the install (user): playback survived a switch
+    from speakers to headphones, and the volume was right. Remote desktop,
+    standby and battery were not reported then. Later the same day (user): battery
+    power played without a glitch, and remote desktop caused a glitch of about
+    1 s, which is acceptable. Standby was not reported.
+6e. **A speaker on battery can drop out** (2026-11-30, THINKPAD). Windows
+    logged Modern Standby on idle timeout, a keyboard wake at 10:06:40 and a
+    power source change 2 s later; audio came back then (user). On battery it
+    sleeps after 10 minutes idle. No logged event explains the first loss at
+    09:39:48. The user accepts this if it was ordinary standby.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
-    had to be killed with `taskkill`. The agent asks the renderer to run for up
-    to 3600 s unless told otherwise.
+    had to be killed with `taskkill`. The earlier agent asked the renderer to run
+    for up to 3600 s unless told otherwise.
     On 2026-11-29 it happened again after a phone pause: HOME's capability probe
     of THINKPAD timed out, HOME did not retry the stop, and THINKPAD played on
     until its renderer was killed. Its adapter task had stopped with result 1.
@@ -192,11 +209,7 @@ State on 2026-11-29. Evidence is in the
     Stopping the task left `node.exe` on port 32129, and the install took that as
     success. It now stops that process and requires a new one. Adapter changes
     installed earlier that day may not have been live until a reboot.
-    The agent could likewise be left with no process (seen on THINKPAD); the
-    install now stops the old one and requires a new, responding agent.
-7c. **A command right after an agent error can report the old error.** A `stop`
-    returned HTTP 409 with the previous error, although the agent then went
-    idle. Likely a race in `agentAccept`; the same may affect `prepare`.
+7c. Removed: concerned the earlier PowerShell agent.
 7d. **The progress bar in ReVanced on the phone keeps moving until it leaves the
     screen** (user report, seen before). Not reproduced or diagnosed. Lead from
     the code: HOME advances the position with elapsed time while not paused, and

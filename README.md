@@ -36,7 +36,8 @@ earlier states.
 |---|---|---|---|
 | HOME | [`home/`](home/) | Linux host, Docker | Phone pairing, queue, playback state, dashboard, tells speakers what to play and when |
 | Clock server | [`clock/`](clock/) | Linux host, Docker | Gives all speakers one time reference (`NCLK1` over UDP) |
-| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | `agent/`: receives commands and controls playback. `renderer/`: plays audio through WASAPI and keeps it in sync |
+| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | `agent/`: receives commands and controls playback. Installs and configures the speaker |
+| Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. Output today: WASAPI |
 
 ## Check the code
 
@@ -55,7 +56,7 @@ pwsh scripts/check.ps1 -Only node,renderer
 
 | Check | What it covers |
 |---|---|
-| `node` | HOME syntax check; Node tests with mocked clients and agents |
+| `node` | HOME syntax check; Node tests with mocked clients |
 | `renderer` | Windows build of the renderer and its C++ tests |
 | `clock` | Docker build of the clock server |
 

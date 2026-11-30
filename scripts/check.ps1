@@ -25,7 +25,7 @@ if ($Only -contains 'node') {
   }
 }
 if ($Only -contains 'renderer') {
-  $source = Join-Path $root 'client/windows/renderer'
+  $source = Join-Path $root 'client/renderer'
   $build = Join-Path $root 'build/renderer'
   Invoke-Step 'Renderer configure' { cmake -S $source -B $build -A x64 }
   if ($failed -notcontains 'Renderer configure') {
