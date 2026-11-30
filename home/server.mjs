@@ -170,7 +170,6 @@ function queueDispatch(action,args={}) {
       if(missed.length)emit('volume-failed',{failures:missed});
       return missed.length<selected.length;
     }
-    if(selected.length===1)return groupFailure(action,selected,['Native solo play not yet integrated']);
     try{
       for(const c of selected)stopRetries.delete(c.id);
       const nativeResult=await nativeGroup.start({
