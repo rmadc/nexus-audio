@@ -72,14 +72,25 @@ backend.
 ## ALSA client (started 2026-11-30)
 
 A native speaker on the NixOS laptop `raptop`, on branch `linux-client`. Plain
-ALSA on the `default` device, without a sound server.
+ALSA without a sound server, on `plughw:0,0` unless `--device` names another.
+It takes the sound card for itself.
 
 1. Done: the renderer code is in `client/renderer/`.
 2. Done: Linux decoder and pipe link in `client/renderer/linux/`. On `raptop`,
    22 tests passed in a `nix-shell` with `cmake`, `gcc` and `gnumake`. The
    decoder ran stand-in programs, not real `yt-dlp` or `ffmpeg`.
-3. ALSA output with the same sync rules; start muted, measure phase error and
-   Wi-Fi jitter.
+3. Done: `nexus-live-alsa`, with command handling and stream start shared with
+   the WASAPI renderer. Muted tests on `raptop` on 2026-11-30, about 38 s each:
+   - `default` (shared mixer): 2 periods of 1024 frames, 398 underruns,
+     repeated jumps of about 42 ms. Unusable.
+   - `plughw:0,0`: no underrun, phase error at most 0.14 ms in the lines read
+     before a deliberate 20 ms move, which caused the one mute. Pause and
+     restart worked. Estimated clock uncertainty 1.8 ms. It ran without
+     real-time priority. Nothing was heard.
+   - 200 pings to the clock host during the first test: none lost, average
+     11 ms, maximum 213 ms.
+   - `yt-dlp` came from nixpkgs (2026.10.26), older than the version the
+     Windows speakers pin. Not yet pinned for Linux.
 4. Make the adapter work on both systems.
 5. A deploy script that records the commit and hashes, and a systemd service.
 6. Add `raptop` to HOME, then listen.

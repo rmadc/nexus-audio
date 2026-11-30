@@ -107,6 +107,22 @@ add_executable(nexus-streaming-pcm-tests tests/test_streaming_pcm.cpp)
 target_link_libraries(nexus-streaming-pcm-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-streaming-pcm-tests COMMAND nexus-streaming-pcm-tests)
 
+add_executable(nexus-pipe-playback-tests tests/test_pipe_playback.cpp)
+target_link_libraries(nexus-pipe-playback-tests PRIVATE nexus_sync)
+add_test(NAME nexus-pipe-playback COMMAND nexus-pipe-playback-tests)
+
+# The Linux renderer needs the ALSA development files.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+ find_package(ALSA)
+ if(ALSA_FOUND)
+  add_executable(nexus-live-alsa linux/nexus_live_alsa.cpp)
+  target_include_directories(nexus-live-alsa PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux")
+  target_link_libraries(nexus-live-alsa PRIVATE nexus_sync Threads::Threads ALSA::ALSA)
+ else()
+  message(STATUS "ALSA not found: nexus-live-alsa is not built")
+ endif()
+endif()
+
 # The Linux decoder and pipe link, with stand-ins for yt-dlp and ffmpeg.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
  add_executable(nexus-linux-process-tests tests/test_linux_process.cpp)

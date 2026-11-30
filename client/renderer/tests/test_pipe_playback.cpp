@@ -1,0 +1,87 @@
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <sstream>
+#include <vector>
+#include "nexus/pipe_playback.hpp"
+
+#define CHECK(condition) do { if (!(condition)) { \
+  std::cerr << "FAILED line " << __LINE__ << ": " #condition "\n"; std::exit(1); } } while (0)
+
+using nexus::ContinuousSongRenderer;
+using nexus::PipeCommand;
+
+static constexpr size_t frames = 480;
+
+int main() {
+  nexus::StreamingPcm pcm;
+  const std::vector<float> song(48000 * 4, 0.5f);
+  pcm.append(song.data(), song.size());
+  const int64_t start = 1000000000;
+  auto cursor = std::make_unique<ContinuousSongRenderer>(pcm, start, 1.0, ContinuousSongRenderer::AbsoluteHomeStart{});
+  nexus::PipePlayback playback(&pcm, std::move(cursor), 1.0, start, 0, 1.0);
+  std::ostringstream log;
+  std::vector<float> block(frames * 2);
+  double heard = start + 1e9;
+  const auto play = [&] {
+    playback.render(block.data(), frames, 2, heard, true, static_cast<int64_t>(heard), 0, log);
+    heard += 1e7;
+    return block.back();
+  };
+
+  // A start that has passed joins one second into the song.
+  play();
+  CHECK(playback.stats().started);
+  CHECK(std::abs(playback.stats().position_frames - (48000 + frames)) < 1);
+  CHECK(std::abs(play() - 0.5f) < 1e-4f);
+
+  // The gain ramps over one block and then holds.
+  playback.set_gain(0.5);
+  play();
+  CHECK(block.front() > 0.25f && std::abs(block.back() - 0.25f) < 1e-4f);
+  CHECK(std::abs(play() - 0.25f) < 1e-4f);
+  playback.set_gain(1.0);
+  play();
+
+  // A hold fades the next block out and then stays silent.
+  PipeCommand hold;
+  hold.type = PipeCommand::Type::Hold;
+  playback.apply(hold);
+  play();
+  CHECK(block.front() > 0.4f && block.back() == 0.0f);
+  play();
+  CHECK(block.front() == 0.0f && block.back() == 0.0f);
+  CHECK(playback.held());
+  CHECK(playback.telemetry(1, true, song.size(), true, 0, 0).find("\"started\":false,\"held\":true") != std::string::npos);
+
+  // A new start makes a new cursor where the song should be by now.
+  PipeCommand again;
+  again.type = PipeCommand::Type::Start;
+  again.home_ns = static_cast<int64_t>(heard);
+  again.position_ms = 2000;
+  playback.apply(again);
+  CHECK(!playback.held());
+  play();
+  CHECK(std::abs(playback.stats().position_frames - (96000 + frames)) < 1);
+
+  // The same start moved by a changed delay keeps the cursor.
+  PipeCommand moved = again;
+  moved.home_ns += 1000000;
+  playback.apply(moved);
+  play();
+  CHECK(playback.home_ns() == moved.home_ns);
+  CHECK(playback.stats().position_frames > 96000 + frames);
+
+  // A replaced output stream lands in step and ramps up from silence.
+  playback.rejoin();
+  play();
+  CHECK(block.front() < 0.01f && block.back() > 0.4f);
+  const double expected = 96000 + (heard - 1e7 - moved.home_ns) * 48000 / 1e9 + frames;
+  CHECK(std::abs(playback.stats().position_frames - expected) < 2);
+
+  const auto line = playback.telemetry(123, true, song.size(), true, 0, 259);
+  CHECK(line.find("{\"type\":\"telemetry\",\"startHomeNs\":\"" + std::to_string(moved.home_ns) + "\",\"submittedFrames\":123,") == 0);
+  CHECK(line.find("\"ytExit\":0,\"ffExit\":259") != std::string::npos);
+  CHECK(line.find("\"trace\":\"none\"}") != std::string::npos);
+  std::cout << "pipe playback tests passed\n";
+}

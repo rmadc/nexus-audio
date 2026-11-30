@@ -35,6 +35,8 @@
 #include <cstring>
 #include "nexus/song_grid.hpp"
 #include "nexus/continuous_song_renderer.hpp"
+#include "nexus/pipe_playback.hpp"
+#include "nexus/stream_start.hpp"
 #include <vector>
 #include <thread>
 #include <memory>
@@ -269,53 +271,13 @@ uint64_t callbacks=0,staleCallbacks=0,timeoutTotal=0;
  // committed. Nobody can claim READY until real decoded samples exist.
  uint64_t start_command_id=0;
  if(decoder){
-   auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(120);
-   // The song is decoded from the beginning, so READY waits for one second past
-   // the start position (less if the song ends first).
-   const uint64_t start_samples=static_cast<uint64_t>(a.start_position_ms)*48;
-   const uint64_t wanted=start_samples+48000;
-   auto next_state=std::chrono::steady_clock::now();
-   const auto report=[&](const char* state){
-     g_pipe->send(std::string("{\"type\":\"state\",\"state\":\"")+state+"\",\"samples\":"+std::to_string(decoder->received_samples())
-       +",\"streamDone\":"+(decoder->done()?"true":"false")+"}",true);
-   };
-   const auto prebuffer=[&]{
-     while(run && decoder->received_samples()<wanted && !decoder->done() && std::chrono::steady_clock::now()<deadline){
-       if(g_pipe&&std::chrono::steady_clock::now()>=next_state){report("loading");next_state+=std::chrono::milliseconds(500);}
-       std::this_thread::sleep_for(std::chrono::milliseconds(25));
-     }
-   };
-   prebuffer();
-   if(run&&decoder->done()&&decoder->received_samples()==0){
-     // Some songs give nothing through the faster client. yt-dlp's own choice
-     // is slower, sometimes by several seconds, but may still play them.
-     keep_failure("no audio through the visionos client; retrying with yt-dlp's default clients");
-     decoder.reset();streaming_pcm.reset();
-     decoder=std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,false);
-     prebuffer();
-   }
-   if(!run)return 0;
-   detail<<"STREAM_PREBUFFER samples="<<decoder->received_samples()<<" ytExit="<<decoder->yt_exit()<<" ffExit="<<decoder->ff_exit()<<"\n";detail.flush();
-   if(decoder->received_samples()<48000)throw std::runtime_error("Stream prebuffer failed: less than 1 second PCM, samples="+std::to_string(decoder->received_samples())+" ytExit="+std::to_string(decoder->yt_exit())+" ffExit="+std::to_string(decoder->ff_exit()));
-   if(decoder->received_samples()<wanted&&!(decoder->done()&&decoder->received_samples()>start_samples))
-     throw std::runtime_error("Stream prebuffer failed: start position not reached");
+   const auto make=[&](bool visionos){return std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,visionos);};
+   if(!nexus::prebuffer_stream(decoder,streaming_pcm,make,keep_failure,g_pipe,run,a.start_position_ms,detail))return 0;
    if(a.pipe){
      // Ready means decoded and with a usable clock, so a start can be honoured.
-     auto wait_until=std::chrono::steady_clock::now()+std::chrono::seconds(a.seconds);
-     next_state=std::chrono::steady_clock::now();
-     bool committed=false;
-     while(run&&!committed&&std::chrono::steady_clock::now()<wait_until){
-       const bool clock_ready=nexus::usable(net.snapshot(),nexus::steady_ns());
-       if(std::chrono::steady_clock::now()>=next_state){report(clock_ready?"ready":"loading");next_state=std::chrono::steady_clock::now()+std::chrono::milliseconds(clock_ready?500:100);}
-       nexus::PipeCommand command;
-       while(!committed&&g_pipe->take(command)){
-         if(command.type==nexus::PipeCommand::Type::Hold)g_pipe->send(nexus::pipe_reply(command.id));
-         else{a.start_home_ns=command.home_ns;a.start_position_ms=command.position_ms;start_command_id=command.id;committed=true;}
-       }
-       std::this_thread::sleep_for(std::chrono::milliseconds(10));
-     }
-     if(!run)return 0;
-     if(!committed)throw std::runtime_error("Timed out waiting for a start");
+     nexus::PipeCommand start;
+     if(!nexus::wait_for_start(*g_pipe,*decoder,net,run,a.seconds,start))return 0;
+     a.start_home_ns=start.home_ns;a.start_position_ms=start.position_ms;start_command_id=start.id;
      detail<<"START_COMMITTED id="<<a.song_start_id<<" absoluteHomeNs="<<a.start_home_ns<<"\n";detail.flush();
    }
    const auto snap=net.snapshot();const auto local=nexus::steady_ns();
@@ -334,14 +296,8 @@ uint64_t callbacks=0,staleCallbacks=0,timeoutTotal=0;
  else song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(song_samples,a.song_start_id,a.volume);
  if(!a.song.empty())std::cerr<<"Native song samples="<<song_samples.size()<<" startId="<<a.song_start_id<<" startHOMEms="<<(a.song_start_id*5000LL)<<"\n";
  begin=std::chrono::steady_clock::now();
- // The adapter sets the volume. It changes amplitude only, never the cursor.
- std::atomic<double> live_gain{g_pipe?g_pipe->gain():1.0};
- double applied_gain=1.0;
- bool held=false,fade_out=false;int64_t playing_home_ns=a.start_home_ns,playing_position_ms=a.start_position_ms;
- // For each new mute: three blocks before it, the one that caused it and eight
- // after, each as error ms / ms since the previous wake-up / queued frames.
- std::deque<std::string> gate_recent;std::string gate_trace="none",gate_capture;
- uint64_t gate_seen=0,gate_trace_mute=0,gate_capture_mute=0;int gate_remaining=0;int64_t previous_wake_ns=0;
+ nexus::PipePlayback playback(a.stream_track.empty()?nullptr:&streaming_pcm,std::move(song_renderer),a.volume,
+   a.start_home_ns,a.start_position_ms,g_pipe?g_pipe->gain():1.0);
  // The scheduled task starts its processes below normal priority, and the
  // renderer inherits that. Raise it, and let MMCSS schedule this audio thread.
  // yt-dlp and ffmpeg were started earlier and keep their priority.
@@ -356,30 +312,8 @@ uint64_t callbacks=0,staleCallbacks=0,timeoutTotal=0;
 // stream is opened and playback rejoins at the right place in the song.
  ComPtr<IMMDeviceEnumerator> en;check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&en)),"Enumerator");
 uint64_t submitted_before=0;bool start_replied=false,waiting_logged=false;
-const auto apply=[&](const nexus::PipeCommand& command){
-  if(command.type==nexus::PipeCommand::Type::Hold){fade_out=!held;held=true;}
-  else if(!held&&command.position_ms==playing_position_ms){
-   // The same start, moved: the speaker's delay changed while it plays.
-   song_renderer->retime(command.home_ns);playing_home_ns=command.home_ns;
-  }else{
-   // A new cursor over the same decoded song; the stream keeps running.
-   song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,command.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
-   song_renderer->set_start_position(static_cast<double>(command.position_ms)*48.0);
-   playing_home_ns=command.home_ns;playing_position_ms=command.position_ms;held=false;fade_out=false;
-   // The new start counts its own mutes; drop the previous start's trace.
-   gate_recent.clear();gate_capture.clear();gate_trace="none";
-   gate_seen=0;gate_trace_mute=0;gate_remaining=0;previous_wake_ns=0;
-  }
-  g_pipe->send(nexus::pipe_reply(command.id));
-};
+const auto apply=[&](const nexus::PipeCommand& command){playback.apply(command);g_pipe->send(nexus::pipe_reply(command.id));};
 const auto reply_to_start=[&]{if(!start_replied&&g_pipe)g_pipe->send(nexus::pipe_reply(start_command_id));start_replied=true;};
-// A fresh cursor for the same start: it lands where the song should be by now.
-const auto rejoin=[&]{
- song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,playing_home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
- song_renderer->set_start_position(static_cast<double>(playing_position_ms)*48.0);
- applied_gain=0;fade_out=false;previous_wake_ns=0;
- gate_recent.clear();gate_capture.clear();gate_trace="none";gate_seen=0;gate_trace_mute=0;gate_remaining=0;
-};
 const bool can_reopen=!a.stream_track.empty()&&a.start_home_ns>=0;
 while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
  uint64_t submitted=0;
@@ -469,45 +403,14 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
   if(fill){BYTE* raw{};check(render->GetBuffer(fill,&raw),"GetBuffer");
    auto* dst=reinterpret_cast<float*>(raw);
    nexus::PipeCommand command;
-   if(g_pipe)live_gain.store(g_pipe->gain());
+   if(g_pipe)playback.set_gain(g_pipe->gain());
    if(g_pipe&&g_pipe->take(command)){
     apply(command);
    }
    if(!a.song.empty()||!a.stream_track.empty()){
     const double first_local_ns=static_cast<double>(sampled_local_ns)+(decision.active_queue_frames*1e9/rate);
     const double first_home_ns=valid?snap.map.to_home_ns(static_cast<int64_t>(first_local_ns)):0.0;
-    if(held&&!fade_out)std::fill_n(dst,static_cast<size_t>(fill)*channels,0.0f);
-    else{
-     song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
-     const auto s=song_renderer->stats();
-     std::ostringstream sample;sample<<std::fixed<<std::setprecision(2)<<s.block_error_ms<<'/'
-       <<(previous_wake_ns?(sampled_local_ns-previous_wake_ns)/1e6:0.0)<<'/'<<padding;
-     if(s.gate_mutes<gate_seen)gate_seen=0; // a new start has a new cursor
-     if(s.gate_mutes>gate_seen){
-      gate_seen=s.gate_mutes;
-      if(!gate_remaining){gate_capture.clear();for(const auto& x:gate_recent)gate_capture+=x+",";gate_capture_mute=s.gate_mutes;gate_remaining=9;}
-     }
-     if(gate_remaining){
-      gate_capture+=sample.str();
-      if(--gate_remaining){gate_capture+=",";}
-      else{gate_trace=gate_capture;gate_trace_mute=gate_capture_mute;detail<<"GATE mute="<<gate_trace_mute<<" startHomeNs="<<playing_home_ns<<" trace="<<gate_trace<<"\n";}
-     }
-     gate_recent.push_back(sample.str());if(gate_recent.size()>3)gate_recent.pop_front();
-    }
-    previous_wake_ns=sampled_local_ns;
-    if(fade_out){
-     // Ramp the last block down, so a pause does not click.
-     for(UINT32 i=0;i<fill;i++)for(UINT32 c=0;c<channels;c++)dst[static_cast<size_t>(i)*channels+c]*=1.0f-static_cast<float>(i+1)/static_cast<float>(fill);
-     fade_out=false;
-    }
-    // Linear interpolation prevents clicks when HOME changes volume/mute.
-    const double target=live_gain.load();
-    const double step=(target-applied_gain)/std::max<UINT32>(1,fill);
-    for(UINT32 i=0;i<fill;i++){
-      const float gain=static_cast<float>(applied_gain+step*(i+1));
-      for(UINT32 c=0;c<channels;c++)dst[static_cast<size_t>(i)*channels+c]*=gain;
-    }
-    applied_gain=target;
+    playback.render(dst,fill,channels,first_home_ns,valid&&!a.silent,sampled_local_ns,padding,detail);
    }
    for(UINT32 i=0;i<fill;i++){
     if(!a.song.empty()||!a.stream_track.empty())continue; // The song renderer owns all frames, including HOME-clock holdover.
@@ -528,7 +431,7 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
     }
     for(UINT32 ch=0;ch<channels;ch++)dst[static_cast<size_t>(i)*channels+ch]=v;
    }
-   check(render->ReleaseBuffer(fill,(!a.silent&& (valid||((!a.song.empty()||!a.stream_track.empty())&&song_renderer->stats().started)))?0:AUDCLNT_BUFFERFLAGS_SILENT),"ReleaseBuffer");submitted+=fill;
+   check(render->ReleaseBuffer(fill,(!a.silent&& (valid||((!a.song.empty()||!a.stream_track.empty())&&playback.stats().started)))?0:AUDCLNT_BUFFERFLAGS_SILENT),"ReleaseBuffer");submitted+=fill;
   }
   ++callbacks;
   // Correlated device timestamp sampled on every render callback, not at 1 Hz.
@@ -615,25 +518,25 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
     <<" streamDone="<<(decoder?decoder->done():false)
     <<" ytExit="<<(decoder?decoder->yt_exit():0)
     <<" ffExit="<<(decoder?decoder->ff_exit():0)
-    <<" songCursorFrames="<<song_renderer->stats().position_frames
-    <<" songPhaseErrorMs="<<song_renderer->stats().phase_error_ms
-    <<" songRateCorrectionPpm="<<song_renderer->stats().correction_ppm
-    <<" songCorrectionBlocks="<<song_renderer->stats().corrections
-    <<" songClockMissingBlocks="<<song_renderer->stats().clock_missing
-    <<" songHoldoverBlocks="<<song_renderer->stats().holdover_blocks
-    <<" songRecoveryBlocks="<<song_renderer->stats().recovery_blocks
-    <<" songLargeErrorBlocks="<<song_renderer->stats().large_error_blocks
-    <<" songClockHoldover="<<song_renderer->stats().clock_holdover
-    <<" songStarted="<<(!held&&song_renderer->stats().started)
-    <<" startHomeNs="<<playing_home_ns
-    <<" gateMuted="<<song_renderer->stats().muted
-    <<" gateMutes="<<song_renderer->stats().gate_mutes
-    <<" liveGain="<<live_gain.load()
-    <<" appliedGain="<<applied_gain
-    <<" songPeakErrorMs="<<song_renderer->stats().peak_error_ms
-    <<" gateTraceMute="<<gate_trace_mute
-    <<" gateTrace="<<gate_trace
-    <<" transportHeld="<<held
+    <<" songCursorFrames="<<playback.stats().position_frames
+    <<" songPhaseErrorMs="<<playback.stats().phase_error_ms
+    <<" songRateCorrectionPpm="<<playback.stats().correction_ppm
+    <<" songCorrectionBlocks="<<playback.stats().corrections
+    <<" songClockMissingBlocks="<<playback.stats().clock_missing
+    <<" songHoldoverBlocks="<<playback.stats().holdover_blocks
+    <<" songRecoveryBlocks="<<playback.stats().recovery_blocks
+    <<" songLargeErrorBlocks="<<playback.stats().large_error_blocks
+    <<" songClockHoldover="<<playback.stats().clock_holdover
+    <<" songStarted="<<(!playback.held()&&playback.stats().started)
+    <<" startHomeNs="<<playback.home_ns()
+    <<" gateMuted="<<playback.stats().muted
+    <<" gateMutes="<<playback.stats().gate_mutes
+    <<" liveGain="<<playback.live_gain()
+    <<" appliedGain="<<playback.applied_gain()
+    <<" songPeakErrorMs="<<playback.stats().peak_error_ms
+    <<" gateTraceMute="<<playback.trace_mute()
+    <<" gateTrace="<<playback.mute_trace()
+    <<" transportHeld="<<playback.held()
     <<" schedulerMode="<<last_decision.reason
     <<" schedulerCalibrated="<<last_decision.calibrated
     <<" schedulerDeltaFrames="<<last_decision.difference_frames
@@ -650,17 +553,8 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
     <<" deviceQpc100ns="<<(SUCCEEDED(hr2)?std::to_string(deviceqpc):"unavailable")
     <<"\n";
    if(g_pipe){
-    const auto s=song_renderer->stats();
-    std::ostringstream m;m<<std::fixed<<std::setprecision(3)
-     <<"{\"type\":\"telemetry\",\"startHomeNs\":\""<<playing_home_ns<<"\",\"submittedFrames\":"<<(submitted_before+submitted)
-     <<",\"cursorFrames\":"<<s.position_frames<<",\"started\":"<<((!held&&s.started)?"true":"false")<<",\"held\":"<<(held?"true":"false")
-     <<",\"clockReady\":"<<(valid?"true":"false")<<",\"samples\":"<<(decoder?decoder->received_samples():0)
-     <<",\"streamDone\":"<<((decoder&&decoder->done())?"true":"false")<<",\"ytExit\":"<<(decoder?decoder->yt_exit():0)<<",\"ffExit\":"<<(decoder?decoder->ff_exit():0)
-     <<",\"errorMs\":"<<s.phase_error_ms<<",\"peakErrorMs\":"<<s.peak_error_ms<<",\"muted\":"<<(s.muted?"true":"false")
-     <<",\"muteReason\":\""<<s.mute_reason<<"\",\"mutes\":"<<s.gate_mutes<<",\"liveGain\":"<<live_gain.load()<<",\"appliedGain\":"<<applied_gain
-     <<",\"traceMute\":"<<gate_trace_mute<<",\"trace\":\""<<gate_trace<<"\"}";
-    g_pipe->send(m.str(),true);
-    song_renderer->reset_peak();
+    g_pipe->send(playback.telemetry(submitted_before+submitted,valid,decoder?decoder->received_samples():0,
+      decoder&&decoder->done(),decoder?decoder->yt_exit():0,decoder?decoder->ff_exit():0),true);
    }
    if(timeline_stats.recalibrations>previous_recalibrations){
     std::cerr<<"RECALIBRATED epoch="<<timeline_stats.calibration_epoch<<" offset="<<std::fixed<<std::setprecision(1)<<timeline_stats.offset_frames<<" frames\n";
@@ -695,7 +589,7 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
   std::this_thread::sleep_for(std::chrono::milliseconds(250));
  }
  submitted_before+=submitted;
- rejoin();
+ playback.rejoin();
 }
  net.stop();detail<<"STOPPED CLEANLY machine="<<machine<<" callbacks="<<callbacks<<" staleCallbacks="<<staleCallbacks<<" eventTimeouts="<<timeoutTotal<<" schedulerExperimentalCallbacks="<<experimental_callbacks<<" schedulerFallbackCallbacks="<<fallback_callbacks<<" pulseEvents="<<pulse_frame_events<<"\n";
  if(a.experimental){
