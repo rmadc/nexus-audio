@@ -105,8 +105,7 @@ State on 2026-11-29. Evidence is in the
     6 s from HOME's send to the scheduled start and a seek about 2.6 s. Now see
     [architecture](architecture.md). The 5 ms limit, 200 ms hold and 0.5 s wait
     are starting values, to be tuned by ear. A failed speaker is tried again at
-    the next play, resume or seek, not in the middle of a song. Selecting a
-    speaker mid-song still does not join it to a native group. The dashboard
+    the next play, resume or seek. Joining mid-song came later (6c). The dashboard
     graph samples each speaker once a second; the Events column counts mutes.
 6b. **Open on 2026-11-30, at `1725188`.**
     - Per-speaker mute from the dashboard did not mute (user). HOME's commands
@@ -131,8 +130,12 @@ State on 2026-11-29. Evidence is in the
     - 4 s into a start, HOME asks the speakers to load the next song in the
       queue. In the muted test its prepare then took 2 ms. Whether the queue
       reports the next song during real casts is untested.
+    - On a real cast at `61ecb4b`, the next song in the queue then prepared in
+      9 ms (INTEL) and 11 ms (THINKPAD), seen once in HOME's log.
     - A selected speaker that is not reporting joins the running song, at most
-      three times per start. Untested on speakers.
+      three times per start. Rejoin works (user, 2026-11-30, at `61ecb4b`), but
+      felt slow. HOME now joins a just-selected speaker at once instead of at
+      its next check. The faster join is not yet timed or heard.
     - A speaker stops its own audio after 15 s without HOME. This does not help
       while an adapter is stuck. Untested on speakers.
     Heard on 2026-11-30 at `7453cfe` (user): everything better, volume seems

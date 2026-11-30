@@ -823,7 +823,9 @@ const server=http.createServer(async(req,res)=>{
       if(c.selected&&old?.selected&&old.delayMs!==c.delayMs)scheduleRetime(c.id);
     }
     const added=next.clients.filter(c=>c.selected&&!before.get(c.id)?.selected);
-    // Native speakers are brought in by keepGroupComplete.
+    // Native speakers are brought in by keepGroupComplete, at once when just
+    // selected.
+    if(added.length)void keepGroupComplete(new Set(added.map(c=>c.id))).catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error'));
     if(playback.videoId && !playback.paused && !nativeSelected()){
       for(const c of added)void joinSpeaker(c,playback.epoch,playback.videoId);
     }
@@ -838,24 +840,30 @@ server.listen(port,'0.0.0.0',()=>console.log(`HOME v2 preview http://<pi-ip>:${p
 // 3-probe calibration per selected client every 45 seconds; never block playback.
 let clockRefreshRunning=false;
 // A selected speaker that is not reporting a running playback (just selected,
-// or it failed) is brought in, at most three times per start.
-async function keepGroupComplete(){
+// or it failed) is brought in, at most three times per start. One just selected
+// does not wait: its old report may still look fresh.
+async function keepGroupComplete(justSelected=new Set()){
  const session=runningGroup;
  const current=()=>runningGroup===session&&playback.epoch===session.epoch&&!playback.paused&&!playback.starting;
- if(!session||!nativeSelected()||!current()||Date.now()-session.since<8000)return;
+ if(!session||!nativeSelected()||!current())return;
+ // Soon after a start the others have not had time to count as missing.
+ const early=Date.now()-session.since<8000;
+ if(early&&!justSelected.size)return;
  const selected=selectedClients();
  const reporting=c=>{const last=clientTiming[c.id]?.last;return last?.epoch===session.epoch&&Date.now()-last.receivedAt<8000;};
- const present=selected.filter(reporting);
+ const present=selected.filter(c=>!justSelected.has(c.id)&&reporting(c));
  // With nobody reporting there is nothing to join, as at the end of a song.
  if(!present.length)return;
  if(!present.some(c=>c.id===leaderId))leaderId=present[0].id;
  for(const c of selected){
-  if(reporting(c)||session.joining.has(c.id))continue;
-  const tried=session.attempts.get(c.id)||{count:0,at:0};
+  const now=justSelected.has(c.id);
+  if(session.joining.has(c.id)||(!now&&(early||reporting(c))))continue;
+  // Selecting a speaker again starts its three attempts over.
+  const tried=(!now&&session.attempts.get(c.id))||{count:0,at:0};
   if(tried.count>=3||Date.now()-tried.at<15000)continue;
   session.attempts.set(c.id,{count:tried.count+1,at:Date.now()});session.joining.add(c.id);stopRetries.delete(c.id);
   eventLog.add(c.id,`joining the running playback, attempt ${tried.count+1} of 3`);
-  nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:current})
+  nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:()=>current()&&selectedClients().some(x=>x.id===c.id)})
    .then(()=>eventLog.add(c.id,'joined the running playback'),e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))
    .finally(()=>session.joining.delete(c.id));
  }
