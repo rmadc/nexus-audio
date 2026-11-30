@@ -18,8 +18,8 @@ int main() {
   const std::vector<float> song(48000 * 4, 0.5f);
   pcm.append(song.data(), song.size());
   const int64_t start = 1000000000;
-  auto cursor = std::make_unique<ContinuousSongRenderer>(pcm, start, 1.0, ContinuousSongRenderer::AbsoluteHomeStart{});
-  nexus::PipePlayback playback(&pcm, std::move(cursor), 1.0, start, 0, 1.0);
+  auto cursor = std::make_unique<ContinuousSongRenderer>(pcm, start, 1.0);
+  nexus::PipePlayback playback(pcm, std::move(cursor), 1.0, start, 0, 1.0);
   std::ostringstream log;
   std::vector<float> block(frames * 2);
   double heard = start + 1e9;

@@ -19,9 +19,8 @@ namespace nexus {
 
 class PipePlayback {
  public:
-  // `song` already has its start position. `stream` may be null for a decoded
-  // song from a file, which takes no commands and cannot be rejoined.
-  PipePlayback(StreamingPcm* stream, std::unique_ptr<ContinuousSongRenderer> song, double volume,
+  // `song` plays from `stream` and already has its start position.
+  PipePlayback(StreamingPcm& stream, std::unique_ptr<ContinuousSongRenderer> song, double volume,
                int64_t home_ns, int64_t position_ms, double gain)
       : stream_(stream), song_(std::move(song)), volume_(volume), home_ns_(home_ns),
         position_ms_(position_ms), live_gain_(gain) {}
@@ -38,7 +37,7 @@ class PipePlayback {
       // The same start, moved: the speaker's delay changed while it plays.
       song_->retime(command.home_ns);
       home_ns_ = command.home_ns;
-    } else if (stream_) {
+    } else {
       // A new cursor over the same decoded song; the stream keeps running.
       home_ns_ = command.home_ns;
       position_ms_ = command.position_ms;
@@ -50,7 +49,6 @@ class PipePlayback {
   // A fresh cursor for the same start, after the output stream was replaced: it
   // lands where the song should be by now, and the gain ramps up from silence.
   void rejoin() {
-    if (!stream_) return;
     new_cursor();
     applied_gain_ = 0;
   }
@@ -115,8 +113,7 @@ class PipePlayback {
 
  private:
   void new_cursor() {
-    song_ = std::make_unique<ContinuousSongRenderer>(*stream_, home_ns_, volume_,
-                                                     ContinuousSongRenderer::AbsoluteHomeStart{});
+    song_ = std::make_unique<ContinuousSongRenderer>(stream_, home_ns_, volume_);
     song_->set_start_position(static_cast<double>(position_ms_) * 48.0);
     fade_out_ = false;
     previous_wake_ns_ = 0;
@@ -159,7 +156,7 @@ class PipePlayback {
     if (recent_.size() > 3) recent_.pop_front();
   }
 
-  StreamingPcm* stream_;
+  StreamingPcm& stream_;
   std::unique_ptr<ContinuousSongRenderer> song_;
   double volume_;
   int64_t home_ns_, position_ms_;

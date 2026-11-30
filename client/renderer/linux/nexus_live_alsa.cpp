@@ -158,10 +158,9 @@ int render(const Args& a) {
   if (!nexus::wait_for_start(*adapter, *decoder, net, run, a.seconds, start)) return 0;
   detail << "START_COMMITTED absoluteHomeNs=" << start.home_ns << "\n";
   if (!nexus::usable(net.snapshot(), nexus::steady_ns())) throw std::runtime_error("HOME clock not ready at START commit");
-  auto song = std::make_unique<nexus::ContinuousSongRenderer>(pcm, start.home_ns, a.volume,
-                                                              nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
+  auto song = std::make_unique<nexus::ContinuousSongRenderer>(pcm, start.home_ns, a.volume);
   song->set_start_position(static_cast<double>(start.position_ms) * 48.0);
-  nexus::PipePlayback playback(&pcm, std::move(song), a.volume, start.home_ns, start.position_ms, adapter->gain());
+  nexus::PipePlayback playback(pcm, std::move(song), a.volume, start.home_ns, start.position_ms, adapter->gain());
 
   // Real-time priority, for this thread only and not for anything it starts.
   // Without the right to use it, playback runs at normal priority.

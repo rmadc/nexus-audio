@@ -8,7 +8,6 @@
 #include <mutex>
 #include <sstream>
 #include <string>
-#include "nexus/song_grid.hpp"
 
 namespace nexus {
 // Continuous, sample-indexed renderer. Clock observations steer its resampling
@@ -43,15 +42,9 @@ class ContinuousSongRenderer {
     bool locked=false, started=false, clock_holdover=false, muted=false;
     const char* mute_reason="";
   };
-  explicit ContinuousSongRenderer(const std::vector<float>& pcm,int64_t grid_id,double gain)
-      : pcm_(pcm),start_ns_(static_cast<long double>(grid_id)*song_grid_period_ns),gain_(gain){}
-  explicit ContinuousSongRenderer(StreamingPcm& stream,int64_t grid_id,double gain)
-      : pcm_(empty_pcm_),stream_(&stream),start_ns_(static_cast<long double>(grid_id)*song_grid_period_ns),gain_(gain){}
-
-  // M28: explicitly tagged absolute HOME nanoseconds; legacy grid-ID constructors unchanged.
-  struct AbsoluteHomeStart {};
-  explicit ContinuousSongRenderer(StreamingPcm& stream,int64_t start_home_ns,double gain,AbsoluteHomeStart)
-      : pcm_(empty_pcm_),stream_(&stream),start_ns_(static_cast<long double>(start_home_ns)),gain_(gain){}
+  // Sample 0 is heard at `start_home_ns` on the HOME clock.
+  ContinuousSongRenderer(StreamingPcm& stream,int64_t start_home_ns,double gain)
+      : stream_(stream),start_ns_(static_cast<long double>(start_home_ns)),gain_(gain){}
 
   // Starts partway through the song: sample `frames` is heard at the HOME start
   // time given to the constructor. Call before the first render.
@@ -126,9 +119,8 @@ class ContinuousSongRenderer {
     const long double step=1.L+correction_;
     // One shared lock per WASAPI block, not per sample. The decoder only
     // contends while appending, never does network I/O under this lock.
-    std::shared_lock<std::shared_mutex> stream_lock;
-    if(stream_)stream_lock=std::shared_lock<std::shared_mutex>(stream_->mutex_);
-    const auto& samples=stream_?stream_->pcm_:pcm_;
+    const std::shared_lock<std::shared_mutex> stream_lock(stream_.mutex_);
+    const auto& samples=stream_.pcm_;
     for(size_t i=0;i<frames;++i){
       float v=0;
       envelope_=std::clamp(envelope_+(hold_frames_>0?-1.L:1.L)/480.L,0.L,1.L);
@@ -164,9 +156,7 @@ class ContinuousSongRenderer {
   int over_blocks_=0;
   long double envelope_=1;
   static void silence(float* dst,size_t frames,unsigned channels){std::fill_n(dst,frames*channels,0.0f);}
-  const std::vector<float> empty_pcm_{};
-  const std::vector<float>& pcm_;
-  StreamingPcm* stream_=nullptr;
+  StreamingPcm& stream_;
   long double start_ns_,position_=0,correction_=0,offset_=0;
   double gain_;
   Stats stats_{};

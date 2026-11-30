@@ -97,6 +97,19 @@ It takes the sound card for itself.
    Muted test on `raptop` on 2026-11-30, without HOME: prepare, start, preload,
    pause, resume, the preloaded next song and stop worked through the adapter,
    with no underrun.
+Layout cleanup before step 5 (2026-11-30): shared pipe handling and failure log,
+the Windows decoder in its own file, flatter client folders, and no more file
+playback, test pulse, chime or grid start in the WASAPI renderer. Windows and
+Linux tests and muted playback on both passed. Not deployed. Version names such
+as `m28-stream` and `home-v2-adapter` remain (known issue 12).
+
+Cleanup still open, high priority (user, 2026-11-30): the WASAPI main file is
+much larger and denser than the ALSA one. Part of it is diagnostics that only
+feed its log (device clock observer, stream frame correlator, shadow
+scheduler). The timing estimate behind `--experimental-scheduler` is live and
+must stay or be replaced with a measurement. Bring the file to the same shape
+as the ALSA one, in its own change.
+
 5. A deploy script that records the commit and hashes, and a systemd service.
 6. Add `raptop` to HOME, then listen.
 

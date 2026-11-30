@@ -36,7 +36,7 @@ earlier states.
 |---|---|---|---|
 | HOME | [`home/`](home/) | Linux host, Docker | Phone pairing, queue, playback state, dashboard, tells speakers what to play and when |
 | Clock server | [`clock/`](clock/) | Linux host, Docker | Gives all speakers one time reference (`NCLK1` over UDP) |
-| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | Windows launcher, install scripts and settings |
+| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | Windows launcher and install scripts. Shared settings are in [`client/client-config.json`](client/client-config.json) |
 | Adapter | [`client/adapter/`](client/adapter/) | Each speaker PC, natively | Receives commands from HOME and controls the renderer. Windows and Linux |
 | Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. WASAPI on Windows, ALSA on Linux (not yet deployable) |
 

@@ -80,6 +80,18 @@ Its code was removed from HOME after v0.1.0; Git has it. Chromium could return
 later as an optional backend. The adapter still answers `/clock`, which only that
 code used.
 
+## Client layout
+
+| Folder | Contents |
+|---|---|
+| `client/adapter/` | The adapter, the same on every system. One table holds what differs |
+| `client/renderer/include/nexus/` | Everything the renderers share: clock, sync, commands, stream start, telemetry, failure log |
+| `client/renderer/windows/`, `client/renderer/linux/` | Per system: the main program with its audio output, `stream_decoder.hpp` (runs `yt-dlp` and `ffmpeg`) and `pipe_io.hpp` (moves the protocol's bytes) |
+| `client/windows/` | Launcher and install scripts. Linux ones are not written yet |
+| `client/client-config.json` | Addresses, client IDs and the pinned `yt-dlp` for each system |
+
+Code that behaves the same on both systems goes in the shared folders.
+
 ## Adapter and renderer
 
 The adapter runs one renderer per loaded song and keeps it for pause, resume and
