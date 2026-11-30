@@ -1,4 +1,5 @@
-# Linux host services. HOME is not containerized yet; see docs/roadmap.md.
+# Linux host services: HOME and the clock server. Each one has its own deploy
+# script, which builds and restarts only that service. See docs/operations.md.
 name: nexus-audio
 
 services:
@@ -11,3 +12,26 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+
+  home:
+    build: ./home
+    image: nexus-home:${NEXUS_COMMIT:-dev}
+    # Host networking: HOME checks each speaker's source address on
+    # /api/observation, so NAT must not rewrite it. HOME listens on TCP 32127.
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      HOME_PORT: "32127"
+      NEXUS_NATIVE_CLIENT_IDS: INTEL,THINKPAD
+      NEXUS_M39_NATIVE_GROUP: "1"
+      # Only for the dashboard's event list. Both services use host networking.
+      NEXUS_CLOCK_PROBE: 127.0.0.1:48790
+    volumes:
+      # Pairing state and home-config.json. Removing the volume unpairs HOME.
+      - home-data:/data
+
+volumes:
+  home-data:

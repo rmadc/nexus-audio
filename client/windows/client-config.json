@@ -1,0 +1,9 @@
+{
+  "homeUrl": "http://192.168.1.81:32127",
+  "clockHost": "192.168.1.81",
+  "clientIds": ["INTEL", "THINKPAD"],
+  "ytDlp": {
+    "version": "2026.11.23",
+    "sha256": "824860984b96ca01de09f98f7bfd74ed7bbdce72a3340b51af8b9dc5ee037a5f"
+  }
+}

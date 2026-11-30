@@ -1,4 +1,5 @@
 #include "nexus/continuous_song_renderer.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -22,12 +23,29 @@ int main() {
  require(b[2*240]==0.0f,"first song sample starts faded");
  require(b[2*300]>0 && b[2*300]<.4f,"post-start samples fade in");
  require(crossing.stats().started,"crossing must start");
+ // A start partway through is silent until the HOME start time, then plays from
+ // the requested sample.
+ {
+  std::vector<float> ramp(48000*3);
+  for(size_t i=0;i<ramp.size();++i)ramp[i]=static_cast<float>(i)/static_cast<float>(ramp.size());
+  nexus::ContinuousSongRenderer mid(ramp,start_id,1.0);
+  mid.set_start_position(48000);
+  mid.render(b,480,2,start-20e6,true);
+  require(!mid.stats().started&&b[2*479]==0.0f,"mid-song start must wait for the HOME time");
+  mid.render(b,480,2,start-5e6,true);
+  require(mid.stats().started,"mid-song start must begin in the crossing block");
+  for(int i=0;i<240;++i)require(b[2*i]==0.0f,"audio before the start position must be silent");
+  require(b[2*240]==0.0f&&b[2*300]>0,"mid-song start fades in");
+  mid.render(b,480,2,start+5e6,true);
+  require(near(mid.stats().position_frames,48000+720,1.0),"cursor must be at the requested position");
+  require(near(b[2*479],ramp[48000+719],1e-4),"samples must come from the requested position");
+ }
  // Clock loss BEFORE first start cannot initiate audio.
  nexus::ContinuousSongRenderer inactive(constant,start_id,1.0);
  inactive.render(b,480,2,0,false);
  require(!inactive.stats().started,"clockless startup must remain idle");
  require(near(b[0],0),"clockless output must be silent");
- // Timestamp jumps must not teleport the playback cursor.
+ // Jitter inside the limit never mutes or jumps: bounded resampling only.
  nexus::ContinuousSongRenderer r(constant,start_id,1.0);
  r.render(b,480,2,start,true);
  double prev=r.stats().position_frames;
@@ -41,31 +59,58 @@ int main() {
   for(float sample:b){require(std::isfinite(sample),"audio samples finite"); require(sample>=0 && sample<=.401,"gain must remain bounded");}
   prev=s.position_frames;
  }
- // During network clock loss audio must remain continuous, and stats report holdover.
- for(int i=0;i<10;++i){
-  r.render(b,480,2,0,false);
-  require(near(b[0],.4f,1e-4),"holdover should not mute song");
-  require(r.stats().position_frames>prev,"holdover must advance cursor");
-  prev=r.stats().position_frames;
+ require(r.stats().gate_mutes==0&&!r.stats().muted,"small jitter must not mute");
+ // A short clock loss keeps playing; a long one mutes.
+ for(int i=0;i<100;++i)r.render(b,480,2,0,false);
+ require(near(b[0],.4f,1e-4)&&!r.stats().muted,"short holdover should not mute");
+ for(int i=0;i<150;++i)r.render(b,480,2,0,false);
+ require(r.stats().muted&&near(b[0],0,1e-6),"long clock loss must mute");
+ // A large error mutes, jumps while silent, then unmutes in sync.
+ {
+  nexus::ContinuousSongRenderer g(constant,start_id,1.0);
+  g.render(b,480,2,start,true);
+  g.render(b,480,2,start+10e6,true);
+  g.render(b,480,2,start+20e6+100e6,true);
+  g.render(b,480,2,start+30e6+100e6,true);
+  require(!g.stats().muted,"two bad blocks are not enough to mute");
+  g.render(b,480,2,start+40e6+100e6,true);
+  require(g.stats().muted&&g.stats().gate_mutes==1,"a lasting 100 ms error must mute");
+  require(near(g.stats().peak_error_ms,100,0.1),"the peak records the error that muted");
+  g.reset_peak();require(g.stats().peak_error_ms==0,"the peak resets");
+  require(near(b[2*479],0,1e-6),"output is silent by the end of the fade");
+  for(int i=5;i<=45;++i){
+   g.render(b,480,2,start+i*10e6+100e6,true);
+   if(i<22)require(near(b[2*479],0,1e-6),"stays silent until stable");
+  }
+  require(!g.stats().muted&&near(b[0],.4f,1e-4),"unmutes once in sync");
+  require(near(g.stats().position_frames,(0.46+0.1)*48000,50),"cursor is at the right place");
  }
- require(r.stats().holdover_blocks==10,"holdover must be counted");
- // Large clock error: bounded slewing, no hard seek, distinct recovery telemetry.
- for(int i=0;i<150;++i){
-  r.render(b,480,2,start+(i+400)*10e6,true);
-  const auto s=r.stats();
-  const double delta=s.position_frames-prev;
-  require(delta>=470.39 && delta<=489.61,"large-error recovery cannot hard seek");
-  require(std::abs(s.correction_ppm)<=20000.01,"large-error correction cap");
-  prev=s.position_frames;
+ // A single wild reading does not mute.
+ {
+  nexus::ContinuousSongRenderer spike(constant,start_id,1.0);
+  for(int i=0;i<60;++i)spike.render(b,480,2,start+i*10e6+(i==20?40e6:0),true);
+  require(spike.stats().gate_mutes==0,"one noisy block must not mute");
  }
- require(r.stats().large_error_blocks>0,"large-error diagnostics");
- require(r.stats().recovery_blocks>0,"recovery diagnostics");
- require(r.stats().resets==0,"no hard resets allowed");
- // Constant HOME time causes backwards target error, never reverse audio.
- for(int i=0;i<50;++i){
-  r.render(b,480,2,start,true);
-  require(r.stats().position_frames>prev,"cursor cannot reverse on stale HOME timestamp");
-  prev=r.stats().position_frames;
+ // A changed delay moves a playing cursor without a click: mute, jump, fade in.
+ {
+  nexus::ContinuousSongRenderer moved(constant,start_id,1.0);
+  for(int i=0;i<30;++i)moved.render(b,480,2,start+i*10e6,true);
+  moved.retime(static_cast<int64_t>(start+100e6));
+  float previous=b[2*479],largest_step=0;
+  for(int i=30;i<80;++i){
+   moved.render(b,480,2,start+i*10e6,true);
+   for(int f=0;f<480;++f){largest_step=std::max(largest_step,std::abs(b[2*f]-previous));previous=b[2*f];}
+  }
+  require(moved.stats().gate_mutes==1&&!moved.stats().muted,"a 100 ms move mutes once and unmutes");
+  require(near(moved.stats().position_frames,(0.80-0.1)*48000,50),"the cursor follows the new schedule");
+  require(largest_step<0.01f,"no step large enough to click");
+ }
+ // A late join starts at the right place in the song, without catching up.
+ {
+  nexus::ContinuousSongRenderer late(constant,start_id,1.0);
+  late.render(b,480,2,start+3e9,true);
+  require(late.stats().started&&near(late.stats().position_frames,3*48000+480,1.0),"late join position");
+  require(late.stats().gate_mutes==0,"late join needs no mute");
  }
  // Independent sample-content test: every sample crosses zero at same spacing,
  // not repeated blocks/large jumps; correction disabled in ideal clock conditions.

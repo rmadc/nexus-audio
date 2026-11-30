@@ -1,0 +1,4 @@
+node_modules/
+.home-state/
+home-config.json
+home-config.json.tmp

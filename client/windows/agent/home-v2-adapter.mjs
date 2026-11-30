@@ -1,150 +1,261 @@
-import {mapNativeStart} from './native-start-bridge.mjs';
-// Experimental HOME v2 adapter. Separate port; never intercepts production commands.
+// HOME v2 adapter. Runs the renderer itself and controls it through its pipes.
+// It must run in the user's desktop session, where the audio device is.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
+import {RendererProcess} from './renderer-process.mjs';
 
 const defaults={port:32129,lab:path.join(os.homedir(),'Code','nexus-wasapi-lab'),deviceId:os.hostname()};
+const PREPARE_LIMIT_MS=28000;
+const HEARTBEAT_LIMIT_MS=5000;
+// Without HOME nothing can pause or stop the speaker, so it stops itself.
+const HOME_LOST_LIMIT_MS=15000;
 const ms=()=>Date.now();
-const sleep=(n)=>new Promise(r=>setTimeout(r,n));
-// M33 diagnostics only: telemetry proves actual audio output; START ack alone does not.
-export function parseRendererTelemetry(line){
- if(typeof line!=='string'||!line.startsWith('TELEMETRY '))return null;
- const fields=Object.fromEntries([...line.matchAll(/([A-Za-z][A-Za-z0-9]*)=([^\s]+)/g)].map(x=>[x[1],x[2]]));
- const num=k=>fields[k]===undefined?NaN:Number(fields[k]);
- if(!Number.isFinite(num('songCursorFrames'))||!Number.isFinite(num('songStarted')))return null;
- const started=num('songStarted')===1, position=Math.max(0,num('songCursorFrames')/48000);
- const duration=Number.isFinite(num('streamSamples'))&&num('streamDone')===1?Math.max(0,num('streamSamples')/48000):0;
- return {started,position,duration,clockReady:num('clockReady')===1,decodedSamples:num('streamSamples'),streamDone:num('streamDone')===1,ytExit:num('ytExit'),ffExit:num('ffExit')};
+// HOME sends seconds; the renderer takes whole milliseconds.
+function startPositionMs(position){
+ const value=position??0;
+ if(typeof value!=='number'||!Number.isFinite(value)||value<0||value>43200)throw Error('Invalid start position');
+ return Math.round(value*1000);
 }
-
 const json=(res,status,obj)=>{res.writeHead(status,{'content-type':'application/json','cache-control':'no-store'});res.end(JSON.stringify(obj));};
+const onPath=name=>(process.env.PATH||'').split(path.delimiter).some(dir=>dir&&fs.existsSync(path.join(dir,name)));
+const ACTIVE=['PREPARING','READY','PLAYING','PAUSED'];
+
 // A backend-neutral declaration. Unsupported operations are intentionally false.
 export const NATIVE_CAPABILITIES=Object.freeze({
  protocol:'nexus-home-v2-adapter-preview', protocolVersion:1, family:'native-audio', output:'wasapi',
- commands:{prepare:true,startAt:true,stop:true,volume:true,pause:false,resume:false,seek:false,play:false},
+ commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,preload:true,resume:false,seek:false,play:false},
  synchronization:{authority:'home',strategy:'client-managed',homeMonotonicClock:true,localDriftCorrection:true,
    preciseAcousticLatency:false,fixedDelayManagedByHome:true},
- observations:{playing:true,timeupdate:true,ended:false,enabledByDefault:false}
+ observations:{playing:true,timeupdate:true,ended:true,enabledByDefault:false}
 });
 
 export class Adapter {
- constructor(options={}){this.opt={...defaults,...options};this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,sequence:0};this.busy=Promise.resolve();this.ps=options.commandRunner||this.invoke.bind(this);this.observationSequence=0;this.observedPlaying=false;this.telemetryEpoch=-1;this.preparedAtMs=0;this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;}
- get capabilities(){return NATIVE_CAPABILITIES;}
- get preflight(){
-   const items={};
-   const check=(name,file)=>{try{const st=fs.statSync(file);items[name]={ok:st.isFile(),path:file};}catch{items[name]={ok:false,path:file};}};
-   check('nativePlayer',path.join(this.opt.lab,'bin','nexus-live-wasapi.exe'));
-   check('agentCommand',path.join(this.opt.lab,'nexus-agent-command.ps1'));
-   check('agentScript',path.join(this.opt.lab,'nexus-agent.ps1'));
-   check('streamLauncher',path.join(this.opt.lab,'play-youtube-stream.ps1'));
-   const status=this.status;
-   return {readyForIntegration:Object.values(items).every(x=>x.ok)&&!!status,
-     items,agent:{reachable:!!status,phase:status?.phase||null},
-     productionUnaffected:true,observationForwardingEnabled:!!this.observationUrl};
+ constructor(options={}){
+  this.opt={...defaults,...options};
+  this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,error:''};
+  this.renderer=null;this.standby=null;this.busy=Promise.resolve();this.observationSequence=0;this.observedPlaying=false;
+  this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
+  this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,args,{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
+  this.preparedAtMs=0;this.homeSeenAt=0;this.probed=null;this.cancelled=0;
  }
- get agentFile(){return path.join(this.opt.lab,'agent','status.json');}
- get readyFile(){return path.join(this.opt.lab,'m27-ready.txt');}
- get readyState(){try{const stat=fs.statSync(this.readyFile);const line=fs.readFileSync(this.readyFile,'utf8');const match=/^READY\s+(\d+)\s+samples=(\d+)/.exec(line);if(!match)return null;return {homeNs:BigInt(match[1]),samples:Number(match[2]),writtenAtMs:stat.mtimeMs};}catch{return null;}}
- get status(){try{return JSON.parse(fs.readFileSync(this.agentFile,'utf8'));}catch{return null;}}
- get rendererLog(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
- get rendererTelemetry(){
-   try{if(fs.statSync(this.rendererLog).mtimeMs<this.preparedAtMs)return null;const bytes=fs.readFileSync(this.rendererLog,'utf8');const lines=bytes.trimEnd().split(/\r?\n/);
-     for(let i=lines.length-1;i>=0;i--){const report=parseRendererTelemetry(lines[i]);if(report)return report;}
-   }catch{} return null;
+ get capabilities(){return NATIVE_CAPABILITIES;}
+ get exe(){return path.join(this.opt.lab,'bin','nexus-live-wasapi.exe');}
+ get logFile(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
+ // The yt-dlp the install unpacked, if any; otherwise the one on PATH.
+ get ytDlpFolder(){
+  try{const folder=path.join(this.opt.lab,'tools',fs.readFileSync(path.join(this.opt.lab,'tools','yt-dlp.txt'),'utf8').trim());
+   return fs.existsSync(path.join(folder,'yt-dlp.exe'))?folder:null;
+  }catch{return null;}
+ }
+ // The renderer starts yt-dlp by name, so its folder goes first on PATH.
+ get rendererEnvironment(){
+  const folder=this.ytDlpFolder;if(!folder)return process.env;
+  const env={...process.env};const key=Object.keys(env).find(name=>name.toUpperCase()==='PATH')||'Path';
+  env[key]=`${folder}${path.delimiter}${env[key]||''}`;return env;
+ }
+ get failureFile(){return path.join(this.opt.lab,'logs','renderer-errors.log');}
+ get gain(){return this.current.muted?0:this.current.volume;}
+ get clockHost(){return this.opt.clockHost||JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).clockHost;}
+ // The renderer opens the default output as it would to play. That fails
+ // outside a desktop session with an audio device.
+ audioProbe(){
+  if(this.probed&&(this.renderer?.alive||ms()-this.probed.at<60000))return this.probed;
+  const result=spawnSync(this.exe,['--probe','--host','127.0.0.1'],{encoding:'utf8',timeout:8000,windowsHide:true});
+  this.probed={at:ms(),ok:result.status===0,detail:result.status===0?'':String(result.error?.message||result.stderr||`exit ${result.status}`).trim().slice(-200)};
+  return this.probed;
+ }
+ get preflight(){
+  const items={};
+  items.nativePlayer={ok:fs.existsSync(this.exe),path:this.exe};
+  items.ytDlp={ok:!!this.ytDlpFolder||onPath('yt-dlp.exe'),path:this.ytDlpFolder||'PATH'};
+  items.ffmpeg={ok:onPath('ffmpeg.exe')};
+  const probe=items.nativePlayer.ok?this.audioProbe():{ok:false,detail:'no renderer'};
+  items.audioDevice={ok:probe.ok,detail:probe.detail};
+  return {readyForIntegration:Object.values(items).every(x=>x.ok),items,renderer:{phase:this.current.phase},
+    observationForwardingEnabled:!!this.observationUrl};
+ }
+ get status(){
+  const renderer=this.renderer;
+  return {adapter:this.current,renderer:{alive:!!renderer?.alive,phase:this.current.phase,error:this.current.error,
+    state:renderer?.state||null,telemetry:renderer?.telemetry||null}};
+ }
+ // The last lines the renderer, yt-dlp or ffmpeg left during this prepare.
+ get recentFailure(){
+  try{if(fs.statSync(this.failureFile).mtimeMs<this.preparedAtMs)return '';
+   const lines=fs.readFileSync(this.failureFile,'utf8').trimEnd().split(/\r?\n/).filter(line=>/error|exit code/i.test(line));
+   return lines.length?` | ${lines.slice(-2).join(' | ').slice(0,300)}`:'';
+  }catch{return '';}
+ }
+ keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,23)} ${text}\n`);}catch{}}
+ launch(videoId,positionMs){
+  // Each renderer overwrites its log, so one that is still running keeps its own.
+  const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
+  const logFile=[this.logFile,this.logFile.replace(/\.log$/,'-b.log'),this.logFile.replace(/\.log$/,'-c.log')].find(f=>!used.includes(f));
+  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','0.05','--experimental-scheduler','--log',logFile,'--pipe'];
+  if(positionMs>0)args.push('--start-position-ms',String(positionMs));
+  fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
+  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;
+  renderer.exited.then(code=>this.rendererEnded(renderer,code));
+  return renderer;
+ }
+ rendererEnded(renderer,code){
+  if(renderer!==this.renderer||renderer.requested)return;
+  // A held renderer ends at its run limit; that is not a failure.
+  if(code===0&&this.current.phase==='PAUSED'){this.current.phase='IDLE';return;}
+  this.current.phase='ERROR';
+  this.current.error=`Renderer ended by itself, exit code ${code}${renderer.error?`: ${renderer.error}`:''}`;
+  this.keepFailure(this.current.error);console.log(this.current.error);
+ }
+ async endRenderer(){const renderer=this.renderer;this.renderer=null;if(renderer)await renderer.quit();}
+ // The renderer loaded ahead of time for this song, if it can serve it.
+ takeStandby(videoId,positionMs){
+  const standby=this.standby;
+  if(!standby||standby.videoId!==videoId||positionMs!==0||!standby.renderer.alive)return null;
+  this.standby=null;return standby.renderer;
+ }
+ // A command the renderer must obey: if it does not answer, it is killed, so
+ // that it cannot keep playing.
+ async obey(cmd,fields,timeoutMs){
+  const renderer=this.renderer;
+  try{if(!renderer)throw Error('Renderer is not running');await renderer.send(cmd,fields,timeoutMs);}
+  catch(error){renderer?.kill();this.current.phase='ERROR';this.current.error=error.message;this.keepFailure(error.message);throw error;}
+ }
+ // Called every second. Audio frames advance for as long as a started renderer
+ // lives, also while it is held; one that stops advancing is stuck.
+ watch(){
+  const renderer=this.renderer;
+  if(renderer?.alive&&renderer.advancedAt!==null&&ms()-renderer.advancedAt>HEARTBEAT_LIMIT_MS){
+   this.current.phase='ERROR';this.current.error='Renderer stopped advancing';this.keepFailure(this.current.error);console.log(this.current.error);renderer.kill();
+  }
+  if(this.observationUrl&&this.current.phase==='PLAYING'&&this.homeSeenAt&&ms()-this.homeSeenAt>HOME_LOST_LIMIT_MS){
+   console.log(`HOME not heard for ${HOME_LOST_LIMIT_MS/1000} s while playing; stopping audio`);
+   this.homeSeenAt=0;void this.command('stop',{}).catch(error=>console.log(error.message));
+  }
  }
  // Caller invokes pollObservation periodically; disabled by default until HOME's client identity/address and timing are configured.
  async pollObservation(){
-   if(!this.observationUrl)return null;
-   if(!this.current.videoId||this.current.epoch<0||this.current.phase!=='PLAYING')return null;
-   const t=this.rendererTelemetry;if(!t?.started||!t.clockReady)return null;
-   const event=this.observedPlaying?'timeupdate':'playing';
-   const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:t.position,duration:t.duration,paused:false};
-   const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
-   if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
-   const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
-   if(!answer.ignored)this.observedPlaying=true;return {payload,answer};
+  if(!this.observationUrl)return null;
+  if(!this.current.videoId||this.current.epoch<0||this.current.phase!=='PLAYING')return null;
+  const renderer=this.renderer,t=renderer?.telemetry;
+  // After a resume or seek, older telemetry still describes the previous start.
+  if(!t?.started||!t.clockReady||t.startHomeNs!==this.current.startHomeNs)return null;
+  // The end is reported once, and only for a song that was downloaded and
+  // decoded without errors: a cut-off download must not skip to the next song.
+  if(this.endedStart===this.current.startHomeNs)return null;
+  const position=Math.max(0,t.cursorFrames/48000),duration=t.streamDone?t.samples/48000:0;
+  const ended=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0&&position>=duration-0.05;
+  const event=ended?'ended':this.observedPlaying?'timeupdate':'playing';
+  const peak=renderer.peakMs;
+  const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position,duration,paused:false,
+    errorMs:t.errorMs,peakMs:peak,muted:t.muted,muteReason:t.muteReason,mutes:t.mutes,rendererGain:t.liveGain,traceMute:t.traceMute,trace:t.trace};
+  const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
+  if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
+  const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
+  this.homeSeenAt=ms();
+  if(!answer.ignored){this.observedPlaying=true;if(renderer.peakMs===peak)renderer.peakMs=0;if(ended)this.endedStart=this.current.startHomeNs;}
+  return {payload,answer};
  }
-
- invoke(action,args={}){
-   const script=path.join(this.opt.lab,'nexus-agent-command.ps1');
-   const argv=['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Action',action];
-   if(args.track)argv.push('-Track',args.track);
-   if(args.homeNs)argv.push('-HomeNs',String(args.homeNs));
-   if(args.seconds)argv.push('-Seconds',String(args.seconds));
-   if(args.volume!==undefined)argv.push('-Volume',String(args.volume));
-   if(args.gain!==undefined)argv.push('-Gain',String(args.gain));
-   const result=spawnSync('powershell.exe',argv,{encoding:'utf8',timeout:5000,windowsHide:true});
-   if(result.error||result.status!==0)throw Error(`Resident agent command failed: ${result.error?.message||result.stderr||result.stdout}`);
- }
- async agentAccept(action,args={}){
-   this.ps(action,args);
-   const started=ms();
-   while(ms()-started<7000){const s=this.status;if(s&&s.phase==='ERROR')throw Error(s.error||'Native player failed');if(s&&s.phase!=='IDLE'&&action==='PREPARE'&&s.track===args.track)return;if(s&&action==='START'&&s.phase==='PLAYING')return;if(s&&action==='STOP'&&s.phase==='IDLE')return;
-    if(s&&action==='GAIN'&&Math.abs(s.gain-args.gain)<0.0001)return;await sleep(100);}
-   throw Error(`Agent failed to acknowledge ${action}`);
+ canReuse(videoId,positionMs){
+  const renderer=this.renderer;
+  if(this.current.videoId!==videoId||!renderer?.alive||!['READY','PLAYING','PAUSED'].includes(this.current.phase))return false;
+  const decoded=renderer.telemetry||renderer.state;if(!decoded)return false;
+  const wanted=positionMs*48;
+  return decoded.streamDone?decoded.samples>wanted:decoded.samples>=wanted+48000;
  }
  async command(action,args={}){
   if(action==='volume'){
-    const vol=args.volume||{};
-    if(typeof vol.level!=='number'||!Number.isFinite(vol.level)||vol.level<0||vol.level>100||typeof vol.muted!=='boolean')throw Error('Invalid volume');
-    // Preserve the existing native safety ceiling (0.05) as a separate base
-    // gain. HOME's 0..100 level maps only to a 0..1 multiplier.
-    const gain=vol.muted?0:vol.level/100;
-    if(['PREPARING','READY','PLAYING'].includes(this.current.phase)){
-      await this.agentAccept('GAIN',{gain});
-    }
-    this.current.volume=vol.level/100;this.current.muted=vol.muted;
-    return {ok:true,applied:['PREPARING','READY','PLAYING'].includes(this.current.phase)?'live':'next-prepare',gain};
+   const vol=args.volume||{};
+   if(typeof vol.level!=='number'||!Number.isFinite(vol.level)||vol.level<0||vol.level>100||typeof vol.muted!=='boolean')throw Error('Invalid volume');
+   // The renderer keeps its own 0.05 safety ceiling. HOME's 0..100 level maps
+   // only to a 0..1 multiplier.
+   this.current.volume=vol.level/100;this.current.muted=vol.muted;
+   const live=!!this.renderer?.alive;
+   if(live)await this.obey('gain',{value:this.gain},2000);
+   return {ok:true,applied:live?'live':'next-prepare',gain:this.gain};
   }
   if(action==='prepare'){
-    if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
-    if(!Number.isInteger(args.epoch))throw Error('Invalid epoch');
-    if(args.position && args.position!==0)throw Error('Nonzero prepare position requires native seek support');
-    if(args.epoch<this.current.epoch)throw Error('Stale epoch');
-    this.current={...this.current,videoId:args.videoId,epoch:args.epoch,phase:'PREPARING'};this.observedPlaying=false;this.telemetryEpoch=args.epoch;this.preparedAtMs=ms();
-    await this.agentAccept('PREPARE',{track:args.videoId,volume:0.05});
-    await this.agentAccept('GAIN',{gain:this.current.muted?0:this.current.volume});
-    const deadline=ms()+25000;
-    while(ms()<deadline){let s=this.status;if(s?.phase==='ERROR')throw Error(s.error);if(s?.phase==='READY'&&this.readyState){this.current.phase='READY';return {ok:true,ready:true};}await sleep(100);}
-    throw Error('PCM prebuffer timeout');
+   if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
+   if(!Number.isInteger(args.epoch))throw Error('Invalid epoch');
+   const positionMs=startPositionMs(args.position);
+   if(args.epoch<this.current.epoch)throw Error('Stale epoch');
+   if(this.canReuse(args.videoId,positionMs)){
+    // The song is already decoded in a running renderer: only hold it.
+    await this.obey('hold',{},2000);
+    this.current={...this.current,epoch:args.epoch,positionMs,phase:'READY',error:''};this.observedPlaying=false;
+    return {ok:true,ready:true,reused:true};
+   }
+   const cancelled=this.cancelled;
+   this.current={...this.current,videoId:args.videoId,epoch:args.epoch,positionMs,phase:'PREPARING',error:''};this.observedPlaying=false;this.preparedAtMs=ms();
+   await this.endRenderer();
+   if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+   const loaded=this.takeStandby(args.videoId,positionMs);
+   const renderer=loaded||this.launch(args.videoId,positionMs);this.renderer=renderer;
+   try{
+    await renderer.send('gain',{value:this.gain},5000);
+    // A later start position needs more of the song decoded before ready.
+    if(!await renderer.until(()=>renderer.state?.state==='ready',PREPARE_LIMIT_MS))throw Error('PCM prebuffer timeout');
+   }catch(error){
+    if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+    this.current.phase='ERROR';this.current.error=error.message;renderer.kill();
+    throw Error(`${error.message}${this.recentFailure}`);
+   }
+   this.current.phase='READY';
+   return {ok:true,ready:true,preloaded:!!loaded};
+  }
+  if(action==='preload'){
+   // Silent until it is prepared and started. A stop leaves it: the receiver
+   // stops the old song just before it asks for the new one.
+   if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
+   if(args.videoId===this.current.videoId||(this.standby?.videoId===args.videoId&&this.standby.renderer.alive))return {ok:true,loading:false};
+   const old=this.standby;this.standby=null;if(old)await old.renderer.quit();
+   this.standby={videoId:args.videoId,renderer:this.launch(args.videoId,0)};
+   return {ok:true,loading:true};
   }
   if(action==='startAt'){
-    if(args.epoch!==this.current.epoch||this.current.phase!=='READY')throw Error('Not READY for requested epoch');
-    if(typeof args.at!=='number'||!Number.isFinite(args.at))throw Error('Invalid start time');
-    if(args.position&&args.position!==0)throw Error('Nonzero start position not supported');
-    const ready=this.readyState;
-    if(!ready)throw Error('Missing HOME mapping');
-    // HOME v2 sends client-clock-adjusted at. The READY file contains an NCLK1
-    // HOME estimate sampled by the actual audio renderer. Wall milliseconds are
-    // only used for a short relative interval, never for cross-PC sync.
-    const mapped=mapNativeStart({atMs:args.at,nowMs:ms(),readyHomeNs:ready.homeNs,readyAgeMs:ms()-ready.writtenAtMs});
-    const homeNs=BigInt(mapped.homeNs);
-    await this.agentAccept('START',{homeNs:homeNs.toString()});
-    this.current.phase='PLAYING';this.current.startHomeNs=homeNs.toString();
-    return {ok:true,scheduled:true,homeNs:homeNs.toString(),estimatedTimingErrorMs:'marker-write jitter uncalibrated'};
+   // While playing, a new start for the same playback moves it: a changed delay.
+   if(args.epoch!==this.current.epoch||!['READY','PLAYING'].includes(this.current.phase))throw Error('Not READY for requested epoch');
+   // HOME sends the clock server's time, the same value to every speaker, so no
+   // speaker converts it. A start that has already passed joins in step.
+   if(typeof args.startHomeNs!=='string'||!/^[1-9][0-9]{0,18}$/.test(args.startHomeNs))throw Error('Invalid start time');
+   if(startPositionMs(args.position)!==(this.current.positionMs||0))throw Error('Start position differs from the prepared position');
+   this.current.startHomeNs=args.startHomeNs;
+   await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
+   this.current.phase='PLAYING';this.homeSeenAt=ms();
+   return {ok:true,scheduled:true,homeNs:args.startHomeNs};
+  }
+  if(action==='pause'){
+   // Nothing to hold when no renderer is loaded.
+   if(['READY','PLAYING','PAUSED'].includes(this.current.phase)&&this.renderer?.alive){
+    await this.obey('hold',{},2000);this.current.phase='PAUSED';this.observedPlaying=false;
+   }
+   return {ok:true};
   }
   if(action==='stop'){
-    await this.agentAccept('STOP');this.current.phase='IDLE';this.observedPlaying=false;return {ok:true};
+   this.cancelled++;this.observedPlaying=false;
+   await this.endRenderer();this.current.phase='IDLE';this.current.error='';return {ok:true};
   }
   // Honest failure prevents HOME from assuming successful pause/seek/resume.
-  if(['pause','seek','resume','play'].includes(action))throw Error(`${action} requires native transport controls; not implemented`);
+  if(['seek','resume','play'].includes(action))throw Error(`${action} requires native transport controls; not implemented`);
   throw Error(`Unsupported HOME action ${action}`);
+ }
+ // Commands run one at a time. Stop does not wait: it ends a running prepare.
+ run(action,args){
+  if(action==='stop')return this.command(action,args);
+  const op=this.busy.then(()=>this.command(action,args));this.busy=op.catch(()=>{});return op;
  }
  handle(req,res){
   if(req.method==='GET'&&req.url==='/capabilities')return json(res,200,{ok:true,...this.capabilities});
   if(req.method==='GET'&&req.url==='/preflight')return json(res,200,{ok:true,...this.preflight});
   if(req.method==='GET'&&req.url==='/clock')return json(res,200,{receivedAt:ms(),sentAt:ms()});
-  if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,adapter:this.current,agent:this.status,ready:!!this.readyState,renderer:this.rendererTelemetry});
+  if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,lastExit:process.env.NEXUS_LAST_EXIT||null,...this.status});
   if(req.method==='POST'&&req.url==='/command'){
    let body='';req.setEncoding('utf8');req.on('data',c=>{body+=c;if(body.length>32768)req.destroy();});req.on('end',()=>{
     let parsed;try{parsed=JSON.parse(body);if(typeof parsed.action!=='string'||!parsed.args||typeof parsed.args!=='object')throw Error('Invalid command');}catch(e){return json(res,400,{ok:false,error:e.message});}
-    // Serialize commands from HOME to prevent overlapping prepare/stop races.
-    const op=this.busy.then(()=>this.command(parsed.action,parsed.args));this.busy=op.catch(()=>{});
-    op.then(v=>json(res,200,v),e=>json(res,409,{ok:false,error:e.message}));
+    this.run(parsed.action,parsed.args).then(v=>json(res,200,v),e=>{console.log(`${parsed.action} failed: ${e.message}`);json(res,409,{ok:false,error:e.message});});
    });return;
   }
   json(res,404,{ok:false,error:'Not found'});
@@ -152,6 +263,13 @@ export class Adapter {
  start(){this.server=http.createServer(this.handle.bind(this));this.server.listen(this.opt.port,'0.0.0.0');return this.server;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
- const port=Number(process.env.NEXUS_ADAPTER_PORT||32129);const observationUrl=process.env.NEXUS_HOME_OBSERVATION_URL||null;const app=new Adapter({port,observationUrl});app.start();if(observationUrl){setInterval(()=>app.pollObservation().catch(e=>console.error('HOME observation:',e.message)),1000).unref();}console.log(`HOME v2 native adapter preview port ${port}; existing receiver :32128 unchanged`);
+ // Recorded in the adapter log: what ended this process, as far as it can tell.
+ process.on('exit',code=>console.log(`adapter exit event, code ${code}`));
+ process.on('beforeExit',()=>console.log('adapter has no more work to wait for'));
+ process.on('uncaughtExceptionMonitor',error=>console.log(`uncaught: ${error?.stack||error}`));
+ const port=Number(process.env.NEXUS_ADAPTER_PORT||32129);const observationUrl=process.env.NEXUS_HOME_OBSERVATION_URL||null;
+ const app=new Adapter({port,observationUrl});app.start();
+ setInterval(()=>app.watch(),1000).unref();
+ if(observationUrl){setInterval(()=>app.pollObservation().catch(e=>console.log('HOME observation:',e.message)),1000).unref();}
+ console.log(`HOME v2 native adapter port ${port}`);
 }
-

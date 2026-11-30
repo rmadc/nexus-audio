@@ -3,7 +3,7 @@
 import {strategyFor,FAMILY} from './sync-strategies.mjs';
 
 export class BackendError extends Error {}
-export const PLAYER_COMMANDS=Object.freeze(['prepare','startAt','pause','resume','seek','stop','volume','play','rateAdjust']);
+export const PLAYER_COMMANDS=Object.freeze(['prepare','startAt','pause','resume','seek','stop','volume','play','rateAdjust','preload']);
 const REQUIRED_NATIVE=['prepare','startAt','stop','volume'];
 export function validateCapabilities(cap){
  if(!cap||!Object.values(FAMILY).includes(cap.family))throw new BackendError('Unknown playback family');

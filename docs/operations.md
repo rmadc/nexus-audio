@@ -1,13 +1,14 @@
-# Operations: the setup as installed on 2026-11-29
+# Operations: the installed setup
 
-Except for the clock server, this describes the **lab installation**, which does
-not come from this repository. Inspect the machines before relying on it.
+HOME, the clock server and the speakers' client files come from this repository.
+The speaker folders also still hold files from the earlier **lab
+installation**. Inspect the machines before relying on this document.
 
 ## Machines
 
 | Machine | Role | Network |
 |---|---|---|
-| `octopi` | Linux host: NixOS, Docker. Planned home of HOME and the clock | Wired, `192.168.1.81` |
+| `octopi` | Linux host: NixOS, Docker. Runs HOME and the clock | Wired, `192.168.1.81` |
 | INTEL | Speaker, development PC, Jenkins lab. Windows 11 Home | Wired, `192.168.1.37` |
 | THINKPAD | Speaker. Windows 11 Pro | Wi-Fi, `192.168.1.38` |
 
@@ -25,20 +26,115 @@ server. It is kept for now.
 
 ## Speaker PCs
 
-- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`.
-- Scheduled tasks `NexusNativeSyncAdapter` and `NexusNativeSyncAgent` run in the
-  interactive session and start at logon.
-- `yt-dlp` and `ffmpeg` come from WinGet.
-- Health: `http://localhost:32129/preflight`.
-- Renderer log: `logs\m28-stream-<computername>.log`.
+- Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
+  `client.json` and the renderer `bin\nexus-live-wasapi.exe` come from this
+  repository. `installed.json` records the commit and hashes. The other files
+  there are still from the lab. `deploy-client.ps1` builds the renderer on the
+  PC that runs it, so that PC needs CMake and the MSVC build tools.
+- One scheduled task, `NexusNativeSyncAdapter`, runs in the interactive session
+  and starts at logon. The adapter runs the renderer and controls it through its
+  pipes. The earlier `NexusNativeSyncAgent` task is disabled by the install; its
+  files stay until the new setup has been used for a while. A rollback to a
+  release from before the pipe design restores the files and enables the task
+  (not yet tried on a speaker).
+- `ffmpeg` comes from WinGet and must be on the task's `PATH`. `yt-dlp` is the
+  unpacked official build pinned by version and checksum in
+  `client/windows/client-config.json`. The install unpacks it under `tools\`
+  and the adapter puts it first on the renderer's `PATH`. A WinGet `yt-dlp` is
+  only the fallback. To update, change the version and checksum, then deploy.
+  A newer version can add delays: measure a start after updating.
+- Health: `http://localhost:32129/preflight`. It checks the renderer, `yt-dlp`,
+  `ffmpeg` and that the audio device opens (`renderer --probe`).
+- Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new
+  song. Failures are kept in `logs\renderer-errors.log`. Adapter output and
+  exits are in `logs\m43-adapter.log`.
+
+The HOME address, clock host and known client IDs are in
+`client/windows/client-config.json`. Install the current commit, on INTEL:
+
+```powershell
+pwsh scripts/deploy-client.ps1 -ClientId INTEL
+```
+
+```powershell
+pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target thinkpad
+```
+
+Windows did not always resolve `thinkpad`. Then connect by address; the host key
+must still match the one stored for that name:
+
+```powershell
+pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target ra@192.168.1.38 -HostKeyAlias thinkpad
+```
+
+Add `-Rollback` to restore the files the last install replaced (kept in
+`nexus-backups\` in the client folder). The install refuses a client ID that
+differs from the PC's current one. It restarts the adapter task, and the agent
+task only if the agent script changed. It does not stop a running renderer.
+
+Installed on 2026-11-29: both speakers at `23987f9` and HOME at `61ecb4b`, with the renderer (silent
+prepares only, no cast; see known issues 4 and 4a). Run the deploy script from
+PowerShell: from Git Bash its `tar` step fails. Earlier at `17e183b`, a muted
+test on each then played, paused and restarted at 100, 30 and 200 s without a
+relaunch: pause took about 0.45 s, a reusing prepare about 0.33 s and `startAt`
+about 0.5 s; INTEL's phase error stayed within 1.1 ms over 26 telemetry lines.
+A first prepare took about 5 s. HOME was not part of this test, and nothing was
+heard. Install and
+rollback were tested earlier on a copy of INTEL's client folder; no rollback was
+run on a speaker, and rollback of the renderer is untested. Observations from both speakers
+reach the new HOME during playback, but its sync monitor cannot use them (known
+issue 3b).
 
 ## HOME
 
-Run by hand on INTEL:
+Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:
+host networking, restarts unless stopped. The dashboard, with the TV code for
+phone pairing, is at `http://192.168.1.81:32127/`.
 
 ```powershell
-node "$HOME\Code\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\nexus-home-isolated-m51" --native
+pwsh scripts/deploy.ps1 -Service home -Target octoprint
 ```
+
+The volume `nexus-audio_home-data` (`/data`) holds the pairing state and
+`home-config.json`. The first deploy copies
+`home/home-config.example.json` into an empty volume. Later deploys leave the
+file alone, so change clients in the dashboard. Removing the volume unpairs HOME.
+Pairing state from older installations was not copied.
+
+HOME's saved screen and device IDs stayed the same across a container restart
+(2026-11-29, hashes compared). The code on the dashboard changes about every
+5 minutes and is only for linking. Whether the phone can reconnect after a
+restart without a new code is not verified.
+
+HOME needs only TCP 32127 inbound; pairing by TV code connects out to YouTube.
+It does not start the cast library's DIAL server, so 3000/TCP and 1900/UDP are
+not used and the phone does not find HOME by itself.
+
+Checked on 2026-11-29: clean build, healthy with a pairing code, no error,
+`/data` identical after a container restart, dashboard reachable from INTEL, and
+both adapters answered the container on 32129. About 75 MiB of memory when idle.
+The other containers kept their IDs and start times. The phone then paired with
+a TV code. The [first cast](measurements/2026-11-29-first-cast-home-container.md)
+started on both speakers with bad sync. Good playback and a host reboot are not
+verified.
+
+Stop, on `octopi`: `docker stop nexus-audio-home-1`.
+
+The lab HOME on INTEL was run by hand. Its folders are now in
+`Code\multiroom_cleanup`; the command has not been run since the move. Do not use
+it together with the container:
+
+```powershell
+node "$HOME\Code\multiroom_cleanup\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\multiroom_cleanup\nexus-home-isolated-m51" --native
+```
+
+The dashboard's **Events** list shows what HOME saw, one column per source, newest on top: phone
+actions, each command to a speaker with its duration, speaker state changes,
+slow or missing replies, and whether the clock server answers. HOME asks each
+selected speaker for `/status` and sends the clock server one request every 3 s.
+That adds a little load on the speakers, also during playback. The clock entries
+are HOME's view; the clock server logs no requests. The list is kept in memory
+(200 events per source), so a HOME restart clears it. It is also at `/api/log`.
 
 ## Clock server
 
@@ -47,17 +143,22 @@ Deployed from this repository to `octopi` on 2026-11-29 as the container
 playback needs it. [First measurement](measurements/2026-11-29-clock-on-octopi.md).
 Behavior after a reboot has not been tested.
 
-Deploy the current commit (`octoprint` is the SSH alias for `octopi` on INTEL):
+Deploy the current commit (`octoprint` is the SSH alias for `octopi` on INTEL;
+use PowerShell, because Git Bash's SSH was refused):
 
 ```powershell
-pwsh scripts/deploy-clock.ps1 -Target octoprint
+pwsh scripts/deploy.ps1 -Service clock -Target octoprint
 ```
 
-The script builds `release/nexus-clock/` from the commit and copies it to
-`~/nexus-audio/releases/<commit>/` with `COMMIT` and `FILES.sha256`. It checks
-the hashes on the host and adds a line to `~/nexus-audio/deployments.log`.
-Do not edit files on the host. To roll back, check out an earlier commit that
-contains the script and run it again.
+For either service, the script builds `release/nexus-<service>/` from the commit
+and copies it to `~/nexus-audio/releases/<service>/<commit>/` with `COMMIT` and
+`FILES.sha256`. It checks the hashes on the host, restarts only that service and
+adds a line to `~/nexus-audio/deployments.log`. Do not edit files on the host.
+To roll back, check out an earlier commit that contains the script and run it
+again.
+
+The running clock was deployed by the earlier `deploy-clock.ps1`, so its release
+is in `~/nexus-audio/releases/<commit>/`.
 
 Status and stop, on `octopi`:
 

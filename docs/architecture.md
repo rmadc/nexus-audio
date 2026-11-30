@@ -13,14 +13,14 @@
       | observations (TCP 32127) ^   |
       v                          |   |
  +------------- each Windows speaker PC ------------+
- |  adapter (Node) -> agent (PowerShell)            |
+ |  adapter (Node) <-> renderer over its pipes      |
  |        -> renderer (C++, WASAPI) ----------------+
  |             <- yt-dlp + ffmpeg (audio source)    |
  +--------------------------------------------------+
 ```
 
-This is the target. Today HOME runs on one of the speaker PCs and the clock
-server is not deployed from this repository. See [operations](operations.md).
+HOME and the clock server run on the Linux host. The speaker PCs run the client
+scripts and the renderer from this repository. See [operations](operations.md).
 
 ## Who is responsible for what
 
@@ -50,17 +50,17 @@ phase-locked loop (PLL).
 ## Playback start today
 
 1. HOME sends `prepare` to every selected client. Each one prebuffers.
-2. While waiting, each renderer publishes the current clock server time in a
-   `READY` marker.
-3. HOME picks a start time in Windows clock time, adds a measured clock offset
-   per client, and sends `startAt`.
-4. Each adapter converts that value into clock server nanoseconds
-   (`native-start-bridge.mjs`).
-5. The renderer treats that value as the moment of the song's first sample.
+2. HOME reads the clock server's time, adds 0.5 s and sends that one value,
+   plus each speaker's delay, in `startAt`. No client converts it.
+3. The renderer treats it as the moment of the song's first sample. A renderer
+   that gets it late starts at the point the song should have reached.
+4. A speaker that fails a step is stopped; the others start. HOME then tries to
+   bring it into the running song.
 
-Steps 3 and 4 give clients **different** start values. This is a defect; see
-[known issues](known-issues.md). The intended design is that HOME picks one
-value in clock server time and sends the same value to every client.
+**In sync or silent.** Each renderer compares its position with that schedule.
+Beyond 5 ms it fades out, jumps while silent and fades in after 200 ms within
+the limit. It also mutes after 2 s without a usable clock. This covers what the
+software can measure, not fixed delays in sound devices.
 
 ## Clock protocol
 
@@ -76,3 +76,22 @@ playback rate and position. The user found its sync loose, inconsistent and
 sometimes drifting. The cause was not measured. The native client replaced it.
 Chromium is optional and is not part of this baseline. Some Chromium code
 remains inside the imported `home/server.mjs`.
+
+## Adapter and renderer
+
+The adapter runs one renderer per loaded song and keeps it for pause, resume and
+seek. Each line on the pipes is one JSON object. Large times travel as strings.
+
+- To the renderer: `start` (clock server time and song position), `hold`,
+  `gain`, `quit`, each with an id.
+- From it: `hello` with the protocol version, a `reply` per command, sent once
+  it is applied, `state` while loading and ready, `telemetry` once a second and
+  `error`. Only telemetry may be dropped. Its own threads read and write, so
+  the audio thread never waits for the adapter.
+- The renderer ends when its input closes, so audio stops if the adapter dies.
+  `yt-dlp` and `ffmpeg` are in a job object that ends with the renderer.
+- The adapter kills a renderer that does not answer a command, or whose audio
+  frames stop advancing for 5 s. It stops audio itself after 15 s of playing
+  without hearing from HOME.
+- `stop` does not wait behind a running prepare; it ends it.
+

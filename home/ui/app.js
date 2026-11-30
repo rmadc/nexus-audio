@@ -78,7 +78,7 @@ document.addEventListener('selectionchange',()=>{
 });
 
 const DELAY_STEP_MS=10;
-const VOLUME_STEP_DB=1;
+const VOLUME_STEP=3; // the phone's own step, in percentage points
 let saveChain=Promise.resolve();
 function adjustDelay(id, delta){
  saveChain=saveChain.catch(()=>{}).then(()=>{
@@ -93,7 +93,7 @@ function setClientField(id, field, value){
 }
 function renderClients(data){
  if(data.revision===revision)return;
- revision=data.revision;current=data.clients||[];
+ revision=data.revision;current=data.clients||[];const volumes=data.volumes||{};
  $('client-count').textContent=`${current.filter(c=>c.selected).length}/${current.length} on`;
  const root=$('clients');root.replaceChildren();
  for(const c of current){
@@ -109,13 +109,13 @@ function renderClients(data){
   mute.title=`${isMuted?'Unmute':'Mute'} ${c.id} (does not disconnect speaker)`;
   mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
   const makeControl=(field,value,step,min,max,unit)=>{
-   const group=document.createElement('div');group.className=`bias-control ${field==='volumeDb'?'gain-bias':'delay-bias'}`;
-   group.title=`${c.id} ${field==='volumeDb'?'volume bias':'delay bias'} (${unit})`;
+   const group=document.createElement('div');group.className=`bias-control ${field==='volumeOffset'?'gain-bias':'delay-bias'}`;
+   group.title=`${c.id} ${field==='volumeOffset'?'volume offset':'delay'} (${unit})`;
    const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
    const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
-   const input=document.createElement('input');input.type='number';input.inputMode=field==='volumeDb'?'decimal':'numeric';input.min=String(min);input.max=String(max);input.step=field==='volumeDb'?'0.5':'1';input.value=String(value);
-   input.setAttribute('aria-label',`${c.id} ${field==='volumeDb'?'volume in dB':'delay in ms'}`);
-   const apply=n=>{const bounded=Math.max(min,Math.min(max,field==='volumeDb'?Math.round(n*2)/2:Math.round(n)));
+   const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
+   input.setAttribute('aria-label',`${c.id} ${field==='volumeOffset'?'volume offset in percent':'delay in ms'}`);
+   const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
     if(!Number.isFinite(bounded)){input.value=String(value);return;}
     setClientField(c.id,field,bounded);
    };
@@ -125,7 +125,24 @@ function renderClients(data){
    const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
    group.append(minus,input,plus,suffix);return group;
   };
-  const gain=makeControl('volumeDb',c.volumeDb??0,VOLUME_STEP_DB,-30,12,'dB');
+  const gain=makeControl('volumeOffset',c.volumeOffset??0,VOLUME_STEP,-100,100,'%');
+  // The box shows the volume the speaker gets: the phone's volume plus this
+  // speaker's offset, within 0 to 100.
+  const level=volumes[c.id],master=Number(data.playback?.volume?.level);
+  if(Number.isFinite(level)&&Number.isFinite(master)){
+   const [oldMinus,oldInput,oldPlus]=gain.children,offset=c.volumeOffset??0;
+   const box=oldInput.cloneNode();box.value=String(level);box.min='0';box.max='100';
+   box.setAttribute('aria-label',`${c.id} volume in percent`);oldInput.replaceWith(box);
+   gain.title=`${c.id} volume ${level} % · ${offset>0?'+':''}${offset} from the phone's ${master} %${c.muted?' · muted':''}`;
+   // Every change starts from the volume shown, so no press is ever without effect.
+   const set=wanted=>{
+    if(!Number.isFinite(wanted)){box.value=String(level);return;}
+    setClientField(c.id,'volumeOffset',Math.max(0,Math.min(100,Math.round(wanted)))-master);
+   };
+   oldMinus.onclick=()=>set(level-VOLUME_STEP);oldPlus.onclick=()=>set(level+VOLUME_STEP);
+   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100;
+   box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
+  }
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
   const details=document.createElement('div');details.className='client-detail-fields';details.hidden=true;
   const label=document.createElement('label');label.textContent='Address';
@@ -181,7 +198,10 @@ function renderTrackInfo(playback){
  titleNode.title=id||'';
  const artistNode=$('artist');if(artistNode && artistNode.textContent!==artist)artistNode.textContent=artist;
 }
+let homeStart=null;
 function render(data){
+ // HOME was restarted, perhaps with new dashboard code.
+ if(data.started){if(homeStart&&data.started!==homeStart){location.reload();return;}homeStart=data.started;}
  $('connection').textContent=data.error||'● Online';
  $('connection').dataset.health=data.error?'failed':(data.groupHealth&&!data.groupHealth.ok?'degraded':'online');$('code').textContent=data.pairingCode||'Waiting for code…';
  $('phones').textContent=`${data.phoneCount||0} connected`;
@@ -209,7 +229,7 @@ const events=new EventSource('/api/events');events.onmessage=e=>render(JSON.pars
 fetch('/api/state').then(r=>r.json()).then(render).catch(e=>$('message').textContent=e.message);
 
 // Graph history exists in the viewer only; HOME never stores chart samples.
-const scopeHistory=new Map(),scopeColors=['#5fffe1','#ff55ce','#ffd166','#8aa4ff','#ff886a','#a8ff70','#8df0ff','#e5a2ff'];
+const scopeHistory=new Map(),scopeColors=['#0d584a','#580d43','#58410d','#0d1d58','#581c0d','#2a580d','#0d4f58','#430d58'];
 const scopeSeenCorrections=new Map();let scopeCurrent=null,scopeFramePending=false;
 let scopeWindow=60000;
 function feedScope(data){
@@ -230,7 +250,9 @@ function feedScope(data){
  for(const id of scopeHistory.keys())if(!sel.some(c=>c.id===id))scopeHistory.delete(id);
  const lock=$('scope-lock');let status='AWAITING TELEMETRY';
  if(sel.length===1)status='SINGLE SPEAKER';
- else if(sel.length>1){const valid=sel.every(c=>mon.measurements?.[c.id]?.valid);
+ else if(sel.length>1&&sel.some(c=>mon.measurements?.[c.id]?.native)){const all=sel.map(c=>mon.measurements?.[c.id]);
+  status=all.some(m=>!m?.valid)?'TELEMETRY UNAVAILABLE':all.some(m=>m.muted)?'MUTED TO RESYNC':all.some(m=>m.status==='drifting')?'DRIFT DETECTED':'SOFTWARE SYNC';
+ }else if(sel.length>1){const valid=sel.every(c=>mon.measurements?.[c.id]?.valid);
   const followers=sel.slice(1).map(c=>mon.measurements[c.id]);
   status=!valid?'TELEMETRY UNAVAILABLE':followers.some(m=>m.status==='out-of-sync')?'OUT OF SYNC':
    followers.some(m=>m.status==='low-clock-confidence'||m.status==='unsynchronized-observations')?'LOW CONFIDENCE':
@@ -249,14 +271,14 @@ function drawScope(){
  const now=Date.now(),pad=43,compact=w<650,rightPad=compact?15:Math.min(175,Math.max(120,w*0.23)),top=15,bottom=h-40,usable=bottom-top;
  const clients=(scopeCurrent.clients||[]).filter(c=>c.selected);
  const vals=clients.flatMap(c=>(scopeHistory.get(c.id)||[]).filter(p=>p.y!==null).map(p=>Math.abs(p.y)));
- const maxVal=Math.max(20,...vals);
+ const maxVal=Math.max(0.2,...vals);
  // Signed logarithmic mapping: linear near zero; logarithmic on either side.
  // Unlike a plain log axis, this supports negative drift and an exact zero line.
- const knee=20,linTicks=[10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
+ const knee=2,linTicks=[0.5,1,2,5,10,20,50,100,150,200,300,500,750,1000,1500,2000,3000,5000];
  const range=scopeScaleMode==='symlog'
-   ? Math.max(100,linTicks.find(v=>v>=maxVal*1.1)||Math.ceil(maxVal/1000)*1000)
-   : Math.max(100,Math.ceil(maxVal*1.1/50)*50);
- $('scope-scale').textContent=`${scopeScaleMode==='symlog'?'SYMMETRIC LOG':'LINEAR'} · ±${range} ms`;
+   ? (linTicks.find(v=>v>=maxVal*1.1)||Math.ceil(maxVal/1000)*1000)
+   : maxVal*1.1;
+ $('scope-scale').textContent=`${scopeScaleMode==='symlog'?'SYMMETRIC LOG':'LINEAR'} · ±${Math.round(range*100)/100} ms`;
  const transform=v=>scopeScaleMode==='symlog'?Math.sign(v)*Math.log1p(Math.abs(v)/knee):v;
  const span=transform(range);
  const plotRight=Math.max(pad+20,w-rightPad);
@@ -264,24 +286,27 @@ function drawScope(){
  const py=v=>top+(span-transform(v))/(2*span)*usable;
  ctx.lineWidth=1;ctx.font='11px monospace';ctx.textAlign='right';
  const tickValues=scopeScaleMode==='symlog'
-   ? [0,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
-   : Array.from({length:11},(_,i)=>i*range/5).filter(v=>v<=range);
+   ? [0,0.2,0.5,1,2,5,10,20,50,100,200,500,1000,2000,5000].filter(v=>v<=range)
+   : Array.from({length:6},(_,i)=>i*range/5);
  const ticks=[...tickValues.flatMap(v=>v===0?[0]:[-v,v])].sort((a,b)=>a-b);
  const labelMinimum=14;let lastLabeledY=Infinity;
  for(const tick of ticks){
   const y=py(tick);
-  ctx.strokeStyle=tick===0?'#65e8db99':Math.abs(tick)<=50?'#63849a50':'#63849a30';
+  ctx.strokeStyle=tick===0?'#0d5850e6':Math.abs(tick)<=50?'#28353eb0':'#28353e80';
   ctx.beginPath();ctx.moveTo(pad,y);ctx.lineTo(plotRight,y);ctx.stroke();
-  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#9ab3c7';ctx.fillText(String(tick),pad-5,y+3);lastLabeledY=y;}
+  if(lastLabeledY-y>=labelMinimum){ctx.fillStyle='#22313d';ctx.fillText(String(Math.round(tick*100)/100),pad-5,y+3);lastLabeledY=y;}
  }
  ctx.font='10px monospace';ctx.textAlign='center';
  const divisions=scopeWindow===600000?10:scopeWindow===300000?10:scopeWindow===120000?12:12;
  for(let i=0;i<=divisions;i++){
   const x=pad+(plotRight-pad)*i/divisions;
-  ctx.strokeStyle=i%2===0?'#63849a38':'#63849a1a';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
-  if(i%(compact?4:2)===0){ctx.fillStyle='#9ab3c7';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
+  ctx.strokeStyle=i%2===0?'#28353e90':'#28353e55';ctx.beginPath();ctx.moveTo(x,top);ctx.lineTo(x,bottom);ctx.stroke();
+  if(i%(compact?4:2)===0){ctx.fillStyle='#22313d';const seconds=Math.round((divisions-i)*scopeWindow/divisions/1000);ctx.fillText(seconds===0?'NOW':`-${seconds}s`,x,bottom+17);}
  }
 
+ ctx.save();ctx.setLineDash([6,4]);ctx.strokeStyle='#b00020';ctx.lineWidth=1;
+ for(const limit of range>=5?[-5,5]:[]){ctx.beginPath();ctx.moveTo(pad,py(limit));ctx.lineTo(plotRight,py(limit));ctx.stroke();}
+ ctx.restore();
  clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
   for(const p of pts){if(p.y===null){begun=false;continue;}const x=px(p.x),y=py(p.y);if(!begun){ctx.moveTo(x,y);begun=true;}else ctx.lineTo(x,y);}
   ctx.stroke();
@@ -305,13 +330,13 @@ function drawScope(){
  ctx.font='bold 11px monospace';ctx.textAlign='left';
  if(!compact)for(const p of endpoints){
   ctx.strokeStyle=p.color;ctx.globalAlpha=.7;ctx.beginPath();ctx.moveTo(plotRight+2,p.y);ctx.lineTo(plotRight+8,p.labelY);ctx.stroke();ctx.globalAlpha=1;
-  ctx.fillStyle=p.color;ctx.fillText(`${p.id} (${p.value>0?'+':''}${Math.round(p.value)} ms)`,plotRight+12,p.labelY+4);
+  ctx.fillStyle=p.color;ctx.fillText(`${p.id} (${p.value>0?'+':''}${p.value.toFixed(1)} ms)`,plotRight+12,p.labelY+4);
  }
  const legend=$('scope-legend');legend.replaceChildren();clients.forEach((c,i)=>{const el=document.createElement('span');el.textContent=`● ${c.id} (${Number.isFinite(scopeCurrent.syncMonitor?.measurements?.[c.id]?.driftMs)?`${scopeCurrent.syncMonitor.measurements[c.id].driftMs>0?'+':''}${scopeCurrent.syncMonitor.measurements[c.id].driftMs} ms`:'—'})` ;el.style.color=scopeColors[i%scopeColors.length];legend.append(el);});
 }
 let scopeScaleMode='symlog';
 $('scope-y-mode').addEventListener('change',e=>{scopeScaleMode=e.target.value;drawScope();});
-$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · ms FROM REFERENCE`;drawScope();});
+$('scope-time-window').addEventListener('change',e=>{scopeWindow=Number(e.target.value);$('scope-time-label').textContent=`PAST ${scopeWindow/60000} MINUTE${scopeWindow===60000?'':'S'} · LARGEST ms OFF SCHEDULE PER SECOND · MUTES BEYOND ±5`;drawScope();});
 function expandGraph(yes){
  const shell=$('scope-shell');shell.classList.toggle('is-expanded',yes);
  document.body.classList.toggle('graph-open',yes);
@@ -330,3 +355,61 @@ let scopePolling=false;
 setInterval(async()=>{if(document.hidden||scopePolling||!$('scope-show').checked)return;scopePolling=true;
  try{const r=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(2200)});if(r.ok)render(await r.json());}catch{}finally{scopePolling=false;}
 },1000);
+
+// Events from HOME, the clock and the speakers: one column each, newest on top.
+const logEvents=[],logColumns=new Map(),LOG_ROWS=200;
+let logAfter=0,logBoot=null,logProblemsOnly=false,logPolling=false,logLoaded=false;
+const logTime=at=>{const d=new Date(at),p=(n,w=2)=>String(n).padStart(w,'0');return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${Math.floor(d.getMilliseconds()/100)}`;};
+const logShows=e=>!logProblemsOnly||e.level!=='info';
+function logElement(tag,className,text=''){const node=document.createElement(tag);node.className=className;node.textContent=text;return node;}
+function logColumn(source){
+ let column=logColumns.get(source);if(column)return column;
+ const box=logElement('div','log-column'),list=logElement('div','log-list');
+ list.tabIndex=0;list.setAttribute('aria-label',`${source} events`);
+ box.append(logElement('h3','log-source',source),list);
+ $('log-columns').append(box);
+ column={list};logColumns.set(source,column);
+ for(const e of logEvents)if(e.source===source&&logShows(e))logPrepend(column,e);
+ return column;
+}
+// A column at the top follows new events. A scrolled column stays where it is.
+function logPrepend(column,e,isNew=false){
+ const list=column.list,following=list.scrollTop<4,height=list.scrollHeight;
+ const row=logElement('div',isNew?'log-row log-new':'log-row');row.dataset.level=e.level;
+ row.append(logElement('span','log-time',logTime(e.at)),logElement('span','log-text',e.text));
+ list.prepend(row);
+ while(list.childElementCount>LOG_ROWS)list.lastElementChild.remove();
+ if(!following)list.scrollTop+=list.scrollHeight-height;
+}
+function addLogEvents(events,isNew=false){
+ for(const source of ['CLOCK','HOME',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
+ for(const e of events){
+  const column=logColumn(e.source);
+  logEvents.push(e);
+  if(logEvents.filter(x=>x.source===e.source).length>LOG_ROWS)logEvents.splice(logEvents.findIndex(x=>x.source===e.source),1);
+  if(logShows(e))logPrepend(column,e,isNew);
+ }
+}
+function resetLogColumns(){logColumns.clear();$('log-columns').replaceChildren();}
+async function pollLog(){
+ if(logPolling)return;logPolling=true;
+ try{
+  const r=await fetch(`/api/log?after=${logAfter}`,{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!r.ok)return;
+  const data=await r.json();
+  if(data.boot!==logBoot){const restarted=logBoot!==null;logBoot=data.boot;logEvents.length=0;resetLogColumns();if(restarted){logAfter=0;return;}}
+  logAfter=data.last;
+  addLogEvents(data.events,logLoaded);logLoaded=true;
+ }catch{}finally{logPolling=false;}
+}
+$('log-problems').onclick=()=>{
+ logProblemsOnly=!logProblemsOnly;$('log-problems').setAttribute('aria-pressed',String(logProblemsOnly));
+ resetLogColumns();addLogEvents([]);
+};
+$('log-copy').onclick=async()=>{
+ const text=logEvents.filter(logShows).map(e=>`${logTime(e.at)} ${e.source} ${e.level==='info'?'':e.level.toUpperCase()+' '}${e.text}`).join('\n');
+ try{if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);else copyDiagnosticsFallback(text);$('log-copy').textContent='Copied!';}
+ catch{$('log-copy').textContent='Copy unavailable';}
+ setTimeout(()=>$('log-copy').textContent='Copy all',1400);
+};
+pollLog();setInterval(pollLog,500);

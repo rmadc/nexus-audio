@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <avrt.h>
 #include <audioclient.h>
 #include <ksmedia.h>
 #include <functiondiscoverykeys_devpkey.h>
@@ -16,6 +17,8 @@
 #include "nexus/timestamp_alignment.hpp"
 #include "nexus/experimental_scheduler.hpp"
 #include <atomic>
+#include "pipe_link.hpp"
+#include <deque>
 #include <csignal>
 #include <cmath>
 #include <cstdint>
@@ -61,9 +64,28 @@ std::string endpoint_name(IMMDevice* dev){
 // Direct binary Windows pipes: yt-dlp owns all YouTube network I/O and writes
 // compressed audio to FFmpeg stdin; FFmpeg only decodes stdin to float PCM.
 // No shell, temporary audio files, or HTTP requests from FFmpeg.
+// Failures are appended to a file that a new start does not overwrite. The
+// renderer runs in a hidden window, so standard error would be lost.
+static std::string g_failure_log;
+static void keep_failure(const std::string& text){
+  if(g_failure_log.empty())return;
+  SYSTEMTIME t{};GetLocalTime(&t);char stamp[32]{};
+  sprintf_s(stamp,"%04d-%02d-%02dT%02d:%02d:%02d.%03d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds);
+  std::ofstream file(g_failure_log,std::ios::app);file<<stamp<<' '<<text<<'\n';
+}
+static HANDLE child_job(){
+  static HANDLE job=[]{
+    HANDLE created=CreateJobObjectW(nullptr,nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if(created)SetInformationJobObject(created,JobObjectExtendedLimitInformation,&limits,sizeof(limits));
+    return created;
+  }();
+  return job;
+}
 class StreamDecoder {
  public:
-  StreamDecoder(nexus::StreamingPcm& output,const std::string& track):buffer_(output){
+  StreamDecoder(nexus::StreamingPcm& output,const std::string& track,bool visionos=true):buffer_(output){
     if(track.find('"')!=std::string::npos || track.find('\n')!=std::string::npos || track.find('\r')!=std::string::npos)
       throw std::runtime_error("Invalid track argument");
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
@@ -76,19 +98,31 @@ class StreamDecoder {
     SetHandleInformation(pcm_read,HANDLE_FLAG_INHERIT,0);
     // Explicit STARTF_USESTDHANDLES requires inheritable children handles.
     SetHandleInformation(download_write,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT);
-    auto spawn=[](const std::string& command,HANDLE in,HANDLE out,PROCESS_INFORMATION& pi){
+    // yt-dlp and ffmpeg write their errors straight into the failure file.
+    HANDLE child_errors=g_failure_log.empty()?INVALID_HANDLE_VALUE:CreateFileA(g_failure_log.c_str(),FILE_APPEND_DATA,
+        FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+    struct CloseErrors{HANDLE h;~CloseErrors(){if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);}} close_errors{child_errors};
+    auto spawn=[child_errors](const std::string& command,HANDLE in,HANDLE out,PROCESS_INFORMATION& pi){
       STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;
-      si.hStdInput=in;si.hStdOutput=out;si.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+      si.hStdInput=in;si.hStdOutput=out;si.hStdError=child_errors!=INVALID_HANDLE_VALUE?child_errors:GetStdHandle(STD_ERROR_HANDLE);
       std::vector<char> cmd(command.begin(),command.end());cmd.push_back('\0');
-      return CreateProcessA(nullptr,cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi);
+      // Suspended until it is in the job, so it cannot start a process outside it.
+      if(!CreateProcessA(nullptr,cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED,nullptr,nullptr,&si,&pi))return FALSE;
+      if(child_job())AssignProcessToJobObject(child_job(),pi.hProcess);
+      ResumeThread(pi.hThread);
+      return TRUE;
     };
     PROCESS_INFORMATION y{},f{};
     const auto url=track.size()==11 && track.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos
       ? "https://www.youtube.com/watch?v="+track : track;
     // -o - emits media bytes on stdout progressively, not a completed file.
     // --no-simulate and -f audio-only ensure an actual download, not URLs.
-    std::string yt="yt-dlp --no-playlist --no-warnings --quiet -f \"bestaudio\" -o - \""+url+"\"";
-    bool y_ok=spawn(yt,GetStdHandle(STD_INPUT_HANDLE),download_write,y);
+    // The default clients start slower; some versions also add a 5 s ad wait.
+    const std::string client=visionos?" --extractor-args youtube:player_client=visionos":"";
+    std::string yt="yt-dlp --no-playlist --no-warnings --quiet"+client+" -f \"bestaudio\" -o - \""+url+"\"";
+    HANDLE no_input=CreateFileA("NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
+    bool y_ok=spawn(yt,no_input,download_write,y);
+    if(no_input!=INVALID_HANDLE_VALUE)CloseHandle(no_input);
     CloseHandle(download_write);download_write=nullptr;
     if(y_ok){
       // Never pass signed media URLs to FFmpeg: input is solely pipe:0.
@@ -144,29 +178,46 @@ class StreamDecoder {
   nexus::StreamingPcm& buffer_;HANDLE reader_=nullptr,yt_process_=nullptr,ff_process_=nullptr;
   std::thread worker_;std::atomic<bool> done_{false};std::atomic<uint64_t> received_{0};
 };
-struct Args {std::string host;int port=48790,seconds=30;double volume=0.02;bool silent=false,experimental=false,pulse=false;std::string log,song,stream_track,start_file,ready_file,gain_file;int64_t song_start_id=-1, start_home_ns=-1;};
+struct Args {std::string host;int port=48790,seconds=30;double volume=0.02;bool silent=false,experimental=false,pulse=false;bool pipe=false,probe=false;std::string log,song,stream_track;int64_t song_start_id=-1, start_home_ns=-1, start_position_ms=0;};
 Args args(int argc,char** argv){Args a;for(int i=1;i<argc;i++){
- std::string k=argv[i];if(k=="--help"){std::cout<<"nexus-live-wasapi --host HOME_IP [--port 48790] [--seconds 30] [--volume 0.02] [--silent] [--shared-pulse] [--song SONG.f32] [--stream-track YOUTUBE_ID_OR_URL] [--song-start-id N] [--experimental-scheduler] [--log PATH]\n";std::exit(0);}
+ std::string k=argv[i];if(k=="--help"){std::cerr<<"nexus-live-wasapi --host HOME_IP [--port 48790] [--seconds 30] [--volume 0.02] [--silent] [--shared-pulse] [--song SONG.f32] [--stream-track YOUTUBE_ID_OR_URL] [--song-start-id N] [--experimental-scheduler] [--log PATH]\n";std::exit(0);}
  if(k=="--silent"){a.silent=true;continue;}
+ if(k=="--pipe"){a.pipe=true;continue;}
+ if(k=="--probe"){a.probe=true;continue;}
  if(k=="--shared-pulse"){a.pulse=true;continue;}
  if(k=="--experimental-scheduler"){a.experimental=true;continue;}
  if(i+1>=argc)throw std::invalid_argument("Missing value: "+k);
  std::string v=argv[++i];
- if(k=="--host")a.host=v;else if(k=="--port")a.port=std::stoi(v);else if(k=="--seconds")a.seconds=std::stoi(v);else if(k=="--volume")a.volume=std::stod(v);else if(k=="--log")a.log=v;else if(k=="--song")a.song=v;else if(k=="--stream-track")a.stream_track=v;else if(k=="--song-start-id")a.song_start_id=std::stoll(v);else if(k=="--start-file")a.start_file=v;else if(k=="--ready-file")a.ready_file=v;else if(k=="--gain-file")a.gain_file=v;else throw std::invalid_argument("Unknown argument: "+k);
+ if(k=="--host")a.host=v;else if(k=="--port")a.port=std::stoi(v);else if(k=="--seconds")a.seconds=std::stoi(v);else if(k=="--volume")a.volume=std::stod(v);else if(k=="--log")a.log=v;else if(k=="--song")a.song=v;else if(k=="--stream-track")a.stream_track=v;else if(k=="--song-start-id")a.song_start_id=std::stoll(v);else if(k=="--start-position-ms")a.start_position_ms=std::stoll(v);else throw std::invalid_argument("Unknown argument: "+k);
  }
+ if(a.start_position_ms<0||a.start_position_ms>43200000)throw std::invalid_argument("--start-position-ms must be 0 to 43200000");
+ if(a.start_position_ms>0&&a.stream_track.empty())throw std::invalid_argument("--start-position-ms requires --stream-track");
  if(!a.stream_track.empty()&&!a.song.empty())throw std::invalid_argument("--stream-track excludes --song");
- if(!a.stream_track.empty()&&a.song_start_id<0&&a.start_file.empty())throw std::invalid_argument("--stream-track requires --song-start-id");
+ if(!a.stream_track.empty()&&a.song_start_id<0&&!a.pipe)throw std::invalid_argument("--stream-track requires --song-start-id");
  if(!a.stream_track.empty()&&(a.silent||a.pulse))throw std::invalid_argument("--stream-track excludes --silent and --shared-pulse");
  if(!a.song.empty()&&(a.silent||a.pulse))throw std::invalid_argument("--song excludes --silent and --shared-pulse");
  if(!a.song.empty()&&a.song_start_id<0)throw std::invalid_argument("--song requires --song-start-id");
  if(a.song.empty()&&a.stream_track.empty()&&a.song_start_id>=0)throw std::invalid_argument("--song-start-id requires --song");
- if(!a.start_file.empty()&&(a.stream_track.empty()||a.ready_file.empty()||a.song_start_id>=0))throw std::invalid_argument("--start-file requires --stream-track and --ready-file, and excludes --song-start-id");
+ if(a.pipe&&(a.stream_track.empty()||a.song_start_id>=0))throw std::invalid_argument("--pipe requires --stream-track and excludes --song-start-id");
+ if(a.probe)return a;
  if(a.silent&&a.pulse)throw std::invalid_argument("--silent and --shared-pulse cannot be combined");
  if(a.host.empty()||a.seconds<1||a.seconds>3600||a.volume<0||a.volume>0.05||a.port<1||a.port>65535)throw std::invalid_argument("Invalid/missing options");
  return a;}
 }
+// Set once in pipe mode, so a fatal error also reaches the adapter.
+static PipeLink* g_pipe=nullptr;
 int main(int argc,char**argv){try{
- auto a=args(argc,argv);const auto machine=hostname();std::signal(SIGINT,on_stop);ComInit com;
+ auto a=args(argc,argv);
+ if(a.pipe)g_pipe=new PipeLink(run);const auto machine=hostname();std::signal(SIGINT,on_stop);ComInit com;
+ if(a.probe){
+  ComPtr<IMMDeviceEnumerator> list;check(CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,IID_PPV_ARGS(&list)),"Enumerator");
+  ComPtr<IMMDevice> output;check(list->GetDefaultAudioEndpoint(eRender,eConsole,&output),"Default endpoint");
+  ComPtr<IAudioClient> probe;check(output->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,reinterpret_cast<void**>(probe.GetAddressOf())),"Activate");
+  Format mix;check(probe->GetMixFormat(&mix.p),"GetMixFormat");
+  check(probe->Initialize(AUDCLNT_SHAREMODE_SHARED,0,0,0,mix.p,nullptr),"Initialize");
+  if(mix.p->nSamplesPerSec!=48000)throw std::runtime_error("Windows shared output must be 48 kHz");
+  return 0;
+ }
  std::vector<float> song_samples;
  if(!a.song.empty()){
   std::ifstream source(a.song,std::ios::binary|std::ios::ate);
@@ -183,6 +234,9 @@ int main(int argc,char**argv){try{
   sprintf_s(filename,"nexus-m20-%s-%04d%02d%02d-%02d%02d%02d.log",machine.c_str(),now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
   a.log=filename;
  }
+ const auto folder=a.log.find_last_of("\\/");
+ g_failure_log=(folder==std::string::npos?std::string():a.log.substr(0,folder+1))+"renderer-errors.log";
+ if(!a.stream_track.empty())keep_failure("loading track="+a.stream_track);
  std::ofstream detail(a.log,std::ios::out|std::ios::trunc);
  if(!detail)throw std::runtime_error("Cannot open diagnostic log: "+a.log);
  detail.exceptions(std::ios::badbit);
@@ -223,80 +277,99 @@ int main(int argc,char**argv){try{
  UINT64 stream_frequency=0;check(clock->GetFrequency(&stream_frequency),"StreamClockFrequency");
  auto begin=std::chrono::steady_clock::now();auto next_log=begin;auto next_console=begin;uint64_t previous_recalibrations=0;
  detail<<"NEXUS LIVE WASAPI M28 0.28.0 machine="<<machine<<"\n"<<"machine="<<machine<<" device=\""<<device_name<<"\" host="<<a.host<<":"<<a.port<<" rate="<<rate<<" channels="<<channels<<" bufferFrames="<<buffer<<" clock2="<<(SUCCEEDED(clock2hr)?"yes":"no")<<" scheduler="<<(a.experimental?"experimental-opt-in":"legacy-default")<<" mode="<<(a.silent?"silent":(a.pulse?"HOME-grid-shared-pulse":(!a.song.empty()?"HOME-grid-continuous-song":(!a.stream_track.empty()?"HOME-grid-stream":"HOME-grid-soft-chime"))))<<"\n";
- std::cout<<"NEXUS M27 "<<machine<<" | detailed log: "<<a.log<<"\n";
+ std::cerr<<"NEXUS M27 "<<machine<<" | detailed log: "<<a.log<<"\n";
  nexus::StreamingPcm streaming_pcm;
  std::unique_ptr<StreamDecoder> decoder;
  if(!a.stream_track.empty())decoder=std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track);
  std::unique_ptr<nexus::ContinuousSongRenderer> song_renderer;
  // Streaming always prepares the decoder BEFORE a shared HOME playback epoch is
  // committed. Nobody can claim READY until real decoded samples exist.
+ uint64_t start_command_id=0;
  if(decoder){
    auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(120);
-   while(run && decoder->received_samples()<48000 && !decoder->done() && std::chrono::steady_clock::now()<deadline)
-     std::this_thread::sleep_for(std::chrono::milliseconds(25));
-   detail<<"STREAM_PREBUFFER samples="<<decoder->received_samples()<<" ytExit="<<decoder->yt_exit()<<" ffExit="<<decoder->ff_exit()<<"\n";detail.flush();
-   if(decoder->received_samples()<48000)throw std::runtime_error("Stream prebuffer failed: less than 1 second PCM");
-   if(!a.start_file.empty()){
-     // Publish a fresh HOME timestamp continuously while awaiting the commit.
-     // The controller reads INTEL's HOME timestamp directly, never Windows UTC.
-     const std::string temp=a.ready_file+".tmp";
-     auto wait_until=std::chrono::steady_clock::now()+std::chrono::seconds(150);
-     bool committed=false;
-     while(run&&std::chrono::steady_clock::now()<wait_until){
-       const auto clock_snapshot=net.snapshot();
-       const auto local_now=nexus::steady_ns();
-       if(nexus::usable(clock_snapshot,local_now)){
-         const double hn=clock_snapshot.map.to_home_ns(local_now);
-         if(std::isfinite(hn)&&hn>=0&&hn<static_cast<double>(INT64_MAX)){
-           {std::ofstream ready(temp,std::ios::trunc);if(!ready)throw std::runtime_error("Unable to write READY marker");
-             ready<<"READY "<<static_cast<int64_t>(hn)<<" samples="<<decoder->received_samples()<<"\n";
-             ready.flush();if(!ready)throw std::runtime_error("READY marker flush failed");}
-           if(!MoveFileExA(temp.c_str(),a.ready_file.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("READY marker publish failed");
-         }
-       }
-       std::ifstream commit(a.start_file);std::string type,extra;int64_t value=-1;
-       if(commit>>type){
-         if(type=="NS" && (commit>>value) && value>=0 && !(commit>>extra)){
-           a.start_home_ns=value;committed=true;break;
-         }
-         // Retain legacy grid ID compatibility.
-         try {size_t used=0;value=std::stoll(type,&used);if(used==type.size()&&value>=0&&!(commit>>extra)){a.song_start_id=value;committed=true;break;}}catch(...){}
-       }
-       std::this_thread::sleep_for(std::chrono::milliseconds(50));
+   // The song is decoded from the beginning, so READY waits for one second past
+   // the start position (less if the song ends first).
+   const uint64_t start_samples=static_cast<uint64_t>(a.start_position_ms)*48;
+   const uint64_t wanted=start_samples+48000;
+   auto next_state=std::chrono::steady_clock::now();
+   const auto report=[&](const char* state){
+     g_pipe->send(std::string("{\"type\":\"state\",\"state\":\"")+state+"\",\"samples\":"+std::to_string(decoder->received_samples())
+       +",\"streamDone\":"+(decoder->done()?"true":"false")+"}",true);
+   };
+   const auto prebuffer=[&]{
+     while(run && decoder->received_samples()<wanted && !decoder->done() && std::chrono::steady_clock::now()<deadline){
+       if(g_pipe&&std::chrono::steady_clock::now()>=next_state){report("loading");next_state+=std::chrono::milliseconds(500);}
+       std::this_thread::sleep_for(std::chrono::milliseconds(25));
      }
-     if(!committed)throw std::runtime_error("Timed out waiting for HOME START commit");
+   };
+   prebuffer();
+   if(run&&decoder->done()&&decoder->received_samples()==0){
+     // Some songs give nothing through the faster client. yt-dlp's own choice
+     // is slower, sometimes by several seconds, but may still play them.
+     keep_failure("no audio through the visionos client; retrying with yt-dlp's default clients");
+     decoder.reset();streaming_pcm.reset();
+     decoder=std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,false);
+     prebuffer();
+   }
+   if(!run)return 0;
+   detail<<"STREAM_PREBUFFER samples="<<decoder->received_samples()<<" ytExit="<<decoder->yt_exit()<<" ffExit="<<decoder->ff_exit()<<"\n";detail.flush();
+   if(decoder->received_samples()<48000)throw std::runtime_error("Stream prebuffer failed: less than 1 second PCM, samples="+std::to_string(decoder->received_samples())+" ytExit="+std::to_string(decoder->yt_exit())+" ffExit="+std::to_string(decoder->ff_exit()));
+   if(decoder->received_samples()<wanted&&!(decoder->done()&&decoder->received_samples()>start_samples))
+     throw std::runtime_error("Stream prebuffer failed: start position not reached");
+   if(a.pipe){
+     // Ready means decoded and with a usable clock, so a start can be honoured.
+     auto wait_until=std::chrono::steady_clock::now()+std::chrono::seconds(a.seconds);
+     next_state=std::chrono::steady_clock::now();
+     bool committed=false;
+     while(run&&!committed&&std::chrono::steady_clock::now()<wait_until){
+       const bool clock_ready=nexus::usable(net.snapshot(),nexus::steady_ns());
+       if(std::chrono::steady_clock::now()>=next_state){report(clock_ready?"ready":"loading");next_state=std::chrono::steady_clock::now()+std::chrono::milliseconds(clock_ready?500:100);}
+       nexus::PipeCommand command;
+       while(!committed&&g_pipe->take(command)){
+         if(command.type==nexus::PipeCommand::Type::Hold)g_pipe->send(nexus::pipe_reply(command.id));
+         else{a.start_home_ns=command.home_ns;a.start_position_ms=command.position_ms;start_command_id=command.id;committed=true;}
+       }
+       std::this_thread::sleep_for(std::chrono::milliseconds(10));
+     }
+     if(!run)return 0;
+     if(!committed)throw std::runtime_error("Timed out waiting for a start");
      detail<<"START_COMMITTED id="<<a.song_start_id<<" absoluteHomeNs="<<a.start_home_ns<<"\n";detail.flush();
    }
    const auto snap=net.snapshot();const auto local=nexus::steady_ns();
    if(!nexus::usable(snap,local))throw std::runtime_error("HOME clock not ready at START commit");
    const auto home=snap.map.to_home_ns(local);
-   if(home+500000000.0>=static_cast<double>(a.start_home_ns>=0?a.start_home_ns:a.song_start_id*nexus::song_grid_period_ns))
-     throw std::runtime_error("HOME START epoch already passed or less than 1 s away: abort rather than restart at 0");
+   // A start that has already passed is fine for an absolute start: the cursor
+   // begins where the song should be by now. A grid start still needs lead time.
+   if(a.start_home_ns<0&&home+500000000.0>=static_cast<double>(a.song_start_id*nexus::song_grid_period_ns))
+     throw std::runtime_error("HOME START epoch already passed or too close: abort rather than restart at 0");
  }
  if(!a.stream_track.empty()){
    if(a.start_home_ns>=0) song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,a.start_home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
    else song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,a.song_start_id,a.volume);
+   song_renderer->set_start_position(static_cast<double>(a.start_position_ms)*48.0);
  }
  else song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(song_samples,a.song_start_id,a.volume);
- if(!a.song.empty())std::cout<<"Native song samples="<<song_samples.size()<<" startId="<<a.song_start_id<<" startHOMEms="<<(a.song_start_id*5000LL)<<"\n";
+ if(!a.song.empty())std::cerr<<"Native song samples="<<song_samples.size()<<" startId="<<a.song_start_id<<" startHOMEms="<<(a.song_start_id*5000LL)<<"\n";
  begin=std::chrono::steady_clock::now();
- // Poll gain file off the WASAPI callback thread. The renderer still controls
- // HOME phase; this control changes amplitude only, never the song cursor.
- std::atomic<double> live_gain{1.0};std::atomic<bool> gain_monitor_running{true};
- std::thread gain_monitor;
- if(!a.gain_file.empty()){
-  const auto file=a.gain_file;
-  gain_monitor=std::thread([&]{
-   while(gain_monitor_running.load()){
-    std::ifstream input(file);std::string tag,extra;double value=-1;
-    if(input>>tag>>value && tag=="GAIN" && std::isfinite(value) && value>=0.0 && value<=1.0 && !(input>>extra))live_gain.store(value);
-    std::this_thread::sleep_for(std::chrono::milliseconds(40));
-   }
-  });
- }
- struct GainMonitorStop {std::atomic<bool>& running;std::thread& thread;~GainMonitorStop(){running=false;if(thread.joinable())thread.join();}} gain_monitor_stop{gain_monitor_running,gain_monitor};
+ // The adapter sets the volume. It changes amplitude only, never the cursor.
+ std::atomic<double> live_gain{g_pipe?g_pipe->gain():1.0};
  double applied_gain=1.0;
+ bool held=false,fade_out=false;int64_t playing_home_ns=a.start_home_ns,playing_position_ms=a.start_position_ms;
+ // For each new mute: three blocks before it, the one that caused it and eight
+ // after, each as error ms / ms since the previous wake-up / queued frames.
+ std::deque<std::string> gate_recent;std::string gate_trace="none",gate_capture;
+ uint64_t gate_seen=0,gate_trace_mute=0,gate_capture_mute=0;int gate_remaining=0;int64_t previous_wake_ns=0;
+ // The scheduled task starts its processes below normal priority, and the
+ // renderer inherits that. Raise it, and let MMCSS schedule this audio thread.
+ // yt-dlp and ffmpeg were started earlier and keep their priority.
+ const DWORD inherited_priority=GetPriorityClass(GetCurrentProcess());
+ const bool raised=SetPriorityClass(GetCurrentProcess(),HIGH_PRIORITY_CLASS)!=0;
+ struct Mmcss{DWORD task=0;HANDLE handle=AvSetMmThreadCharacteristicsW(L"Pro Audio",&task);
+  ~Mmcss(){if(handle)AvRevertMmThreadCharacteristics(handle);}} mmcss;
+ detail<<"PRIORITY inheritedClass="<<inherited_priority<<" raised="<<raised<<" mmcss="<<(mmcss.handle!=nullptr)
+       <<" mmcssError="<<(mmcss.handle?0:GetLastError())<<"\n";detail.flush();
  Session session{client.Get(),false};session.start();
+ if(g_pipe)g_pipe->send(nexus::pipe_reply(start_command_id));
  while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.seconds)){
   DWORD w=WaitForSingleObject(event.h,250);
   if(w==WAIT_FAILED)throw std::runtime_error("WASAPI event wait failed");
@@ -343,10 +416,51 @@ int main(int argc,char**argv){try{
   }
   if(fill){BYTE* raw{};check(render->GetBuffer(fill,&raw),"GetBuffer");
    auto* dst=reinterpret_cast<float*>(raw);
+   nexus::PipeCommand command;
+   if(g_pipe)live_gain.store(g_pipe->gain());
+   if(g_pipe&&g_pipe->take(command)){
+    if(command.type==nexus::PipeCommand::Type::Hold){fade_out=!held;held=true;}
+    else if(!held&&command.position_ms==playing_position_ms){
+     // The same start, moved: the speaker's delay changed while it plays.
+     song_renderer->retime(command.home_ns);playing_home_ns=command.home_ns;
+    }else{
+     // A new cursor over the same decoded song; the stream keeps running.
+     song_renderer=std::make_unique<nexus::ContinuousSongRenderer>(streaming_pcm,command.home_ns,a.volume,nexus::ContinuousSongRenderer::AbsoluteHomeStart{});
+     song_renderer->set_start_position(static_cast<double>(command.position_ms)*48.0);
+     playing_home_ns=command.home_ns;playing_position_ms=command.position_ms;held=false;fade_out=false;
+     // The new start counts its own mutes; drop the previous start's trace.
+     gate_recent.clear();gate_capture.clear();gate_trace="none";
+     gate_seen=0;gate_trace_mute=0;gate_remaining=0;previous_wake_ns=0;
+    }
+    g_pipe->send(nexus::pipe_reply(command.id));
+   }
    if(!a.song.empty()||!a.stream_track.empty()){
     const double first_local_ns=static_cast<double>(sampled_local_ns)+(decision.active_queue_frames*1e9/rate);
     const double first_home_ns=valid?snap.map.to_home_ns(static_cast<int64_t>(first_local_ns)):0.0;
-    song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
+    if(held&&!fade_out)std::fill_n(dst,static_cast<size_t>(fill)*channels,0.0f);
+    else{
+     song_renderer->render(dst,fill,channels,first_home_ns,valid&&!a.silent);
+     const auto s=song_renderer->stats();
+     std::ostringstream sample;sample<<std::fixed<<std::setprecision(2)<<s.block_error_ms<<'/'
+       <<(previous_wake_ns?(sampled_local_ns-previous_wake_ns)/1e6:0.0)<<'/'<<padding;
+     if(s.gate_mutes<gate_seen)gate_seen=0; // a new start has a new cursor
+     if(s.gate_mutes>gate_seen){
+      gate_seen=s.gate_mutes;
+      if(!gate_remaining){gate_capture.clear();for(const auto& x:gate_recent)gate_capture+=x+",";gate_capture_mute=s.gate_mutes;gate_remaining=9;}
+     }
+     if(gate_remaining){
+      gate_capture+=sample.str();
+      if(--gate_remaining){gate_capture+=",";}
+      else{gate_trace=gate_capture;gate_trace_mute=gate_capture_mute;detail<<"GATE mute="<<gate_trace_mute<<" startHomeNs="<<playing_home_ns<<" trace="<<gate_trace<<"\n";}
+     }
+     gate_recent.push_back(sample.str());if(gate_recent.size()>3)gate_recent.pop_front();
+    }
+    previous_wake_ns=sampled_local_ns;
+    if(fade_out){
+     // Ramp the last block down, so a pause does not click.
+     for(UINT32 i=0;i<fill;i++)for(UINT32 c=0;c<channels;c++)dst[static_cast<size_t>(i)*channels+c]*=1.0f-static_cast<float>(i+1)/static_cast<float>(fill);
+     fade_out=false;
+    }
     // Linear interpolation prevents clicks when HOME changes volume/mute.
     const double target=live_gain.load();
     const double step=(target-applied_gain)/std::max<UINT32>(1,fill);
@@ -471,7 +585,16 @@ int main(int argc,char**argv){try{
     <<" songRecoveryBlocks="<<song_renderer->stats().recovery_blocks
     <<" songLargeErrorBlocks="<<song_renderer->stats().large_error_blocks
     <<" songClockHoldover="<<song_renderer->stats().clock_holdover
-    <<" songStarted="<<song_renderer->stats().started
+    <<" songStarted="<<(!held&&song_renderer->stats().started)
+    <<" startHomeNs="<<playing_home_ns
+    <<" gateMuted="<<song_renderer->stats().muted
+    <<" gateMutes="<<song_renderer->stats().gate_mutes
+    <<" liveGain="<<live_gain.load()
+    <<" appliedGain="<<applied_gain
+    <<" songPeakErrorMs="<<song_renderer->stats().peak_error_ms
+    <<" gateTraceMute="<<gate_trace_mute
+    <<" gateTrace="<<gate_trace
+    <<" transportHeld="<<held
     <<" schedulerMode="<<last_decision.reason
     <<" schedulerCalibrated="<<last_decision.calibrated
     <<" schedulerDeltaFrames="<<last_decision.difference_frames
@@ -487,12 +610,25 @@ int main(int argc,char**argv){try{
     <<" deviceFrames="<<(SUCCEEDED(hr2)?std::to_string(devicepos):"unavailable")
     <<" deviceQpc100ns="<<(SUCCEEDED(hr2)?std::to_string(deviceqpc):"unavailable")
     <<"\n";
+   if(g_pipe){
+    const auto s=song_renderer->stats();
+    std::ostringstream m;m<<std::fixed<<std::setprecision(3)
+     <<"{\"type\":\"telemetry\",\"startHomeNs\":\""<<playing_home_ns<<"\",\"submittedFrames\":"<<submitted
+     <<",\"cursorFrames\":"<<s.position_frames<<",\"started\":"<<((!held&&s.started)?"true":"false")<<",\"held\":"<<(held?"true":"false")
+     <<",\"clockReady\":"<<(valid?"true":"false")<<",\"samples\":"<<(decoder?decoder->received_samples():0)
+     <<",\"streamDone\":"<<((decoder&&decoder->done())?"true":"false")<<",\"ytExit\":"<<(decoder?decoder->yt_exit():0)<<",\"ffExit\":"<<(decoder?decoder->ff_exit():0)
+     <<",\"errorMs\":"<<s.phase_error_ms<<",\"peakErrorMs\":"<<s.peak_error_ms<<",\"muted\":"<<(s.muted?"true":"false")
+     <<",\"muteReason\":\""<<s.mute_reason<<"\",\"mutes\":"<<s.gate_mutes<<",\"liveGain\":"<<live_gain.load()<<",\"appliedGain\":"<<applied_gain
+     <<",\"traceMute\":"<<gate_trace_mute<<",\"trace\":\""<<gate_trace<<"\"}";
+    g_pipe->send(m.str(),true);
+    song_renderer->reset_peak();
+   }
    if(timeline_stats.recalibrations>previous_recalibrations){
-    std::cout<<"RECALIBRATED epoch="<<timeline_stats.calibration_epoch<<" offset="<<std::fixed<<std::setprecision(1)<<timeline_stats.offset_frames<<" frames\n";
+    std::cerr<<"RECALIBRATED epoch="<<timeline_stats.calibration_epoch<<" offset="<<std::fixed<<std::setprecision(1)<<timeline_stats.offset_frames<<" frames\n";
     previous_recalibrations=timeline_stats.recalibrations;
    }
    if(std::chrono::steady_clock::now()>=next_console){
-    std::cout<<"STATUS "<<std::fixed<<std::setprecision(0)<<std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count()<<"s"
+    std::cerr<<"STATUS "<<std::fixed<<std::setprecision(0)<<std::chrono::duration<double>(std::chrono::steady_clock::now()-begin).count()<<"s"
       <<" | clock="<<(valid?"ready":"waiting")<<" ("<<snap.accepted<<"/"<<snap.rejected<<")"
       <<" | timeline="<<(timeline_confidence.ready?"ready":timeline_confidence.reason)
       <<" | experimental="<<experimental_callbacks<<" fallback="<<fallback_callbacks
@@ -510,6 +646,9 @@ int main(int argc,char**argv){try{
  }
  detail.flush();
  if(!detail)throw std::runtime_error("Unable to flush diagnostic log");
- std::cout<<"DONE callbacks="<<callbacks<<" experimental="<<experimental_callbacks<<" fallback="<<fallback_callbacks<<" timeouts="<<timeoutTotal<<" | log="<<a.log<<"\n";
+ std::cerr<<"DONE callbacks="<<callbacks<<" experimental="<<experimental_callbacks<<" fallback="<<fallback_callbacks<<" timeouts="<<timeoutTotal<<" | log="<<a.log<<"\n";
+ if(g_pipe)g_pipe->flush();
  return 0;
- }catch(const std::exception&e){std::cerr<<"ERROR "<<e.what()<<"\n";return 1;}}
+ }catch(const std::exception&e){keep_failure(std::string("ERROR ")+e.what());std::cerr<<"ERROR "<<e.what()<<"\n";
+ if(g_pipe){g_pipe->send(std::string("{\"type\":\"error\",\"message\":\"")+nexus::pipe_escape(e.what())+"\"}");g_pipe->flush();}
+ return 1;}}
