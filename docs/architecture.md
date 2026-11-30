@@ -12,14 +12,14 @@
       | HTTP commands (TCP 32129)    | NCLK1 over UDP 48790
       | observations (TCP 32127) ^   |
       v                          |   |
- +------------- each Windows speaker PC ------------+
+ +------------- each speaker, Windows or Linux -----+
  |  adapter (Node) <-> renderer over its pipes      |
- |        -> renderer (C++, WASAPI) ----------------+
+ |        -> renderer (C++, WASAPI or ALSA) --------+
  |             <- yt-dlp + ffmpeg (audio source)    |
  +--------------------------------------------------+
 ```
 
-HOME and the clock server run on the Linux host. The speaker PCs run the client
+HOME and the clock server run on the Linux host. The speakers run the client
 scripts and the renderer from this repository. See [operations](operations.md).
 
 ## Who is responsible for what
@@ -43,9 +43,8 @@ phase-locked loop (PLL).
 3. **Monotonic time is local to the clock server's machine.** Clients learn the
    mapping over `NCLK1`. A host restart invalidates old values.
 4. **Unsupported commands fail.** They never report success.
-5. **The native client core stays platform independent.** WASAPI is the current
-   output. An ALSA output is [planned](roadmap.md). The Linux host is not a
-   speaker.
+5. **The native client core stays platform independent.** The outputs are WASAPI
+   on Windows and [ALSA](roadmap.md) on Linux. The Linux host is not a speaker.
 6. **Every speaker is a native client.** HOME refuses one that does not declare
    itself so.
 
@@ -91,6 +90,58 @@ code used.
 | `client/client-config.json` | Addresses, client IDs and the pinned `yt-dlp` for each system |
 
 Code that behaves the same on both systems goes in the shared folders.
+
+## Code layout
+
+One row for each source file in `home/` and `client/renderer/include/nexus/`.
+`pwsh scripts/check.ps1 -Only docs` fails when a file has no row or a row has no
+file. It does not check descriptions, so update a row when a file's job changes.
+
+### HOME
+
+| File | Owns |
+|---|---|
+| `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
+| `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
+| `home/home-backends.mjs` | Checks what a speaker adapter can do before a command is sent |
+| `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
+| `home/dispatch-queue.mjs` | Runs playback commands one at a time |
+| `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
+| `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
+| `home/ui/index.html` | Dashboard page |
+| `home/ui/app.js` | Dashboard behavior |
+| `home/ui/style.css` | Dashboard styles |
+
+Main parts of `home/server.mjs`, by name, to search for:
+
+| Part | Names |
+|---|---|
+| Pairing storage and speaker configuration | `Store`, `validate`, `selectedClients`, `leaderClient` |
+| Per-speaker volume, delay changes, next-song loading | `clientVolume`, `sendVolume`, `scheduleRetime`, `schedulePreload` |
+| Commands to speakers and their failures | `apiClient`, `queueDispatch`, `partial`, `groupFailure`, `retryStop` |
+| Playback state and start | `playback`, `currentPosition`, `state`, `emit`, `startPlayback`, `restartAt` |
+| Phone side (`yt-cast-receiver`) | `HomePlayer`, `HomePlaylistRequestHandler`, `receiver`, `pairing` |
+| Automatic next song | `naturalAdvance` |
+| HTTP routes, including speaker reports (`/api/observation`) and settings (`/api/clients`) | `server` |
+| Bringing a missing speaker into the running song | `keepGroupComplete` |
+
+### Shared renderer headers
+
+| File | Owns |
+|---|---|
+| `client/renderer/include/nexus/renderer_args.hpp` | The renderer's command line |
+| `client/renderer/include/nexus/pipe_protocol.hpp` | Format of the control protocol: parses commands, builds replies |
+| `client/renderer/include/nexus/pipe_link.hpp` | Moves protocol lines on separate read and write threads |
+| `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
+| `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
+| `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
+| `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
+| `client/renderer/include/nexus/sync.hpp` | Clock math: offset and rate estimate, phase error, drift controller |
+| `client/renderer/include/nexus/failure_log.hpp` | Failure file that survives a restart |
+| `client/renderer/include/nexus/playback_timeline.hpp` | Used on Windows: compares consumed frames with the audio stream clock |
+| `client/renderer/include/nexus/timeline_confidence.hpp` | Used on Windows: decides whether that comparison can be trusted |
+| `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |
+| `client/renderer/include/nexus/timestamp_alignment.hpp` | Used on Windows, for diagnostics only: aligns stream clock readings with local time |
 
 ## Adapter and renderer
 

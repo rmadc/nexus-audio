@@ -9,7 +9,7 @@ audio.
 
 | Question | File |
 |---|---|
-| How the parts fit together | `docs/architecture.md` |
+| How the parts fit together, which file owns what | `docs/architecture.md` |
 | Scope and next step | `docs/roadmap.md` |
 | Bugs and traps | `docs/known-issues.md` |
 | What is installed and running | `docs/operations.md` |
@@ -20,7 +20,7 @@ other documents win. Do not read it unless the task needs history.
 
 ## Commands
 
-- Checks: `pwsh scripts/check.ps1 [-Only node,renderer,clock]`. A pass does not
+- Checks: `pwsh scripts/check.ps1 [-Only docs,node,renderer,clock]`. A pass does not
   prove that audio, phone pairing or synchronization work.
 - Deploy a Linux service: `pwsh scripts/deploy.ps1 -Service clock|home -Target <ssh host>`
 - Install a speaker client: `pwsh scripts/deploy-client.ps1 -ClientId <id> [-Target <ssh host>] [-Rollback]`

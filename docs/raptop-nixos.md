@@ -92,7 +92,9 @@ saves the level at shutdown. Before the switch, `Speaker` and `Headphone` were a
 
 ## Order
 
-1. Apply the module (done).
+All three steps were done for `raptop` on 2026-11-30.
+
+1. Apply the module.
 2. Install the client: `pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop`.
    The first install before step 1 only copies files. After step 1, run it
    again or start the `nexus-adapter` service.

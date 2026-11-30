@@ -366,10 +366,6 @@ pairing.on('error',e=>{err=e.message;emit('pairing-error',{error:err});});
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const json=(res,status,obj)=>res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
 async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}return JSON.parse(text);}
-const html=await readFile(new URL('./ui/index.html',root));
-const css=await readFile(new URL('./ui/style.css',root));
-const js=await readFile(new URL('./ui/app.js',root));
-const nexusFavicon=await readFile(new URL('./ui/favicon-heart-32.png',root));
 // NEXUS_TRACK_METADATA_V4_2: independent public metadata lookup; not in playback loop.
 const trackInfoCache=new Map();
 async function getPublicTrackInfo(videoId){
@@ -416,12 +412,7 @@ const server=http.createServer(async(req,res)=>{
       'content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'"}).end(bytes);return;
   }
 
- if(req.method==='GET'&&req.url==='/favicon-heart-32.png'){res.writeHead(200,{'content-type':'image/png','cache-control':'public, max-age=3600'});res.end(nexusFavicon);return;}
-
  try{
-  if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'"}).end(html);return;}
-  if(req.method==='GET'&&req.url==='/style.css'){res.writeHead(200,{...headers,'content-type':'text/css'}).end(css);return;}
-  if(req.method==='GET'&&req.url==='/app.js'){res.writeHead(200,{...headers,'content-type':'text/javascript'}).end(js);return;}
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
   if(req.method==='GET'&&/^\/api\/log(\?after=\d+)?$/.test(req.url)){json(res,200,eventLog.since(Number(req.url.split('=')[1]||0)));return;}
   if(req.method==='GET'&&req.url==='/api/events'){

@@ -39,7 +39,7 @@ earlier states.
 | Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | Windows launcher and install scripts. Shared settings are in [`client/client-config.json`](client/client-config.json) |
 | Adapter | [`client/adapter/`](client/adapter/) | Each speaker PC, natively | Receives commands from HOME and controls the renderer. Windows and Linux |
 | Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. WASAPI on Windows, ALSA on Linux |
-| Linux client | [`client/linux/`](client/linux/) | A NixOS speaker, natively | Package, start script and installer. Not installed yet ([settings](docs/raptop-nixos.md)) |
+| Linux client | [`client/linux/`](client/linux/) | A NixOS speaker, natively | Package, start script and installer. Installed on one laptop from branch `linux-client`; judged in sync by ear, not measured ([operations](docs/operations.md#linux-speaker), [settings](docs/raptop-nixos.md)) |
 
 ## Check the code
 
@@ -58,6 +58,7 @@ pwsh scripts/check.ps1 -Only node,renderer
 
 | Check | What it covers |
 |---|---|
+| `docs` | Each source file in `home/` and the shared renderer headers has a row in [Code layout](docs/architecture.md#code-layout), and each row has a file |
 | `node` | HOME syntax check; Node tests with mocked clients |
 | `renderer` | Windows build of the renderer and its C++ tests |
 | `clock` | Docker build of the clock server |
