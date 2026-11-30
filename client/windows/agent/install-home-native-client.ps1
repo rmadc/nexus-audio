@@ -29,7 +29,9 @@ if($EnableLanFirewall){
 if($identity.User -ne $null -and $identity.Name -notmatch '\\'){throw 'Unexpected Windows identity'}
 # The interactive logon task is deliberate: WASAPI needs the user's audio desktop.
 $principal=New-ScheduledTaskPrincipal -UserId $identity.Name -LogonType Interactive -RunLevel Limited
-$settings=New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+# A speaker may be a laptop: Windows would otherwise not start the task on
+# battery and would stop it when the charger is unplugged.
+$settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 $trigger=New-ScheduledTaskTrigger -AtLogOn -User $identity.Name
 # Use a wrapper with absolute Node path. PATH and current folder aren't guaranteed in Task Scheduler.
 $launcher=Join-Path $Lab 'start-nexus-adapter.ps1'

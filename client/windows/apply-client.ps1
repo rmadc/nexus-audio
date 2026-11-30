@@ -133,6 +133,15 @@ if ($task -and $wantsAgent) {
   Start-ScheduledTask -TaskName $agentTask
   Write-Host "Restored $agentTask"
 }
+# A speaker may be a laptop: by default Windows does not start a task on battery
+# and stops it when the charger is unplugged.
+$adapterTask = Get-ScheduledTask -TaskName NexusNativeSyncAdapter
+if ($adapterTask.Settings.DisallowStartIfOnBatteries -or $adapterTask.Settings.StopIfGoingOnBatteries) {
+  $adapterTask.Settings.DisallowStartIfOnBatteries = $false
+  $adapterTask.Settings.StopIfGoingOnBatteries = $false
+  Set-ScheduledTask -InputObject $adapterTask | Out-Null
+  Write-Host 'Allowed the adapter task to run on battery'
+}
 $restartedAt = Get-Date
 Start-ScheduledTask -TaskName NexusNativeSyncAdapter
 # 4. The new adapter must listen and report ready: renderer present, yt-dlp and

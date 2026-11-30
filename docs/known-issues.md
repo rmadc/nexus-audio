@@ -154,6 +154,19 @@ State on 2026-11-29. Evidence is in the
     took 2.9-3.3 s, no faster than about 3.0 s measured with 2026.10.26 through
     the same renderer on INTEL, so the hoped-for 0.5 s was not seen. An install
     that failed on a locked renderer file is fixed.
+6d. **Output device changes stopped a speaker** (2026-11-30, THINKPAD:
+    headphones, remote desktop and standby). The renderer failed with
+    `0x88890004` (device invalidated) several times. The adapter task also ended
+    with result `0x8007042B`; why is unknown, and Task Scheduler history was
+    off. Changed, not yet deployed or tried with a real device change: the
+    renderer opens the device only after START, and opens the current default
+    device again when it is lost, stalls or stops being the default, then
+    rejoins the song. A preloaded renderer so holds no device (before, the
+    volume mixer showed two). The install now lets the task start and keep
+    running on battery. A muted start of the new renderer on INTEL stayed within
+    0.3 ms. The same change removes the renderer's 0.05 test ceiling: at HOME
+    level 100 a speaker had played at 5% of the song's amplitude, and now plays
+    it unchanged.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The agent asks the renderer to run for up

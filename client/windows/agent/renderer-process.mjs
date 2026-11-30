@@ -27,6 +27,8 @@ export class RendererProcess {
   let message;try{message=JSON.parse(line);}catch{return;}
   if(message.type==='hello'){if(message.protocol!==PROTOCOL){this.error=`Renderer protocol ${message.protocol}, expected ${PROTOCOL}`;this.kill();}}
   else if(message.type==='state')this.state=message;
+  // No output device for now: the renderer is reopening one, not stuck.
+  else if(message.type==='waitingForDevice'){if(this.advancedAt!==null)this.advancedAt=this.now();}
   else if(message.type==='error')this.error=String(message.message);
   else if(message.type==='telemetry'){
    if(message.submittedFrames>this.submitted){this.submitted=message.submittedFrames;this.advancedAt=this.now();}

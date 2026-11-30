@@ -95,7 +95,7 @@ export class Adapter {
   // Each renderer overwrites its log, so one that is still running keeps its own.
   const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
   const logFile=[this.logFile,this.logFile.replace(/\.log$/,'-b.log'),this.logFile.replace(/\.log$/,'-c.log')].find(f=>!used.includes(f));
-  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','0.05','--experimental-scheduler','--log',logFile,'--pipe'];
+  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','1','--experimental-scheduler','--log',logFile,'--pipe'];
   if(positionMs>0)args.push('--start-position-ms',String(positionMs));
   fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
   const renderer=this.spawnRenderer(args);renderer.logFile=logFile;
@@ -170,8 +170,8 @@ export class Adapter {
   if(action==='volume'){
    const vol=args.volume||{};
    if(typeof vol.level!=='number'||!Number.isFinite(vol.level)||vol.level<0||vol.level>100||typeof vol.muted!=='boolean')throw Error('Invalid volume');
-   // The renderer keeps its own 0.05 safety ceiling. HOME's 0..100 level maps
-   // only to a 0..1 multiplier.
+   // HOME's 0..100 level is the share of the song's own amplitude: 100 plays it
+   // unchanged.
    this.current.volume=vol.level/100;this.current.muted=vol.muted;
    const live=!!this.renderer?.alive;
    if(live)await this.obey('gain',{value:this.gain},2000);
