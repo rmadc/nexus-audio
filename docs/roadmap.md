@@ -115,8 +115,8 @@ fields it no longer writes. Not deployed; no real device change was tried.
    `yt-dlp` and the [NixOS settings](raptop-nixos.md). On `raptop`, from
    uncommitted files into a scratch folder: install, reinstall, rollback,
    rejection of a changed release and muted playback under a temporary service
-   worked. The whole deploy script has not run, and the settings are not
-   applied.
+   worked. The whole deploy script has not run. The settings were applied to
+   `raptop` on 2026-11-30.
 6. Add `raptop` to HOME, then listen.
 
 NixOS settings (the `audio` group, TCP 32129, packages, the service, no sleep)
