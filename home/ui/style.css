@@ -117,12 +117,7 @@ input:not([type=checkbox]),button,select{font-family:inherit}input:not([type=che
 .scope-stat span{white-space:nowrap}
 .sync-client-name{flex:1 1 85px;min-width:0;overflow:hidden;text-overflow:ellipsis;font-weight:700;color:#051720}
 .sync-drift-value{font:800 19px/1.3 Consolas,monospace;color:#0d584b;letter-spacing:.01em;font-variant-numeric:tabular-nums;text-align:right}
-.scope-stat[data-quality="warn"] .sync-drift-value{color:#583f0d}
-.scope-stat[data-quality="bad"] .sync-drift-value{color:#580d1c}
-.sync-status{font:700 11px Consolas,monospace;color:#111c25;min-width:67px;text-align:center}
-.scope-stat[data-quality="good"] .sync-status{color:#0d5839}
-.scope-stat[data-quality="warn"] .sync-status{color:#583f0d}
-.sync-clock{font:12px Consolas,monospace;color:#202e3c;text-align:right;min-width:65px}
+.sync-status{font:700 11px Consolas,monospace;color:#0d5839;min-width:67px;text-align:center}
 @media(max-width:650px){
  .client-control-legend{grid-template-columns:28px minmax(43px,1fr) 39px 91px 96px;gap:5px}
  .client{grid-template-columns:28px minmax(43px,1fr) 39px 91px 96px;gap:5px;min-height:64px}
@@ -138,7 +133,6 @@ input:not([type=checkbox]),button,select{font-family:inherit}input:not([type=che
  .sync-client-name{font-size:12px;flex-basis:66px}
  .sync-drift-value{font-size:17px}
  .sync-status{font-size:10px;min-width:48px}
- .sync-clock{font-size:11px;min-width:51px}
 }
 @media(max-width:380px){
  .client-control-legend{grid-template-columns:25px minmax(37px,1fr) 33px 79px 80px;gap:4px}
@@ -152,7 +146,6 @@ input:not([type=checkbox]),button,select{font-family:inherit}input:not([type=che
  .sync-client-name{font-size:11px;flex-basis:53px}
  .sync-drift-value{font-size:16px}
  .sync-status{min-width:43px;font-size:9px}
- .sync-clock{min-width:48px;font-size:10px}
 }
 
 /* NEXUS V4.2: distribute space to touch targets, not a giant blank name column. */

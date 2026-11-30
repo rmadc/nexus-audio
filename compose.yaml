@@ -25,8 +25,6 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       HOME_PORT: "32127"
-      NEXUS_NATIVE_CLIENT_IDS: INTEL,THINKPAD
-      NEXUS_M39_NATIVE_GROUP: "1"
       # Only for the dashboard's event list. Both services use host networking.
       NEXUS_CLOCK_PROBE: 127.0.0.1:48790
     volumes:

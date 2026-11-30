@@ -10,10 +10,6 @@ param(
 $ErrorActionPreference = 'Stop'
 $managed = 'home-v2-adapter.mjs', 'renderer-process.mjs', 'start-nexus-adapter.ps1',
   'client.json', 'yt-dlp.txt', 'nexus-live-wasapi.exe', 'installed.json'
-# Files of the earlier PowerShell agent. An install disables its task and leaves
-# them in place, so that a rollback has everything it needs.
-$agentFiles = 'nexus-agent.ps1', 'nexus-agent-command.ps1', 'play-youtube-stream.ps1'
-$agentTask = 'NexusNativeSyncAgent'
 $backups = Join-Path $Lab 'nexus-backups'
 if (!(Test-Path -LiteralPath $Lab -PathType Container)) { throw "No client folder: $Lab" }
 
@@ -56,10 +52,6 @@ if ($Rollback) {
     # Older backups lack the renderer. Keep it rather than leave none.
     elseif ($name -ne 'nexus-live-wasapi.exe' -and (Test-Path -LiteralPath $target)) { Remove-Item -LiteralPath $target }
   }
-  foreach ($name in $agentFiles) {
-    $saved = Join-Path $backup.FullName $name
-    if (Test-Path -LiteralPath $saved) { Copy-Item -LiteralPath $saved -Destination (Join-Path $Lab $name) -Force }
-  }
   Rename-Item -LiteralPath $backup.FullName -NewName "$($backup.Name)-restored"
   Write-Host "Restored the files saved at $($backup.Name)"
 } else {
@@ -90,7 +82,7 @@ if ($Rollback) {
   # 2. Save what is about to be replaced, then copy and verify.
   $saveTo = Join-Path $backups (Get-Date -Format 'yyyyMMdd-HHmmssfff')
   New-Item -ItemType Directory -Path $saveTo -Force | Out-Null
-  foreach ($name in @($managed) + $agentFiles) {
+  foreach ($name in @($managed)) {
     $current = Get-InstallPath $name
     if (Test-Path -LiteralPath $current) { Copy-Item -LiteralPath $current -Destination $saveTo }
   }
@@ -119,20 +111,6 @@ if ($Rollback) {
 }
 
 if ($NoRestart) { return }
-# 3. The agent is part of the setup only before the pipe design.
-$wantsAgent = !(Test-Path -LiteralPath (Join-Path $Lab 'renderer-process.mjs'))
-$task = Get-ScheduledTask -TaskName $agentTask -ErrorAction SilentlyContinue
-if ($task -and !$wantsAgent) {
-  Stop-ScheduledTask -TaskName $agentTask
-  Disable-ScheduledTask -TaskName $agentTask | Out-Null
-  Stop-Matching 'powershell.exe' '*nexus-agent.ps1*' 'the old agent'
-  Write-Host "Disabled $agentTask"
-}
-if ($task -and $wantsAgent) {
-  Enable-ScheduledTask -TaskName $agentTask | Out-Null
-  Start-ScheduledTask -TaskName $agentTask
-  Write-Host "Restored $agentTask"
-}
 # A speaker may be a laptop: by default Windows does not start a task on battery
 # and stops it when the charger is unplugged.
 $adapterTask = Get-ScheduledTask -TaskName NexusNativeSyncAdapter
@@ -145,7 +123,7 @@ if ($adapterTask.Settings.DisallowStartIfOnBatteries -or $adapterTask.Settings.S
 }
 $restartedAt = Get-Date
 Start-ScheduledTask -TaskName NexusNativeSyncAdapter
-# 4. The new adapter must listen and report ready: renderer present, yt-dlp and
+# 3. The new adapter must listen and report ready: renderer present, yt-dlp and
 # ffmpeg found, and the audio device opens from its desktop session.
 $problem = 'No new adapter process listens on 32129'
 for ($try = 0; $try -lt 25; $try++) {
