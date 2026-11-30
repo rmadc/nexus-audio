@@ -1,8 +1,8 @@
 # Operations: the installed setup
 
 HOME, the clock server and the speakers' client files come from this repository.
-The speaker folders also still hold files from the earlier **lab
-installation**. Inspect the machines before relying on this document.
+The speaker folders began as an earlier **lab installation**. Inspect the
+machines before relying on this document.
 
 ## Machines
 
@@ -28,9 +28,18 @@ server. It is kept for now.
 
 - Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
   `client.json` and the renderer `bin\nexus-live-wasapi.exe` come from this
-  repository. `installed.json` records the commit and hashes. The other files
-  there are still from the lab. `deploy-client.ps1` builds the renderer on the
-  PC that runs it, so that PC needs CMake and the MSVC build tools.
+  repository. `installed.json` records the commit and hashes.
+  `deploy-client.ps1` builds the renderer on the PC that runs it, so that PC
+  needs CMake and the MSVC build tools.
+- On 2026-11-30 the lab files, old renderer builds, all but the two newest
+  backups and, on THINKPAD, all but the two newest folders in
+  `~\nexus-audio\client-releases\` were moved, not deleted, into the folder
+  `archive-20261130` there; its `MOVED.txt` lists them. Both adapters answered
+  `/status` afterwards; no new playback was checked. Installs do not remove old
+  backups or release folders. On THINKPAD, `nexus-trigger-receiver.ps1` and a
+  request file stay for the old lab task `NexusNativeSyncPlay`. That task, and
+  `Nexus MPV Lab ThinkPad`, which runs from another folder, were left as they
+  were.
 - One scheduled task, `NexusNativeSyncAdapter`, runs in the interactive session
   and starts at logon. The adapter runs the renderer and controls it through its
   pipes. The earlier `NexusNativeSyncAgent` task is disabled by the install; its
@@ -153,7 +162,11 @@ pwsh scripts/deploy.ps1 -Service clock -Target octoprint
 For either service, the script builds `release/nexus-<service>/` from the commit
 and copies it to `~/nexus-audio/releases/<service>/<commit>/` with `COMMIT` and
 `FILES.sha256`. It checks the hashes on the host, restarts only that service and
-adds a line to `~/nexus-audio/deployments.log`. Do not edit files on the host.
+adds a line to `~/nexus-audio/deployments.log`. It then deletes that service's
+older release folders and images, keeping the two newest commits in that log
+(`scripts/prune-releases.sh`). Volumes and other containers are not touched. The
+clock still runs from the older layout `releases/<commit>/`, which this does not
+remove. Do not edit files on the host.
 To roll back, check out an earlier commit that contains the script and run it
 again.
 
