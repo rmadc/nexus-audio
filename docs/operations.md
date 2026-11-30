@@ -93,7 +93,7 @@ running renderer, then restarts the adapter task.
 
 HOME `4a454bd`, without the browser code, was deployed on 2026-11-30. The
 previous release on the host is `cb2ccef`. HOME was healthy and both adapters
-were idle afterwards; playback was not yet tried.
+were idle afterwards. The user then reported that all works.
 
 Installed on 2026-11-30: both speakers at `bc3b817`; both adapters reported
 ready. No playback or device change was tried afterwards. The first try, at
