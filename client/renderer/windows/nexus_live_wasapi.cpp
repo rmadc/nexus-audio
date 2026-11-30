@@ -17,7 +17,7 @@
 #include "nexus/timestamp_alignment.hpp"
 #include "nexus/experimental_scheduler.hpp"
 #include <atomic>
-#include "pipe_link.hpp"
+#include "pipe_io.hpp"
 #include <deque>
 #include <csignal>
 #include <cmath>
@@ -37,6 +37,8 @@
 #include "nexus/continuous_song_renderer.hpp"
 #include "nexus/pipe_playback.hpp"
 #include "nexus/stream_start.hpp"
+#include "nexus/failure_log.hpp"
+#include "stream_decoder.hpp"
 #include <vector>
 #include <thread>
 #include <memory>
@@ -74,123 +76,6 @@ std::string endpoint_name(IMMDevice* dev){
  }
  PropVariantClear(&value);return out;
 }
-// Direct binary Windows pipes: yt-dlp owns all YouTube network I/O and writes
-// compressed audio to FFmpeg stdin; FFmpeg only decodes stdin to float PCM.
-// No shell, temporary audio files, or HTTP requests from FFmpeg.
-// Failures are appended to a file that a new start does not overwrite. The
-// renderer runs in a hidden window, so standard error would be lost.
-static std::string g_failure_log;
-static void keep_failure(const std::string& text){
-  if(g_failure_log.empty())return;
-  SYSTEMTIME t{};GetLocalTime(&t);char stamp[32]{};
-  sprintf_s(stamp,"%04d-%02d-%02dT%02d:%02d:%02d.%03d",t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,t.wMilliseconds);
-  std::ofstream file(g_failure_log,std::ios::app);file<<stamp<<' '<<text<<'\n';
-}
-static HANDLE child_job(){
-  static HANDLE job=[]{
-    HANDLE created=CreateJobObjectW(nullptr,nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if(created)SetInformationJobObject(created,JobObjectExtendedLimitInformation,&limits,sizeof(limits));
-    return created;
-  }();
-  return job;
-}
-class StreamDecoder {
- public:
-  StreamDecoder(nexus::StreamingPcm& output,const std::string& track,bool visionos=true):buffer_(output){
-    if(track.find('"')!=std::string::npos || track.find('\n')!=std::string::npos || track.find('\r')!=std::string::npos)
-      throw std::runtime_error("Invalid track argument");
-    SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
-    HANDLE download_read=nullptr,download_write=nullptr,pcm_read=nullptr,pcm_write=nullptr;
-    if(!CreatePipe(&download_read,&download_write,&sa,0))throw std::runtime_error("yt-dlp pipe creation failed");
-    if(!CreatePipe(&pcm_read,&pcm_write,&sa,0)){
-      CloseHandle(download_read);CloseHandle(download_write);throw std::runtime_error("FFmpeg pipe creation failed");
-    }
-    SetHandleInformation(download_write,HANDLE_FLAG_INHERIT,0); // fixed below during spawn
-    SetHandleInformation(pcm_read,HANDLE_FLAG_INHERIT,0);
-    // Explicit STARTF_USESTDHANDLES requires inheritable children handles.
-    SetHandleInformation(download_write,HANDLE_FLAG_INHERIT,HANDLE_FLAG_INHERIT);
-    // yt-dlp and ffmpeg write their errors straight into the failure file.
-    HANDLE child_errors=g_failure_log.empty()?INVALID_HANDLE_VALUE:CreateFileA(g_failure_log.c_str(),FILE_APPEND_DATA,
-        FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-    struct CloseErrors{HANDLE h;~CloseErrors(){if(h!=INVALID_HANDLE_VALUE)CloseHandle(h);}} close_errors{child_errors};
-    auto spawn=[child_errors](const std::string& command,HANDLE in,HANDLE out,PROCESS_INFORMATION& pi){
-      STARTUPINFOA si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;
-      si.hStdInput=in;si.hStdOutput=out;si.hStdError=child_errors!=INVALID_HANDLE_VALUE?child_errors:GetStdHandle(STD_ERROR_HANDLE);
-      std::vector<char> cmd(command.begin(),command.end());cmd.push_back('\0');
-      // Suspended until it is in the job, so it cannot start a process outside it.
-      if(!CreateProcessA(nullptr,cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED,nullptr,nullptr,&si,&pi))return FALSE;
-      if(child_job())AssignProcessToJobObject(child_job(),pi.hProcess);
-      ResumeThread(pi.hThread);
-      return TRUE;
-    };
-    PROCESS_INFORMATION y{},f{};
-    const auto url=track.size()==11 && track.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos
-      ? "https://www.youtube.com/watch?v="+track : track;
-    // -o - emits media bytes on stdout progressively, not a completed file.
-    // --no-simulate and -f audio-only ensure an actual download, not URLs.
-    // The default clients start slower; some versions also add a 5 s ad wait.
-    const std::string client=visionos?" --extractor-args youtube:player_client=visionos":"";
-    std::string yt="yt-dlp --no-playlist --no-warnings --quiet"+client+" -f \"bestaudio\" -o - \""+url+"\"";
-    HANDLE no_input=CreateFileA("NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
-    bool y_ok=spawn(yt,no_input,download_write,y);
-    if(no_input!=INVALID_HANDLE_VALUE)CloseHandle(no_input);
-    CloseHandle(download_write);download_write=nullptr;
-    if(y_ok){
-      // Never pass signed media URLs to FFmpeg: input is solely pipe:0.
-      std::string ff="ffmpeg -hide_banner -loglevel error -nostdin -i pipe:0 -vn -f f32le -acodec pcm_f32le -ac 1 -ar 48000 pipe:1";
-      bool f_ok=spawn(ff,download_read,pcm_write,f);
-      CloseHandle(download_read);download_read=nullptr;
-      CloseHandle(pcm_write);pcm_write=nullptr;
-      if(f_ok){
-        yt_process_=y.hProcess;CloseHandle(y.hThread);
-        ff_process_=f.hProcess;CloseHandle(f.hThread);
-        reader_=pcm_read;
-        worker_=std::thread([this]{read_loop();});
-        return;
-      }
-      TerminateProcess(y.hProcess,1);CloseHandle(y.hProcess);CloseHandle(y.hThread);
-    }
-    if(download_read)CloseHandle(download_read);
-    if(pcm_read)CloseHandle(pcm_read);
-    if(pcm_write)CloseHandle(pcm_write);
-    throw std::runtime_error(y_ok?"FFmpeg process launch failed":"yt-dlp process launch failed");
-  }
-  ~StreamDecoder(){
-    if(yt_process_)TerminateProcess(yt_process_,0);
-    if(ff_process_)TerminateProcess(ff_process_,0);
-    if(reader_)CancelIoEx(reader_,nullptr);
-    if(worker_.joinable())worker_.join();
-    if(reader_)CloseHandle(reader_);
-    if(yt_process_)CloseHandle(yt_process_);
-    if(ff_process_)CloseHandle(ff_process_);
-    buffer_.finish();
-  }
-  bool done() const{return done_.load();}
-  uint64_t received_samples() const{return received_.load();}
-  bool failed_early()const{return done()&&received_samples()==0;}
-  DWORD yt_exit()const {DWORD x=STILL_ACTIVE;if(yt_process_)GetExitCodeProcess(yt_process_,&x);return x;}
-  DWORD ff_exit()const {DWORD x=STILL_ACTIVE;if(ff_process_)GetExitCodeProcess(ff_process_,&x);return x;}
- private:
-  void read_loop(){
-    std::vector<float> floats(8194);
-    std::array<unsigned char,4> leftover{};unsigned carry=0;
-    while(true){
-      std::array<unsigned char,32768> chunk{};DWORD n=0;
-      if(!ReadFile(reader_,chunk.data(),static_cast<DWORD>(chunk.size()),&n,nullptr)||n==0)break;
-      size_t i=0,count=0;
-      if(carry){while(carry<4&&i<n)leftover[carry++]=chunk[i++];
-        if(carry==4){float x;std::memcpy(&x,leftover.data(),4);floats[count++]=x;carry=0;}}
-      while(i+4<=n){float x;std::memcpy(&x,chunk.data()+i,4);floats[count++]=x;i+=4;}
-      while(i<n)leftover[carry++]=chunk[i++];
-      buffer_.append(floats.data(),count);received_+=count;
-    }
-    buffer_.finish();done_=true;
-  }
-  nexus::StreamingPcm& buffer_;HANDLE reader_=nullptr,yt_process_=nullptr,ff_process_=nullptr;
-  std::thread worker_;std::atomic<bool> done_{false};std::atomic<uint64_t> received_{0};
-};
 struct Args {std::string host;int port=48790,seconds=30;double volume=0.02;bool silent=false,experimental=false,pulse=false;bool pipe=false,probe=false;std::string log,song,stream_track;int64_t song_start_id=-1, start_home_ns=-1, start_position_ms=0;};
 Args args(int argc,char** argv){Args a;for(int i=1;i<argc;i++){
  std::string k=argv[i];if(k=="--help"){std::cerr<<"nexus-live-wasapi --host HOME_IP [--port 48790] [--seconds 30] [--volume 0.02] [--silent] [--shared-pulse] [--song SONG.f32] [--stream-track YOUTUBE_ID_OR_URL] [--song-start-id N] [--experimental-scheduler] [--log PATH]\n";std::exit(0);}
@@ -246,9 +131,8 @@ int main(int argc,char**argv){try{
   sprintf_s(filename,"nexus-m20-%s-%04d%02d%02d-%02d%02d%02d.log",machine.c_str(),now.wYear,now.wMonth,now.wDay,now.wHour,now.wMinute,now.wSecond);
   a.log=filename;
  }
- const auto folder=a.log.find_last_of("\\/");
- g_failure_log=(folder==std::string::npos?std::string():a.log.substr(0,folder+1))+"renderer-errors.log";
- if(!a.stream_track.empty())keep_failure("loading track="+a.stream_track);
+  nexus::use_failure_log_beside(a.log);
+ if(!a.stream_track.empty())nexus::keep_failure("loading track="+a.stream_track);
  std::ofstream detail(a.log,std::ios::out|std::ios::trunc);
  if(!detail)throw std::runtime_error("Cannot open diagnostic log: "+a.log);
  detail.exceptions(std::ios::badbit);
@@ -265,14 +149,14 @@ uint64_t callbacks=0,staleCallbacks=0,timeoutTotal=0;
  std::cerr<<"NEXUS M27 "<<machine<<" | detailed log: "<<a.log<<"\n";
  nexus::StreamingPcm streaming_pcm;
  std::unique_ptr<StreamDecoder> decoder;
- if(!a.stream_track.empty())decoder=std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track);
+ if(!a.stream_track.empty())decoder=std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,true,nexus::failure_log);
  std::unique_ptr<nexus::ContinuousSongRenderer> song_renderer;
  // Streaming always prepares the decoder BEFORE a shared HOME playback epoch is
  // committed. Nobody can claim READY until real decoded samples exist.
  uint64_t start_command_id=0;
  if(decoder){
-   const auto make=[&](bool visionos){return std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,visionos);};
-   if(!nexus::prebuffer_stream(decoder,streaming_pcm,make,keep_failure,g_pipe,run,a.start_position_ms,detail))return 0;
+   const auto make=[&](bool visionos){return std::make_unique<StreamDecoder>(streaming_pcm,a.stream_track,visionos,nexus::failure_log);};
+   if(!nexus::prebuffer_stream(decoder,streaming_pcm,make,nexus::keep_failure,g_pipe,run,a.start_position_ms,detail))return 0;
    if(a.pipe){
      // Ready means decoded and with a usable clock, so a start can be honoured.
      nexus::PipeCommand start;
@@ -579,7 +463,7 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
  detail<<"AUDIO_REOPEN reason=default-device-changed\n";detail.flush();
  }catch(const AudioError& lost){
   if(!can_reopen||!device_lost(lost.hr))throw;
-  if(!waiting_logged){keep_failure(std::string("audio output lost, reopening: ")+lost.what());detail<<"AUDIO_REOPEN reason=\""<<lost.what()<<"\"\n";detail.flush();waiting_logged=true;}
+  if(!waiting_logged){nexus::keep_failure(std::string("audio output lost, reopening: ")+lost.what());detail<<"AUDIO_REOPEN reason=\""<<lost.what()<<"\"\n";detail.flush();waiting_logged=true;}
   // Commands still work without a device, and the adapter is told we are alive.
   reply_to_start();
   if(g_pipe){
@@ -602,6 +486,6 @@ while(run && std::chrono::steady_clock::now()-begin<std::chrono::seconds(a.secon
  std::cerr<<"DONE callbacks="<<callbacks<<" experimental="<<experimental_callbacks<<" fallback="<<fallback_callbacks<<" timeouts="<<timeoutTotal<<" | log="<<a.log<<"\n";
  if(g_pipe)g_pipe->flush();
  return 0;
- }catch(const std::exception&e){keep_failure(std::string("ERROR ")+e.what());std::cerr<<"ERROR "<<e.what()<<"\n";
+ }catch(const std::exception&e){nexus::keep_failure(std::string("ERROR ")+e.what());std::cerr<<"ERROR "<<e.what()<<"\n";
  if(g_pipe){g_pipe->send(std::string("{\"type\":\"error\",\"message\":\"")+nexus::pipe_escape(e.what())+"\"}");g_pipe->flush();}
  return 1;}}

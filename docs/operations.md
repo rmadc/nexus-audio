@@ -58,7 +58,7 @@ server. It is kept for now.
   then reported ready; no playback was tried after the removal.
 - `ffmpeg` comes from WinGet and must be on the task's `PATH`. `yt-dlp` is the
   unpacked official build pinned by version and checksum in
-  `client/windows/client-config.json`. The install unpacks it under `tools\`
+  `client/client-config.json`. The install unpacks it under `tools\`
   and the adapter puts it first on the renderer's `PATH`. A WinGet `yt-dlp` is
   only the fallback. To update, change the version and checksum, then deploy.
   A newer version can add delays: measure a start after updating.
@@ -69,7 +69,7 @@ server. It is kept for now.
   exits are in `logs\m43-adapter.log`.
 
 The HOME address, clock host and known client IDs are in
-`client/windows/client-config.json`. Install the current commit, on INTEL:
+`client/client-config.json`. Install the current commit, on INTEL:
 
 ```powershell
 pwsh scripts/deploy-client.ps1 -ClientId INTEL

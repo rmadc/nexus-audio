@@ -1,5 +1,5 @@
-// The Linux side of the audio source, with the same behaviour as StreamDecoder in
-// windows/nexus_live_wasapi.cpp: yt-dlp owns all YouTube network I/O and writes
+// The Linux side of the audio source, with the same behaviour as
+// windows/stream_decoder.hpp: yt-dlp owns all YouTube network I/O and writes
 // compressed audio to FFmpeg, which only decodes it to mono 48 kHz float PCM.
 // No shell, temporary audio files, or HTTP requests from FFmpeg.
 #pragma once

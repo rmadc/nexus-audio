@@ -6,7 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
-#include "pipe_link.hpp"
+#include "pipe_io.hpp"
 #include "stream_decoder.hpp"
 
 #define CHECK(condition) do { if (!(condition)) { \

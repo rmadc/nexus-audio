@@ -1,11 +1,16 @@
-// The Windows side of the control protocol (see nexus/pipe_protocol.hpp). One
+// The renderer's end of the control protocol (see nexus/pipe_protocol.hpp). One
 // thread reads commands and one writes, so the audio thread never waits for the
 // adapter. When standard input closes, the adapter is gone and the renderer ends.
+//
+// Io carries the bytes and is the only part that differs between systems (see
+// windows/pipe_io.hpp and linux/pipe_io.hpp):
+//   long read(char* data, size_t size);         // 0 or less: input has ended
+//   long write(const char* data, size_t size);  // 0 or less: output is broken
 #pragma once
-#include <windows.h>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
 #include <mutex>
 #include <string>
@@ -13,15 +18,16 @@
 #include <utility>
 #include "nexus/pipe_protocol.hpp"
 
-class PipeLink {
+namespace nexus {
+
+template <class Io>
+class BasicPipeLink {
  public:
-  explicit PipeLink(std::atomic<bool>& run) : run_(run) {
-    in_ = GetStdHandle(STD_INPUT_HANDLE);
-    out_ = GetStdHandle(STD_OUTPUT_HANDLE);
-    // yt-dlp and ffmpeg must not inherit the command or reply pipe.
-    SetHandleInformation(in_, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(out_, HANDLE_FLAG_INHERIT, 0);
-    send("{\"type\":\"hello\",\"protocol\":" + std::to_string(nexus::pipe_protocol_version) + "}");
+  // `io_arguments` go to Io's constructor.
+  template <class... Arguments>
+  explicit BasicPipeLink(std::atomic<bool>& run, Arguments&&... io_arguments)
+      : run_(run), io_(std::forward<Arguments>(io_arguments)...) {
+    send("{\"type\":\"hello\",\"protocol\":" + std::to_string(pipe_protocol_version) + "}");
     // Both threads can be blocked in a pipe call at exit, so the object is
     // never destroyed and they are not joined.
     std::thread([this] { read_loop(); }).detach();
@@ -37,7 +43,7 @@ class PipeLink {
   }
 
   // The next start or hold; the caller replies once it has applied it.
-  bool take(nexus::PipeCommand& command) {
+  bool take(PipeCommand& command) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (transport_.empty()) return false;
     command = transport_.front();
@@ -69,13 +75,14 @@ class PipeLink {
         outgoing_.pop_front();
         writing_ = true;
       }
-      DWORD done = 0, offset = 0;
+      size_t offset = 0;
       while (offset < line.size()) {
-        if (!WriteFile(out_, line.data() + offset, static_cast<DWORD>(line.size() - offset), &done, nullptr) || !done) {
+        const long done = io_.write(line.data() + offset, line.size() - offset);
+        if (done <= 0) {
           run_ = false;
           break;
         }
-        offset += done;
+        offset += static_cast<size_t>(done);
       }
       std::lock_guard<std::mutex> lock(mutex_);
       writing_ = false;
@@ -85,30 +92,32 @@ class PipeLink {
   void read_loop() {
     std::string pending;
     char chunk[512];
-    DWORD count = 0;
-    while (ReadFile(in_, chunk, sizeof(chunk), &count, nullptr) && count) {
-      pending.append(chunk, count);
+    for (;;) {
+      const long count = io_.read(chunk, sizeof(chunk));
+      if (count <= 0) break;
+      pending.append(chunk, static_cast<size_t>(count));
       size_t end;
       while ((end = pending.find('\n')) != std::string::npos) {
         std::string line = pending.substr(0, end);
         pending.erase(0, end + 1);
         if (!line.empty() && line.back() == '\r') line.pop_back();
-        if (!line.empty()) accept(nexus::parse_pipe_command(line));
+        if (!line.empty()) accept(parse_pipe_command(line));
       }
       if (pending.size() > 4096) pending.clear();
     }
     run_ = false;
   }
 
-  void accept(const nexus::PipeCommand& command) {
-    using Type = nexus::PipeCommand::Type;
+  // Gain and quit act at once; start and hold wait for the audio thread.
+  void accept(const PipeCommand& command) {
+    using Type = PipeCommand::Type;
     if (command.type == Type::Invalid) {
-      send(nexus::pipe_reply(command.id, command.error));
+      send(pipe_reply(command.id, command.error));
     } else if (command.type == Type::Gain) {
       gain_.store(command.gain);
-      send(nexus::pipe_reply(command.id));
+      send(pipe_reply(command.id));
     } else if (command.type == Type::Quit) {
-      send(nexus::pipe_reply(command.id));
+      send(pipe_reply(command.id));
       run_ = false;
     } else {
       std::lock_guard<std::mutex> lock(mutex_);
@@ -117,11 +126,13 @@ class PipeLink {
   }
 
   std::atomic<bool>& run_;
-  HANDLE in_ = nullptr, out_ = nullptr;
+  Io io_;
   std::mutex mutex_;
   std::condition_variable wake_;
   std::deque<std::string> outgoing_;
-  std::deque<nexus::PipeCommand> transport_;
+  std::deque<PipeCommand> transport_;
   std::atomic<double> gain_{1.0};
   bool writing_ = false;
 };
+
+}  // namespace nexus

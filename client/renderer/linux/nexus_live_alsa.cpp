@@ -20,10 +20,11 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "nexus/failure_log.hpp"
 #include "nexus/live_clock.hpp"
 #include "nexus/pipe_playback.hpp"
 #include "nexus/stream_start.hpp"
-#include "pipe_link.hpp"
+#include "pipe_io.hpp"
 #include "stream_decoder.hpp"
 
 namespace {
@@ -33,22 +34,6 @@ void on_stop(int) { run = false; }
 constexpr unsigned rate = 48000, channels = 2;
 // About 10 ms per wake-up and 40 ms queued.
 constexpr snd_pcm_uframes_t wanted_period = 480, wanted_buffer = 1920;
-
-// Failures are appended to a file that a new start does not overwrite.
-std::string failure_log;
-void keep_failure(const std::string& text) {
-  if (failure_log.empty()) return;
-  const auto now = std::chrono::system_clock::now();
-  const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
-  const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
-  std::tm local{};
-  localtime_r(&seconds, &local);
-  char stamp[40]{};
-  std::snprintf(stamp, sizeof(stamp), "%04d-%02d-%02dT%02d:%02d:%02d.%03d", local.tm_year + 1900,
-                local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min, local.tm_sec, static_cast<int>(ms));
-  std::ofstream file(failure_log, std::ios::app);
-  file << stamp << ' ' << text << '\n';
-}
 
 struct AlsaError : std::runtime_error {
   AlsaError(const char* what, int code) : std::runtime_error(std::string(what) + ": " + snd_strerror(code)) {}
@@ -154,9 +139,8 @@ int render(const Args& a) {
   adapter = new PipeLink(run);
   char machine[256]{};
   gethostname(machine, sizeof(machine) - 1);
-  const auto folder = a.log.find_last_of('/');
-  failure_log = (folder == std::string::npos ? std::string() : a.log.substr(0, folder + 1)) + "renderer-errors.log";
-  keep_failure("loading track=" + a.stream_track);
+  nexus::use_failure_log_beside(a.log);
+  nexus::keep_failure("loading track=" + a.stream_track);
   std::ofstream detail(a.log, std::ios::out | std::ios::trunc);
   if (!detail) throw std::runtime_error("Cannot open diagnostic log: " + a.log);
   detail.exceptions(std::ios::badbit);
@@ -166,10 +150,10 @@ int render(const Args& a) {
   net.start();
   nexus::StreamingPcm pcm;
   const auto make = [&](bool visionos) {
-    return std::make_unique<StreamDecoder>(pcm, a.stream_track, visionos, failure_log);
+    return std::make_unique<StreamDecoder>(pcm, a.stream_track, visionos, nexus::failure_log);
   };
   auto decoder = make(true);
-  if (!nexus::prebuffer_stream(decoder, pcm, make, keep_failure, adapter, run, a.start_position_ms, detail)) return 0;
+  if (!nexus::prebuffer_stream(decoder, pcm, make, nexus::keep_failure, adapter, run, a.start_position_ms, detail)) return 0;
   nexus::PipeCommand start;
   if (!nexus::wait_for_start(*adapter, *decoder, net, run, a.seconds, start)) return 0;
   detail << "START_COMMITTED absoluteHomeNs=" << start.home_ns << "\n";
@@ -283,7 +267,7 @@ int render(const Args& a) {
       // A device that never opened is a configuration fault, not a lost one.
       if (!opened) throw;
       if (!waiting_logged) {
-        keep_failure(std::string("audio output lost, reopening: ") + lost.what());
+        nexus::keep_failure(std::string("audio output lost, reopening: ") + lost.what());
         detail << "AUDIO_REOPEN reason=\"" << lost.what() << "\"\n";
         detail.flush();
         waiting_logged = true;
@@ -316,7 +300,7 @@ int main(int argc, char** argv) {
     std::signal(SIGTERM, on_stop);
     return render(a);
   } catch (const std::exception& e) {
-    keep_failure(std::string("ERROR ") + e.what());
+    nexus::keep_failure(std::string("ERROR ") + e.what());
     std::cerr << "ERROR " << e.what() << "\n";
     if (adapter) {
       adapter->send(std::string("{\"type\":\"error\",\"message\":\"") + nexus::pipe_escape(e.what()) + "\"}");

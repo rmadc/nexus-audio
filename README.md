@@ -19,7 +19,7 @@ Limits of this release:
   pinned). The PC that deploys needs PowerShell 7, CMake and the MSVC build
   tools.
 - **One network is built in.** Addresses and client IDs are in
-  `client/windows/client-config.json` and `home/home-config.example.json`.
+  `client/client-config.json` and `home/home-config.example.json`.
 - **Rollback** was not run on a speaker, and not across the current adapter and
   renderer design. A reboot of the Linux host is untested.
 - **Not confirmed on speakers:** automatic next song, speakers stopping after
