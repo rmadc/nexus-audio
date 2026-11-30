@@ -43,8 +43,14 @@ Import first, then change one thing at a time and measure it.
     played at least twice longer.
   - Wanted: keep liked and playlist songs cached. In five casts on 2026-11-30
     from different places, `listId` was the same `RQ…` value, so it does not
-    name the source playlist. No field name showed a like. The values of
-    `params`, `playerParams`, `videoEntry` and `eventDetails` were not read. Options,
+    name the source playlist. In a second run,
+    `videoEntry.sourceContainerPlaylistId` held a `PL…` playlist ID for the cast
+    from the user's own playlist (taken to be the first, by the requested order).
+    The three other casts, including the one asked for from Liked music, had no
+    such value. No like status was seen in `params`, `playerParams`,
+    `videoEntry` or `eventDetails`; some of their values are opaque. One cast of
+    each kind. So a cast can name a source playlist, but likes need another
+    source. Options for them,
     later: links to public or unlisted playlists, then read-only sign-in through
     the YouTube Data API (its token stays out of the repository). Not browser
     cookies: they give broad account access. Downloading these before a first
