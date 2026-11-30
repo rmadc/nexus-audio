@@ -38,6 +38,15 @@ Import first, then change one thing at a time and measure it.
   one starts sooner. First measure how much sooner a local file prepares.
   Undecided: one cache on each speaker, or one shared cache on the Pi. A Pi
   cache must not make HOME send audio.
+  - Proposed policy: first, with no account access, cache every played song
+    under a size limit, delete the least recently played first, and keep songs
+    played at least twice longer.
+  - Wanted: keep liked and playlist songs cached. HOME's code showed no like or
+    playlist handling in a search; what the cast reports is unchecked. Options,
+    later: links to public or unlisted playlists, then read-only sign-in through
+    the YouTube Data API (its token stays out of the repository). Not browser
+    cookies: they give broad account access. Downloading these before a first
+    play would need a background job.
 
 ## Later, if wanted
 
