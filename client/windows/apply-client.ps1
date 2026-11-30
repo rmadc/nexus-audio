@@ -139,7 +139,8 @@ $adapterTask = Get-ScheduledTask -TaskName NexusNativeSyncAdapter
 if ($adapterTask.Settings.DisallowStartIfOnBatteries -or $adapterTask.Settings.StopIfGoingOnBatteries) {
   $adapterTask.Settings.DisallowStartIfOnBatteries = $false
   $adapterTask.Settings.StopIfGoingOnBatteries = $false
-  Set-ScheduledTask -InputObject $adapterTask | Out-Null
+  # Only the settings: passing the whole task fails on its account name.
+  Set-ScheduledTask -TaskName NexusNativeSyncAdapter -Settings $adapterTask.Settings | Out-Null
   Write-Host 'Allowed the adapter task to run on battery'
 }
 $restartedAt = Get-Date
