@@ -40,18 +40,19 @@ server. It is kept for now.
   request file stay for the old lab task `NexusNativeSyncPlay`. That task, and
   `Nexus MPV Lab ThinkPad`, which runs from another folder, were left as they
   were.
-- Checked on 2026-11-30, ignoring line endings and byte order marks: the three
-  agent scripts and the launcher on both speakers match versions in Git, and the
-  installer at `1725188` registers both tasks. 40 other PowerShell contents in
-  the speaker folders, mostly lab tools in the archives, are not in Git,
-  including THINKPAD's `nexus-trigger-receiver.ps1`. Do not delete the archives
-  expecting Git to restore them. Other file types there were not compared.
+- The earlier PowerShell agent was removed from the repository after v0.1.0.
+  `1725188` is the reference for it: it has the three agent scripts and an
+  installer that registers both tasks. Restoring from it is untested.
+  Checked on 2026-11-30, ignoring line endings and byte order marks: the agent
+  scripts and the launcher on both speakers matched versions in Git. 40 other
+  PowerShell contents in the speaker folders, mostly lab tools in the archives,
+  are not in Git, including THINKPAD's `nexus-trigger-receiver.ps1`. Do not
+  delete the archives expecting Git to restore them. Other file types there
+  were not compared.
 - One scheduled task, `NexusNativeSyncAdapter`, runs in the interactive session
   and starts at logon. The adapter runs the renderer and controls it through its
-  pipes. The earlier `NexusNativeSyncAgent` task is disabled by the install; its
-  files stay until the new setup has been used for a while. A rollback to a
-  release from before the pipe design restores the files and enables the task
-  (not yet tried on a speaker).
+  pipes. Installs and rollbacks do not touch the earlier agent's task or files,
+  so a rollback to a release from before the pipe design does not work.
 - `ffmpeg` comes from WinGet and must be on the task's `PATH`. `yt-dlp` is the
   unpacked official build pinned by version and checksum in
   `client/windows/client-config.json`. The install unpacks it under `tools\`
@@ -84,8 +85,8 @@ pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target ra@192.168.1.38 -HostK
 
 Add `-Rollback` to restore the files the last install replaced (kept in
 `nexus-backups\` in the client folder). The install refuses a client ID that
-differs from the PC's current one. It restarts the adapter task, and the agent
-task only if the agent script changed. It does not stop a running renderer.
+differs from the PC's current one. It stops the adapter and any
+running renderer, then restarts the adapter task.
 
 Installed on 2026-11-30: both speakers at `bc3b817`; both adapters reported
 ready. No playback or device change was tried afterwards. The first try, at

@@ -76,14 +76,7 @@ State on 2026-11-29. Evidence is in the
    It built and its 20 tests passed. Deployed to both speakers at
    `5d98a13`; silent PREPARE then took 3.3-3.5 s on INTEL (three runs) and
    3.6 and 4.1 s on THINKPAD (one in each of two runs). No cast since.
-4a. **The agent could exit during a prepare** (fixed 2026-11-29, deployed at
-    `de1eeee`; the same test with 50 ms reads then passed three prepares on
-    each speaker). A test script on THINKPAD read `agent\status.json` with
-    `Get-Content`, and the agent exited at the second PREPARE, twice. Replacing
-    the file fails while such a reader has it open, and `Write-Status` did not
-    catch it. In a scratch folder with that reader, the old agent exited within
-    seconds and the fixed one ran 40 s. A Node reader, like the adapter, caused
-    no failures in 1500 writes. The fixed agent skips a failed write.
+4a. Removed: a fault in the earlier PowerShell agent (fixed 2026-11-29).
 5. One start failed at `START commit` for an unknown reason. Extra logging
    exists but has not captured a failure.
 6. **Pause, resume, seek and mid-song start.** Pause holds the speakers: the
@@ -175,8 +168,8 @@ State on 2026-11-29. Evidence is in the
     1 s, which is acceptable. Standby was not reported.
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
-    had to be killed with `taskkill`. The agent asks the renderer to run for up
-    to 3600 s unless told otherwise.
+    had to be killed with `taskkill`. The earlier agent asked the renderer to run
+    for up to 3600 s unless told otherwise.
     On 2026-11-29 it happened again after a phone pause: HOME's capability probe
     of THINKPAD timed out, HOME did not retry the stop, and THINKPAD played on
     until its renderer was killed. Its adapter task had stopped with result 1.
@@ -211,11 +204,7 @@ State on 2026-11-29. Evidence is in the
     Stopping the task left `node.exe` on port 32129, and the install took that as
     success. It now stops that process and requires a new one. Adapter changes
     installed earlier that day may not have been live until a reboot.
-    The agent could likewise be left with no process (seen on THINKPAD); the
-    install now stops the old one and requires a new, responding agent.
-7c. **A command right after an agent error can report the old error.** A `stop`
-    returned HTTP 409 with the previous error, although the agent then went
-    idle. Likely a race in `agentAccept`; the same may affect `prepare`.
+7c. Removed: concerned the earlier PowerShell agent.
 7d. **The progress bar in ReVanced on the phone keeps moving until it leaves the
     screen** (user report, seen before). Not reproduced or diagnosed. Lead from
     the code: HOME advances the position with elapsed time while not paused, and

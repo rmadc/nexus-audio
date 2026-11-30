@@ -56,7 +56,7 @@ pwsh scripts/check.ps1 -Only node,renderer
 
 | Check | What it covers |
 |---|---|
-| `node` | HOME syntax check; Node tests with mocked clients and agents |
+| `node` | HOME syntax check; Node tests with mocked clients |
 | `renderer` | Windows build of the renderer and its C++ tests |
 | `clock` | Docker build of the clock server |
 
