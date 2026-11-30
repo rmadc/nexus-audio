@@ -44,7 +44,8 @@ phase-locked loop (PLL).
    mapping over `NCLK1`. A host restart invalidates old values.
 4. **Unsupported commands fail.** They never report success.
 5. **The native client core stays platform independent.** WASAPI is the current
-   output. ALSA may be added later. The Linux host is not a speaker.
+   output. An ALSA output is [planned](roadmap.md). The Linux host is not a
+   speaker.
 6. **Mixed Chromium and native groups are rejected.**
 
 ## Playback start today

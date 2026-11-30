@@ -59,4 +59,28 @@ Import first, then change one thing at a time and measure it.
 ## Later, if wanted
 
 Sync graphs and calibration in the dashboard; seeking; Chromium as an optional
-backend; an ALSA client.
+backend.
+
+- Acoustic delay calibration (wanted by the user, 2026-11-30): use the built-in
+  microphone of one of the laptops to measure the real delay between speakers,
+  as heard, and use it to set each per-speaker delay. The delay stays a manual
+  HOME setting applied once and is never fed into the sync loop. The listening
+  position affects the result, because sound takes about 3 ms per metre.
+  Undecided: the test signal, which laptop listens, and whether HOME applies
+  the result or only suggests it.
+
+## ALSA client (started 2026-11-30)
+
+A native speaker on the NixOS laptop `raptop`, on branch `linux-client`. Plain
+ALSA on the `default` device, without a sound server.
+
+1. Move the shared renderer code to `client/renderer/`.
+2. Linux process pipes and adapter link; build and test on `raptop` with Nix.
+3. ALSA output with the same sync rules; start muted, measure phase error and
+   Wi-Fi jitter.
+4. Make the adapter work on both systems.
+5. A deploy script that records the commit and hashes, and a systemd service.
+6. Add `raptop` to HOME, then listen.
+
+NixOS settings (the `audio` group, TCP 32129, packages, the service, no sleep)
+belong to the `nixos-config` repository.

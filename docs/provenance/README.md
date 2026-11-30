@@ -11,7 +11,7 @@ compared by hash. Sources are relative to the lab PC's code folder, except
 | `home/tests/` | `nexus-native-sync-m51` |
 | `client/windows/agent/` (scripts) | `nexus-wasapi-lab` on INTEL, as installed |
 | `client/windows/agent/tests/` | `nexus-native-sync-m51` |
-| `client/windows/renderer/` | `nexus-native-sync-m51` |
+| `client/windows/renderer/`, now `client/renderer/` | `nexus-native-sync-m51` |
 | `clock/` (source, CMake) | `octopi-buster:nexus-clock-lab` |
 
 The installed renderer binary on both PCs (SHA256 prefix `81C912C3BA1246B5`)
