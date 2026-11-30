@@ -20,14 +20,6 @@ enable_testing()
 add_test(NAME nexus-sync-core COMMAND nexus-sync-tests)
 add_test(NAME nexus-live-clock-tests COMMAND nexus-live-clock-tests)
 
-add_executable(nexus-device-clock-tests tests/test_device_clock.cpp)
-target_link_libraries(nexus-device-clock-tests PRIVATE nexus_sync)
-add_test(NAME nexus-device-clock-observer COMMAND nexus-device-clock-tests)
-
-add_executable(nexus-stream-frame-tests tests/test_stream_frame.cpp)
-target_link_libraries(nexus-stream-frame-tests PRIVATE nexus_sync)
-add_test(NAME nexus-stream-frame-correlation COMMAND nexus-stream-frame-tests)
-
 add_executable(nexus-playback-timeline-tests tests/test_timeline.cpp)
 target_link_libraries(nexus-playback-timeline-tests PRIVATE nexus_sync)
 add_test(NAME nexus-playback-timeline COMMAND nexus-playback-timeline-tests)
@@ -36,17 +28,13 @@ add_executable(nexus-timeline-confidence-tests tests/test_timeline_confidence.cp
 target_link_libraries(nexus-timeline-confidence-tests PRIVATE nexus_sync)
 add_test(NAME nexus-timeline-confidence COMMAND nexus-timeline-confidence-tests)
 
-add_executable(nexus-shadow-scheduler-tests tests/test_shadow_scheduler.cpp)
-target_link_libraries(nexus-shadow-scheduler-tests PRIVATE nexus_sync)
-add_test(NAME nexus-shadow-scheduler COMMAND nexus-shadow-scheduler-tests)
-
 add_executable(nexus-timestamp-alignment-tests tests/test_timestamp_alignment.cpp)
 target_link_libraries(nexus-timestamp-alignment-tests PRIVATE nexus_sync)
 add_test(NAME nexus-timestamp-alignment COMMAND nexus-timestamp-alignment-tests)
 
-add_executable(nexus-experimental-scheduler-tests tests/test_experimental_scheduler.cpp)
-target_link_libraries(nexus-experimental-scheduler-tests PRIVATE nexus_sync)
-add_test(NAME nexus-experimental-scheduler COMMAND nexus-experimental-scheduler-tests)
+add_executable(nexus-queue-scheduler-tests tests/test_queue_scheduler.cpp)
+target_link_libraries(nexus-queue-scheduler-tests PRIVATE nexus_sync)
+add_test(NAME nexus-queue-scheduler COMMAND nexus-queue-scheduler-tests)
 
 add_executable(nexus-clock-diagnostics-tests tests/test_clock_diagnostics.cpp)
 target_link_libraries(nexus-clock-diagnostics-tests PRIVATE nexus_sync Threads::Threads)

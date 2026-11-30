@@ -112,7 +112,7 @@ export class Adapter {
   // Each renderer overwrites its log, so one that is still running keeps its own.
   const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
   const logFile=[this.logFile,this.logFile.replace(/\.log$/,'-b.log'),this.logFile.replace(/\.log$/,'-c.log')].find(f=>!used.includes(f));
-  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','1','--experimental-scheduler','--log',logFile,'--pipe'];
+  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','1','--log',logFile,'--pipe'];
   if(positionMs>0)args.push('--start-position-ms',String(positionMs));
   fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
   const renderer=this.spawnRenderer(args);renderer.logFile=logFile;

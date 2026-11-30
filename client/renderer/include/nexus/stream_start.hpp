@@ -12,7 +12,10 @@
 #include <thread>
 #include "nexus/continuous_song_renderer.hpp"
 #include "nexus/live_clock.hpp"
+#include "nexus/failure_log.hpp"
+#include "nexus/pipe_playback.hpp"
 #include "nexus/pipe_protocol.hpp"
+#include "nexus/renderer_args.hpp"
 
 namespace nexus {
 
@@ -91,6 +94,36 @@ bool wait_for_start(Link& link, const Decoder& decoder, LiveHomeClock& clock, co
   }
   if (!run) return false;
   throw std::runtime_error("Timed out waiting for a start");
+}
+
+struct StartedPlayback {
+  // Null: the renderer was asked to end before a start.
+  std::unique_ptr<PipePlayback> playback;
+  // The start command, answered once the output runs.
+  uint64_t start_id = 0;
+};
+
+// From a new decoder to the playing state of the song at the adapter's start.
+template <class Link, class Decoder, class Make>
+StartedPlayback start_playback(std::unique_ptr<Decoder>& decoder, StreamingPcm& pcm, Make make, Link& link,
+                               LiveHomeClock& clock, const std::atomic<bool>& run, const RendererArgs& args,
+                               std::ostream& log) {
+  StartedPlayback started;
+  if (!prebuffer_stream(decoder, pcm, make, keep_failure, &link, run, args.start_position_ms, log)) return started;
+  // Ready means decoded and with a usable clock, so a start can be honoured.
+  PipeCommand start;
+  if (!wait_for_start(link, *decoder, clock, run, args.seconds, start)) return started;
+  log << "START_COMMITTED id=" << start.id << " absoluteHomeNs=" << start.home_ns << "\n";
+  log.flush();
+  if (!usable(clock.snapshot(), steady_ns())) throw std::runtime_error("HOME clock not ready at START commit");
+  // A start that has already passed is fine: the cursor begins where the song
+  // should be by now.
+  auto song = std::make_unique<ContinuousSongRenderer>(pcm, start.home_ns, args.volume);
+  song->set_start_position(static_cast<double>(start.position_ms) * 48.0);
+  started.playback = std::make_unique<PipePlayback>(pcm, std::move(song), args.volume, start.home_ns,
+                                                    start.position_ms, link.gain());
+  started.start_id = start.id;
+  return started;
 }
 
 }  // namespace nexus

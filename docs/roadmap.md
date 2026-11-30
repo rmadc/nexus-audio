@@ -103,12 +103,13 @@ playback, test pulse, chime or grid start in the WASAPI renderer. Windows and
 Linux tests and muted playback on both passed. Not deployed. Version names such
 as `m28-stream` and `home-v2-adapter` remain (known issue 12).
 
-Cleanup still open, high priority (user, 2026-11-30): the WASAPI main file is
-much larger and denser than the ALSA one. Part of it is diagnostics that only
-feed its log (device clock observer, stream frame correlator, shadow
-scheduler). The timing estimate behind `--experimental-scheduler` is live and
-must stay or be replaced with a measurement. Bring the file to the same shape
-as the ALSA one, in its own change.
+Second cleanup (2026-11-30): both main programs now have the same shape, with
+the audio output in its own header and the command line and stream start
+shared. The three log-only diagnostics and the `--experimental-scheduler`
+switch are gone; the timing estimate behind it, now `queue_estimate.hpp` and
+`queue_scheduler.hpp`, is always on. In a muted run on INTEL it was in use in
+36 of 38 log lines. The renderer log is shorter: older measurements name
+fields it no longer writes. Not deployed; no real device change was tried.
 
 5. A deploy script that records the commit and hashes, and a systemd service.
 6. Add `raptop` to HOME, then listen.

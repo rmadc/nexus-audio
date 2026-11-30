@@ -2,7 +2,7 @@
 // It runs only under the adapter (--pipe). What it does with the song is shared
 // with the Windows renderer; this file owns the ALSA stream and says when each
 // block will be heard.
-#include <alsa/asoundlib.h>
+#include "alsa_output.hpp"
 #include <sched.h>
 #include <unistd.h>
 #include <atomic>
@@ -23,6 +23,7 @@
 #include "nexus/failure_log.hpp"
 #include "nexus/live_clock.hpp"
 #include "nexus/pipe_playback.hpp"
+#include "nexus/renderer_args.hpp"
 #include "nexus/stream_start.hpp"
 #include "pipe_io.hpp"
 #include "stream_decoder.hpp"
@@ -31,111 +32,10 @@ namespace {
 std::atomic<bool> run{true};
 void on_stop(int) { run = false; }
 
-constexpr unsigned rate = 48000, channels = 2;
-// About 10 ms per wake-up and 40 ms queued.
-constexpr snd_pcm_uframes_t wanted_period = 480, wanted_buffer = 1920;
-
-struct AlsaError : std::runtime_error {
-  AlsaError(const char* what, int code) : std::runtime_error(std::string(what) + ": " + snd_strerror(code)) {}
-};
-void check(int code, const char* what) {
-  if (code < 0) throw AlsaError(what, code);
-}
-
-// An open playback stream of 48 kHz stereo float. ALSA's plug layer converts if
-// the device cannot take that.
-class Output {
- public:
-  explicit Output(const std::string& device) {
-    check(snd_pcm_open(&pcm_, device.c_str(), SND_PCM_STREAM_PLAYBACK, 0), "open");
-    try {
-      configure();
-    } catch (...) {
-      snd_pcm_close(pcm_);
-      throw;
-    }
-  }
-  Output(const Output&) = delete;
-  ~Output() {
-    snd_pcm_drop(pcm_);
-    snd_pcm_close(pcm_);
-  }
-  snd_pcm_t* pcm() const { return pcm_; }
-  snd_pcm_uframes_t period = wanted_period, buffer = wanted_buffer;
-
- private:
-  void configure() {
-    snd_pcm_hw_params_t* hw = nullptr;
-    snd_pcm_hw_params_alloca(&hw);
-    check(snd_pcm_hw_params_any(pcm_, hw), "hardware parameters");
-    check(snd_pcm_hw_params_set_access(pcm_, hw, SND_PCM_ACCESS_RW_INTERLEAVED), "interleaved access");
-    check(snd_pcm_hw_params_set_format(pcm_, hw, SND_PCM_FORMAT_FLOAT_LE), "float format");
-    check(snd_pcm_hw_params_set_channels(pcm_, hw, channels), "stereo");
-    check(snd_pcm_hw_params_set_rate(pcm_, hw, rate, 0), "48 kHz");
-    check(snd_pcm_hw_params_set_period_size_near(pcm_, hw, &period, nullptr), "period size");
-    check(snd_pcm_hw_params_set_buffer_size_near(pcm_, hw, &buffer), "buffer size");
-    check(snd_pcm_hw_params(pcm_, hw), "apply hardware parameters");
-    check(snd_pcm_hw_params_get_period_size(hw, &period, nullptr), "read period size");
-    check(snd_pcm_hw_params_get_buffer_size(hw, &buffer), "read buffer size");
-    snd_pcm_sw_params_t* sw = nullptr;
-    snd_pcm_sw_params_alloca(&sw);
-    check(snd_pcm_sw_params_current(pcm_, sw), "software parameters");
-    // The stream starts once the buffer has been filled.
-    check(snd_pcm_sw_params_set_start_threshold(pcm_, sw, buffer - period), "start threshold");
-    check(snd_pcm_sw_params_set_avail_min(pcm_, sw, period), "wake-up size");
-    check(snd_pcm_sw_params(pcm_, sw), "apply software parameters");
-  }
-  snd_pcm_t* pcm_ = nullptr;
-};
-
-struct Args {
-  // The first card's hardware, with format conversion but no shared mixer: the
-  // "default" device mixes with a buffer too short to play without gaps.
-  std::string host, log, stream_track, device = "plughw:0,0";
-  int port = 48790, seconds = 30;
-  double volume = 0.02;
-  bool pipe = false, probe = false;
-  int64_t start_position_ms = 0;
-};
-
-Args parse(int argc, char** argv) {
-  Args a;
-  for (int i = 1; i < argc; ++i) {
-    const std::string k = argv[i];
-    if (k == "--help") {
-      std::cerr << "nexus-live-alsa --pipe --host HOME_IP --stream-track YOUTUBE_ID_OR_URL [--port 48790] [--seconds 30]"
-                   " [--volume 0.02] [--start-position-ms MS] [--device plughw:0,0] [--log PATH]\n"
-                   "nexus-live-alsa --probe [--device plughw:0,0]\n";
-      std::exit(0);
-    }
-    if (k == "--pipe") { a.pipe = true; continue; }
-    if (k == "--probe") { a.probe = true; continue; }
-    // The adapter passes it for the Windows renderer; ALSA reports its delay itself.
-    if (k == "--experimental-scheduler") continue;
-    if (i + 1 >= argc) throw std::invalid_argument("Missing value: " + k);
-    const std::string v = argv[++i];
-    if (k == "--host") a.host = v;
-    else if (k == "--port") a.port = std::stoi(v);
-    else if (k == "--seconds") a.seconds = std::stoi(v);
-    else if (k == "--volume") a.volume = std::stod(v);
-    else if (k == "--log") a.log = v;
-    else if (k == "--device") a.device = v;
-    else if (k == "--stream-track") a.stream_track = v;
-    else if (k == "--start-position-ms") a.start_position_ms = std::stoll(v);
-    else throw std::invalid_argument("Unknown argument: " + k);
-  }
-  if (a.probe) return a;
-  if (!a.pipe || a.host.empty() || a.stream_track.empty() || a.log.empty() || a.seconds < 1 || a.seconds > 3600 ||
-      !(a.volume >= 0 && a.volume <= 1) || a.port < 1 || a.port > 65535 || a.start_position_ms < 0 ||
-      a.start_position_ms > 43200000)
-    throw std::invalid_argument("Invalid/missing options");
-  return a;
-}
-
 // Set once the pipe exists, so a fatal error also reaches the adapter.
 PipeLink* adapter = nullptr;
 
-int render(const Args& a) {
+int render(const nexus::RendererArgs& a) {
   adapter = new PipeLink(run);
   char machine[256]{};
   gethostname(machine, sizeof(machine) - 1);
@@ -153,14 +53,9 @@ int render(const Args& a) {
     return std::make_unique<StreamDecoder>(pcm, a.stream_track, visionos, nexus::failure_log);
   };
   auto decoder = make(true);
-  if (!nexus::prebuffer_stream(decoder, pcm, make, nexus::keep_failure, adapter, run, a.start_position_ms, detail)) return 0;
-  nexus::PipeCommand start;
-  if (!nexus::wait_for_start(*adapter, *decoder, net, run, a.seconds, start)) return 0;
-  detail << "START_COMMITTED absoluteHomeNs=" << start.home_ns << "\n";
-  if (!nexus::usable(net.snapshot(), nexus::steady_ns())) throw std::runtime_error("HOME clock not ready at START commit");
-  auto song = std::make_unique<nexus::ContinuousSongRenderer>(pcm, start.home_ns, a.volume);
-  song->set_start_position(static_cast<double>(start.position_ms) * 48.0);
-  nexus::PipePlayback playback(pcm, std::move(song), a.volume, start.home_ns, start.position_ms, adapter->gain());
+  auto started = nexus::start_playback(decoder, pcm, make, *adapter, net, run, a, detail);
+  if (!started.playback) return 0;
+  auto& playback = *started.playback;
 
   // Real-time priority, for this thread only and not for anything it starts.
   // Without the right to use it, playback runs at normal priority.
@@ -181,12 +76,12 @@ int render(const Args& a) {
     adapter->send(nexus::pipe_reply(command.id));
   };
   const auto reply_to_start = [&] {
-    if (!start_replied) adapter->send(nexus::pipe_reply(start.id));
+    if (!start_replied) adapter->send(nexus::pipe_reply(started.start_id));
     start_replied = true;
   };
   while (in_time()) {
     try {
-      Output output(a.device);
+      AlsaOutput output(a.device);
       const auto buffer = output.buffer, period = output.period;
       std::vector<float> block(static_cast<size_t>(buffer) * channels, 0.0f);
       detail << "STREAM rate=" << rate << " periodFrames=" << period << " bufferFrames=" << buffer << "\n";
@@ -290,9 +185,16 @@ int render(const Args& a) {
 
 int main(int argc, char** argv) {
   try {
-    const Args a = parse(argc, argv);
+    // The first card's hardware, with format conversion but no shared mixer: the
+    // "default" device mixes with a buffer too short to play without gaps.
+    const auto a = nexus::parse_renderer_args(argc, argv, "plughw:0,0");
+    if (a.help) {
+      std::cerr << "nexus-live-alsa " << nexus::renderer_usage << " [--device plughw:0,0]\n"
+                   "nexus-live-alsa --probe [--device plughw:0,0]\n";
+      return 0;
+    }
     if (a.probe) {
-      Output output(a.device);
+      AlsaOutput output(a.device);
       return 0;
     }
     std::signal(SIGINT, on_stop);

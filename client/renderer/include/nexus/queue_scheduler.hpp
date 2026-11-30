@@ -5,31 +5,30 @@
 #include <cstdint>
 
 namespace nexus {
-// Bounded experimental queue-depth substitution. The reference timestamp is
-// still callback-time (not DAC-time); this is NOT acoustic calibration.
-// Fail closed: default is padding. No network operations or allocations here.
-struct SchedulerDecision {
+// Chooses the queue depth: the padding, or the finer estimate from the stream
+// clock once it has agreed with it for long enough. The reference timestamp is
+// still callback-time (not DAC-time); this is NOT acoustic calibration. Fail
+// closed: anything doubtful falls back to the padding. No network operations or
+// allocations here.
+struct QueueDecision {
  bool calibrated=false;
  double active_queue_frames=0;
  double calibrated_queue_frames=0;
  double difference_frames=0;
- const char* reason="legacy-default";
+ const char* reason="warming-up";
 };
-class ExperimentalScheduler {
- bool requested_=false;
+class QueueScheduler {
  unsigned good_=0;
  unsigned bad_=0;
  bool active_=false;
  uint64_t last_epoch_=0;
  bool epoch_initialized_=false;
  public:
- explicit ExperimentalScheduler(bool opt_in=false):requested_(opt_in){}
- SchedulerDecision update(const TimelineConfidence& gate, double predicted_consumed,
+ QueueDecision update(const TimelineConfidence& gate, double predicted_consumed,
                           uint64_t submitted, uint32_t padding, uint32_t rate,
                           bool home_valid, bool timestamp_ready, double timestamp_age_us,
                           uint64_t calibration_epoch=0, bool independent_stream_clock=true) {
-  SchedulerDecision out;out.active_queue_frames=padding;
-  if(!requested_)return out;
+  QueueDecision out;out.active_queue_frames=padding;
   if(!epoch_initialized_ || calibration_epoch != last_epoch_) {
    good_=0;active_=false;last_epoch_=calibration_epoch;epoch_initialized_=true;
   }
@@ -55,7 +54,7 @@ class ExperimentalScheduler {
   bad_=0;if(good_<1000)++good_;
   out.calibrated_queue_frames=queue;out.difference_frames=delta;
   if(!active_&&good_>=64)active_=true;
-  if(active_){out.calibrated=true;out.active_queue_frames=queue;out.reason="calibrated-experimental";}
+  if(active_){out.calibrated=true;out.active_queue_frames=queue;out.reason="calibrated";}
   else out.reason="warming-up";
   return out;
  }

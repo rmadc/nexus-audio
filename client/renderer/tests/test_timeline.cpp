@@ -5,8 +5,6 @@
 #define CHECK(c) do{if(!(c)){std::cerr<<"FAIL line "<<__LINE__<<" "<<#c<<"\n";std::exit(1);}}while(0)
 int main(){
  using namespace nexus;
- CHECK(std::abs(signed_phase_ms(2.1e9,2e9)-100)<1e-9);
- CHECK(std::abs(signed_phase_ms(1.9e9,2e9)+100)<1e-9);
  PlaybackTimeline t;
  for(int i=0;i<150;i++){
   uint64_t stream=48000+uint64_t(i)*480;
