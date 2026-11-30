@@ -46,7 +46,8 @@ phase-locked loop (PLL).
 5. **The native client core stays platform independent.** WASAPI is the current
    output. An ALSA output is [planned](roadmap.md). The Linux host is not a
    speaker.
-6. **Mixed Chromium and native groups are rejected.**
+6. **Every speaker is a native client.** HOME refuses one that does not declare
+   itself so.
 
 ## Playback start today
 
@@ -70,13 +71,14 @@ the sender with `NCLK1 <id> <t1> <t2> <t3>`, all times in nanoseconds. The
 renderer accepts a reply only from the IPv4 address and port it sent to. The
 protocol has no authentication; use it on a trusted LAN only.
 
-## Chromium backend
+## Removed Chromium backend
 
 The first version played through a Chromium player, with HOME correcting
 playback rate and position. The user found its sync loose, inconsistent and
 sometimes drifting. The cause was not measured. The native client replaced it.
-Chromium is optional and is not part of this baseline. Some Chromium code
-remains inside the imported `home/server.mjs`.
+Its code was removed from HOME after v0.1.0; Git has it. Chromium could return
+later as an optional backend. The adapter still answers `/clock`, which only that
+code used.
 
 ## Adapter and renderer
 

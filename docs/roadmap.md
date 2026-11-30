@@ -14,7 +14,7 @@ use.
 | 1 | Baseline import | The code is in Git and `scripts/check.ps1` passes |
 | 2 | Clock server on the Linux host | Done 2026-11-29: both PCs got every reply; [figures](measurements/2026-11-29-clock-on-octopi.md). Lab playback [worked](measurements/2026-11-29-first-playback-new-clock.md) |
 | 3 | HOME container | Starts from a clean build, keeps pairing state in a volume, pairs with the phone. Done 2026-11-29 |
-| 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards |
+| 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards. Code removed 2026-11-30; not yet tried on hardware |
 | 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client. Scripts and configuration done 2026-11-29; the renderer is built and installed too since 2026-11-29; the scheduled tasks are not packaged |
 | 5 | One start value | Both clients log the same start value; phase error measured before and after |
 | 6 | Fixed delay | A nonzero delay shifts that speaker once, confirmed by measurement |

@@ -15,7 +15,7 @@ function diagnosticsLines(data){
   const t=mon?.measurements?.[c.id];
   const drift=t&&Number.isFinite(t.driftMs)?`${t.driftMs>0?'+':''}${t.driftMs}ms`:'NO READING';
   const age=t&&Number.isFinite(t.ageMs)?`${(t.ageMs/1000).toFixed(1)}s`:'no telemetry';
-  return [c.id,`${c.id} · ${drift} · ${(t?.status||'wait').replace('reference','ref').replace('low-clock-confidence','low clk').replace('insufficient-clock-quality','low clk')} · ${age} · ±${Number.isFinite(t?.uncertaintyMs)?t.uncertaintyMs.toFixed(0):'?'}ms`];
+  return [c.id,`${c.id} · ${drift} · ${t?.status||'wait'} · ${age}`];
  });
 }
 function selectingDiagnostics(){
@@ -33,23 +33,19 @@ function updateSyncStats(data){
  for(const c of (data.clients||[]).filter(c=>c.selected)){
   const id=c.id, t=data.syncMonitor?.measurements?.[id];
   const value=t&&Number.isFinite(t.driftMs)?`${t.driftMs>0?'+':''}${t.driftMs} ms`:'—';
-  const status=t?.status==='reference'?'REF':t?.status==='in-range'?'IN RANGE':
-    t?.status==='low-clock-confidence'||t?.status==='insufficient-clock-quality'?'LOW CLK':
-    t?.status==='out-of-sync'?'OUT OF SYNC':(t?.status||'WAIT').replaceAll('-',' ').toUpperCase();
-  const uncertainty=Number.isFinite(t?.uncertaintyMs)?`±${t.uncertaintyMs.toFixed(0)} ms`:'±? ms';
+  const status=(t?.status||'WAIT').replaceAll('-',' ').toUpperCase();
   const age=Number.isFinite(t?.ageMs)?`${(t.ageMs/1000).toFixed(1)} s old`:'no sample';
   seen.add(id);let el=statNodes.get(id);
   if(!el){
    el=document.createElement('div');el.className='scope-stat';el.dataset.client=id;
-   for(const cl of ['sync-client-name','sync-drift-value','sync-status','sync-clock']){
+   for(const cl of ['sync-client-name','sync-drift-value','sync-status']){
     const part=document.createElement('span');part.className=cl;el.append(part);
    }
    statNodes.set(id,el);
   }
-  const texts=[id,value,status,uncertainty];
+  const texts=[id,value,status];
   [...el.children].forEach((part,i)=>{if(part.textContent!==texts[i])part.textContent=texts[i];});
-  el.dataset.quality=status==='OUT OF SYNC'?'bad':status==='LOW CLK'?'warn':status==='REF'?'ref':'good';
-  el.title=`${id}: ${value}, ${t?.status||'waiting'}, ${age}, clock ${uncertainty}`;
+  el.title=`${id}: ${value}, ${t?.status||'waiting'}, ${age}`;
   if(el.parentNode!==root)root.append(el);
  }
  for(const [id,el] of statNodes)if(!seen.has(id)){el.remove();statNodes.delete(id);}
@@ -160,7 +156,7 @@ function renderClients(data){
 
 // NEXUS_METADATA_V4_2: the artwork URL needs only the ID, whereas title and
 // artist often arrive later from the player. Use one bounded independent
-// oEmbed lookup for public tracks if browser metadata is unavailable.
+// oEmbed lookup for public tracks if HOME has no metadata.
 const trackMetaCache=new Map();
 const trackMetaInFlight=new Set();
 let currentTrackId='';
@@ -250,13 +246,8 @@ function feedScope(data){
  for(const id of scopeHistory.keys())if(!sel.some(c=>c.id===id))scopeHistory.delete(id);
  const lock=$('scope-lock');let status='AWAITING TELEMETRY';
  if(sel.length===1)status='SINGLE SPEAKER';
- else if(sel.length>1&&sel.some(c=>mon.measurements?.[c.id]?.native)){const all=sel.map(c=>mon.measurements?.[c.id]);
+ else if(sel.length>1){const all=sel.map(c=>mon.measurements?.[c.id]);
   status=all.some(m=>!m?.valid)?'TELEMETRY UNAVAILABLE':all.some(m=>m.muted)?'MUTED TO RESYNC':all.some(m=>m.status==='drifting')?'DRIFT DETECTED':'SOFTWARE SYNC';
- }else if(sel.length>1){const valid=sel.every(c=>mon.measurements?.[c.id]?.valid);
-  const followers=sel.slice(1).map(c=>mon.measurements[c.id]);
-  status=!valid?'TELEMETRY UNAVAILABLE':followers.some(m=>m.status==='out-of-sync')?'OUT OF SYNC':
-   followers.some(m=>m.status==='low-clock-confidence'||m.status==='unsynchronized-observations')?'LOW CONFIDENCE':
-   followers.some(m=>m.status==='drifting')?'DRIFT DETECTED':'SOFTWARE SYNC';
  }
  lock.textContent=status;lock.dataset.status=status;
  scheduleScope();
@@ -310,11 +301,6 @@ function drawScope(){
  clients.forEach((c,i)=>{const pts=scopeHistory.get(c.id)||[];ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.lineWidth=2;ctx.beginPath();let begun=false;
   for(const p of pts){if(p.y===null){begun=false;continue;}const x=px(p.x),y=py(p.y);if(!begun){ctx.moveTo(x,y);begun=true;}else ctx.lineTo(x,y);}
   ctx.stroke();
-  const target=scopeCurrent.syncMonitor?.measurements?.[c.id]?.targetDriftMs;
-  if(Number.isFinite(target)&&c.id!==clients[0]?.id){
-   ctx.save();ctx.setLineDash([4,6]);ctx.strokeStyle=scopeColors[i%scopeColors.length];ctx.globalAlpha=.33;ctx.lineWidth=1;
-   ctx.beginPath();ctx.moveTo(pad,py(target));ctx.lineTo(plotRight,py(target));ctx.stroke();ctx.restore();
-  }
  });
  // Label the most recent trace positions directly, keeping names readable when traces overlap.
  const endpoints=clients.map((c,i)=>{
