@@ -137,7 +137,8 @@ State on 2026-11-29. Evidence is in the
       felt slow. HOME then joined a just-selected speaker at once, but it
       still took about 3 s (user, and HOME's log: prepare 2.9-3.0 s), because
       deselecting sent `stop`, which closes the renderer. Deselecting now pauses
-      a native speaker so the song stays loaded. Not yet timed or heard.
+      a native speaker so the song stays loaded. At `fa52845` rejoin was instant
+      (user, heard, not timed).
     - A speaker stops its own audio after 15 s without HOME. This does not help
       while an adapter is stuck. Untested on speakers.
     Heard on 2026-11-30 at `7453cfe` (user): everything better, volume seems
