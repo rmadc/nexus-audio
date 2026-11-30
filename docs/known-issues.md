@@ -172,8 +172,8 @@ State on 2026-11-29. Evidence is in the
     sleeps after 10 minutes idle. No logged event explains the first loss at
     09:39:48. The user accepts this if it was ordinary standby.
 6f. **A start with one selected speaker was refused** until 2026-11-30 (`Native
-    solo play not yet integrated`). The check is removed; tried with fake
-    speakers only.
+    solo play not yet integrated`). The check is removed; playback with one
+    speaker then worked (user, 2026-11-30).
 7a. **Audio can keep playing with no controller.** On 2026-11-29 both renderers
     were still playing when HOME and both adapters were no longer running. They
     had to be killed with `taskkill`. The earlier agent asked the renderer to run
