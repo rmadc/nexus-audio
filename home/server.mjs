@@ -486,7 +486,24 @@ class HomePlayer extends Player {
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
   async doGetVolume(){return playback.volume;}
 }
-const logger=new DefaultLogger();logger.setLevel('warn');
+// Temporary probe: what the phone sends with a queue, to see whether it names the
+// playlist. The library hands each such payload to its debug log. Only these
+// values are logged. Others, such as the ctt token, are logged by name only.
+const probeValues=['listId','currentIndex','videoId','currentTime'];
+class ProbeLogger extends DefaultLogger {
+  debug(...args){
+    const kind=/'(setPlaylist|updatePlaylist)' message payload/.exec(String(args[0]))?.[1];
+    if(kind&&args[1]&&typeof args[1]==='object'){
+      const payload=args[1];
+      eventLog.add('HOME',`cast ${kind} fields: ${Object.keys(payload).join(' ')}`);
+      const shown=probeValues.filter(k=>k in payload).map(k=>`${k}=${String(payload[k]).slice(0,64)}`);
+      if(typeof payload.videoIds==='string')shown.push(`videoIds: ${payload.videoIds.split(',').length}`);
+      eventLog.add('HOME',`cast ${kind} values: ${shown.join(' ')}`);
+    }
+    super.debug(...args);
+  }
+}
+const logger=new ProbeLogger();logger.setLevel('warn');
 const store=new Store();store.setLogger(logger);
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   async getPreviousNextVideos(target,playlist){
