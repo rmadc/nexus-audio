@@ -35,11 +35,9 @@ const ACTIVE=['PREPARING','READY','PLAYING','PAUSED'];
 
 // A backend-neutral declaration. Unsupported operations are intentionally false.
 export const NATIVE_CAPABILITIES=Object.freeze({
- protocol:'nexus-home-v2-adapter-preview', protocolVersion:1, family:'native-audio',
+ family:'native-audio',
  commands:{prepare:true,startAt:true,stop:true,volume:true,pause:true,preload:true,resume:false,seek:false,play:false},
- synchronization:{authority:'home',strategy:'client-managed',homeMonotonicClock:true,localDriftCorrection:true,
-   preciseAcousticLatency:false,fixedDelayManagedByHome:true},
- observations:{playing:true,timeupdate:true,ended:true,enabledByDefault:false}
+ synchronization:{strategy:'client-managed',homeMonotonicClock:true}
 });
 
 export class Adapter {
@@ -267,7 +265,6 @@ export class Adapter {
  handle(req,res){
   if(req.method==='GET'&&req.url==='/capabilities')return json(res,200,{ok:true,...this.capabilities});
   if(req.method==='GET'&&req.url==='/preflight')return json(res,200,{ok:true,...this.preflight});
-  if(req.method==='GET'&&req.url==='/clock')return json(res,200,{receivedAt:ms(),sentAt:ms()});
   if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,lastExit:process.env.NEXUS_LAST_EXIT||null,...this.status});
   if(req.method==='POST'&&req.url==='/command'){
    let body='';req.setEncoding('utf8');req.on('data',c=>{body+=c;if(body.length>32768)req.destroy();});req.on('end',()=>{

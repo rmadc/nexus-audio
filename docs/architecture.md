@@ -76,8 +76,7 @@ The first version played through a Chromium player, with HOME correcting
 playback rate and position. The user found its sync loose, inconsistent and
 sometimes drifting. The cause was not measured. The native client replaced it.
 Its code was removed from HOME after v0.1.0; Git has it. Chromium could return
-later as an optional backend. The adapter still answers `/clock`, which only that
-code used.
+later as an optional backend.
 
 ## Client layout
 
@@ -106,6 +105,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/home-backends.mjs` | Checks what a speaker adapter can do before a command is sent |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
+| `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
 | `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
 | `home/ui/index.html` | Dashboard page |
@@ -136,12 +136,12 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
 | `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
-| `client/renderer/include/nexus/sync.hpp` | Clock math: offset and rate estimate, phase error, drift controller |
+| `client/renderer/include/nexus/sync.hpp` | Clock math: estimates the offset and rate between local and clock server time, and converts to it |
 | `client/renderer/include/nexus/failure_log.hpp` | Failure file that survives a restart |
 | `client/renderer/include/nexus/playback_timeline.hpp` | Used on Windows: compares consumed frames with the audio stream clock |
 | `client/renderer/include/nexus/timeline_confidence.hpp` | Used on Windows: decides whether that comparison can be trusted |
 | `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |
-| `client/renderer/include/nexus/timestamp_alignment.hpp` | Used on Windows, for diagnostics only: aligns stream clock readings with local time |
+| `client/renderer/include/nexus/timestamp_alignment.hpp` | Used on Windows: measures how old each stream clock reading is. The queue scheduler needs this to use the finer estimate |
 
 ## Adapter and renderer
 

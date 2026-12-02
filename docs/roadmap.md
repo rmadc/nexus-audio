@@ -61,6 +61,20 @@ Import first, then change one thing at a time and measure it.
 Sync graphs and calibration in the dashboard; seeking; Chromium as an optional
 backend.
 
+- Easier speaker management (wanted by the user, 2026-12-02): HOME keeps each
+  client's `url` as a fixed IP in `home-config.json` (gitignored, on octopi),
+  validated at `home/server.mjs:36`, and has no discovery. After THINKPAD
+  changed IP, HOME kept calling the old address, and the deploy command in
+  `operations.md` also holds an IP. Wanted, in this order:
+  1. Add, remove and re-address a client from the dashboard, with no hand edit
+     of the file and no HOME restart. A new URL is checked against
+     `/capabilities` before it is saved.
+  2. Autodetect: the client announces itself (ID and port) to HOME, or HOME
+     finds it by name or mDNS, so an IP change needs no action. Undecided:
+     announce from the adapter, or mDNS; the Windows firewall and Wi-Fi
+     isolation may block multicast.
+  3. Use host names instead of IPs in the example config and deploy commands,
+     or give each speaker a DHCP reservation (no code needed, works today).
 - Acoustic delay calibration (wanted by the user, 2026-11-30): use the built-in
   microphone of one of the laptops to measure the real delay between speakers,
   as heard, and use it to set each per-speaker delay. The delay stays a manual

@@ -7,7 +7,8 @@
 
 namespace nexus {
 // Aligns an IAudioClock::GetPosition pair (position, QPC in 100ns units)
-// with a separately sampled local QPC instant. Diagnostic-only.
+// with a separately sampled local QPC instant. The queue scheduler uses the
+// sample age and readiness; the other figures are not read by the renderer.
 // Clock position is expressed in IAudioClock frequency units, NOT PCM frames.
 struct TimestampAlignmentStats {
  bool ready=false;

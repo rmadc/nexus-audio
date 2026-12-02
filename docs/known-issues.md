@@ -252,6 +252,25 @@ State on 2026-11-29. Evidence is in the
     HOME has a pairing code and reports no pairing or receiver error. Without
     internet access it should turn unhealthy (not tested). Docker does not
     restart it for that.
+11c. **Casting stopped for good after an internet outage** (fix written
+    2026-12-02, not deployed). During a router reboot at 09:50:47 UTC the cast
+    library lost YouTube (`(YouTube) Failed to establish session`), stopped the
+    receiver and reported `terminate`. HOME only logged it, so the phone could
+    not cast again until HOME was restarted, although pairing codes kept
+    coming. `home/receiver-restart.mjs` now starts the receiver again after
+    5 s, doubling the wait up to 5 min. Unit tests only; no outage was
+    reproduced with the fix.
+11d. **The router stopped delivering IPv4 from `octopi` to `raptop`**
+    (2026-12-02). After `raptop` moved from 2.4 GHz back to 5 GHz on the same
+    SSID at 08:37:46 UTC, every IPv4 packet from `octopi` to `192.168.1.43` was
+    lost, so HOME could not reach RAPTOP from 08:39:02 until the router was
+    rebooted at about 09:50. In the same period IPv6 and ARP between the two
+    worked, `raptop` reached `octopi`, and INTEL and THINKPAD reached `raptop`.
+    A capture on `raptop` showed none of `octopi`'s IPv4 frames and no driver
+    drops. Two minutes without traffic, a gratuitous ARP and a Wi-Fi
+    reconnect on `raptop` did not clear it; the router reboot did. Taken to be
+    a fault in the router's IPv4 forwarding state; its cause inside the router
+    is unknown. The router's admin page was not checked.
 
 ## Housekeeping
 

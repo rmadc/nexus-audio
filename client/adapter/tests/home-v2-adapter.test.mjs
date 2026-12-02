@@ -94,11 +94,11 @@ test('stops itself when audio no longer advances or HOME is lost',async()=>{
   assert.equal(r.children[1].killed,true);assert.equal(r.adapter.current.error,'Renderer stopped advancing');
  }finally{r.clean();}
 });
-test('capabilities declare only implemented native commands and separate fixed delay',()=>{
+test('capabilities declare only implemented native commands and what HOME requires',()=>{
  const c=new Adapter({}).capabilities;
  assert.equal(c.family,'native-audio');assert.equal(c.commands.startAt,true);assert.equal(c.commands.pause,true);
  for(const action of ['resume','seek','play'])assert.equal(c.commands[action],false);
- assert.equal(c.synchronization.strategy,'client-managed');assert.equal(c.synchronization.fixedDelayManagedByHome,true);
+ assert.equal(c.synchronization.strategy,'client-managed');assert.equal(c.synchronization.homeMonotonicClock,true);
 });
 test('preflight reports a missing renderer and never pretends to be ready',()=>{
  const p=new Adapter({lab:'/nonexistent-nexus-preflight-path'}).preflight;

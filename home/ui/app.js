@@ -154,9 +154,8 @@ function renderClients(data){
  }
 }
 
-// NEXUS_METADATA_V4_2: the artwork URL needs only the ID, whereas title and
-// artist often arrive later from the player. Use one bounded independent
-// oEmbed lookup for public tracks if HOME has no metadata.
+// NEXUS_METADATA_V4_2: the artwork URL needs only the ID. Title and artist come
+// from one bounded oEmbed lookup for public tracks.
 const trackMetaCache=new Map();
 const trackMetaInFlight=new Set();
 let currentTrackId='';
@@ -183,12 +182,10 @@ function requestTrackMetadata(id){
 }
 function renderTrackInfo(playback){
  const id=playback?.videoId||'';currentTrackId=id;
- const name=typeof playback?.title==='string'?playback.title.trim():'';
- const nativeArtist=typeof playback?.artist==='string'?playback.artist.trim():'';
- if(id&&!name)requestTrackMetadata(id);
+ if(id)requestTrackMetadata(id);
  const fallback=trackMetaCache.get(id);
- const title=name||fallback?.title||(id?(fallback?'Track details unavailable':'Loading track details…'):'No track');
- const artist=nativeArtist||fallback?.artist||'';
+ const title=fallback?.title||(id?(fallback?'Track details unavailable':'Loading track details…'):'No track');
+ const artist=fallback?.artist||'';
  const titleNode=$('track');
  if(titleNode.textContent!==title)titleNode.textContent=title;
  titleNode.title=id||'';
