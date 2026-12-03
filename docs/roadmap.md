@@ -23,10 +23,11 @@ Detailed earlier plans, ALSA tests and cache research are in the
 
 ## Wanted next
 
-- **Song store:** test the shared Octopi store with INTEL and THINKPAD, then
-  measure preparation and reliability. Add play history counting after 80%
-  actually listened, excluding seeks and pauses. Automatic collection, a disk
-  budget, eviction and playlist/likes integration are later work. HOME must not
+- **Song store:** measure preparation and reliability beyond the initial
+  INTEL and THINKPAD test. Count one group play after 80% actually listened,
+  excluding seeks and pauses; handle persistence and duplicate events. Automatic
+  collection, a disk budget, backups, eviction and playlist/likes integration
+  are later work. HOME must not
   send audio. The historical roadmap records prior research.
 - **Speaker management:** add, remove and re-address clients in the dashboard,
   validating a new URL against `/capabilities`; then consider discovery. Host

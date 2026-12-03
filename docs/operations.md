@@ -84,7 +84,8 @@ server. It is kept for now.
   coarse and -1 means unavailable. Render time includes decoded-buffer lock
   contention. Both adapters reported ready after installation, and the user
   reported normal playback on 2026-12-03. No captured incident has yet been
-  checked, and diagnostic overhead has not been measured.
+  checked, and diagnostic overhead has not been measured. After a later mute
+  under load, inspect the incident log on the affected speaker.
 
 The HOME address, clock host and known client IDs are in
 `client/client-config.json`. Install the current commit, on INTEL:
@@ -154,7 +155,8 @@ phone pairing, is at `http://192.168.1.81:32127/`.
 
 On 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
 returned HTTP 200; `/api/state` reported a pairing code present, no error and
-the three configured clients. Playback and outage recovery were not tested.
+the three configured clients. The user later reported normal playback;
+receiver recovery after an actual outage remains untested.
 The previous HOME release retained by the deployment was `351cdb4`. Its event
 log was saved on the host under `~/nexus-audio/event-log-backups/` before the
 restart; keep those logs out of the repository.
@@ -271,5 +273,6 @@ On 2026-12-03, song-store `b398805` was deployed healthy to Octopi and the
 same commit installed on INTEL and THINKPAD; both adapters reported ready.
 The imported test song `Jl2Ef5BMiZg` returned HTTP 200 on both machines. A
 silent prepare logged the store as source on each: 2.97 s INTEL, 3.12 s
-THINKPAD. These are single measurements with no comparison and do not verify
-audible playback or synchronization. The database and audio are not backed up.
+THINKPAD. These are single measurements with no comparison. The user later
+reported that the track played fine; acoustic synchronization was not measured.
+The database and audio are not backed up.
