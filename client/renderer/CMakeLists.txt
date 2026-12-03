@@ -84,6 +84,10 @@ add_executable(nexus-async-track-loader-tests tests/test_async_track_loader.cpp)
 target_link_libraries(nexus-async-track-loader-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-async-track-loader COMMAND nexus-async-track-loader-tests)
 
+add_executable(nexus-persistent-session-tests tests/test_persistent_session.cpp)
+target_link_libraries(nexus-persistent-session-tests PRIVATE nexus_sync Threads::Threads)
+add_test(NAME nexus-persistent-session COMMAND nexus-persistent-session-tests)
+
 add_executable(nexus-pipe-playback-tests tests/test_pipe_playback.cpp)
 target_link_libraries(nexus-pipe-playback-tests PRIVATE nexus_sync)
 add_test(NAME nexus-pipe-playback COMMAND nexus-pipe-playback-tests)

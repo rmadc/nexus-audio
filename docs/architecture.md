@@ -145,6 +145,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/pipe_link.hpp` | Moves protocol lines on separate read and write threads |
 | `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
 | `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
+| `client/renderer/include/nexus/persistent_session.hpp` | Experimental track switching and silence for one output; not yet wired into playback |
 | `client/renderer/include/nexus/async_track_loader.hpp` | Experimental persistent-renderer track loading on an owning worker; not yet wired into playback |
 | `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
