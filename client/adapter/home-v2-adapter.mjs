@@ -71,6 +71,18 @@ export class Adapter {
  get failureFile(){return path.join(this.opt.lab,'logs','renderer-errors.log');}
  get gain(){return this.current.muted?0:this.current.volume;}
  get clockHost(){return this.opt.clockHost||JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).clockHost;}
+ get storeUrl(){
+  if(this.opt.storeUrl!==undefined)return this.opt.storeUrl;
+  try{return JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).storeUrl||null;}catch{return null;}
+ }
+ async sourceFor(videoId){
+  if(!this.storeUrl)return videoId;
+  try{const url=new URL(`/songs/${videoId}/audio`,this.storeUrl).href;
+   const response=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(1000)});
+   if(response.ok){console.log(`Audio source: store (${videoId})`);return url;}
+  }catch{}
+  console.log(`Audio source: YouTube (${videoId})`);return videoId;
+ }
  // The renderer opens its output as it would to play. That fails without an
  // audio device it may use.
  audioProbe(){
@@ -106,11 +118,11 @@ export class Adapter {
   }catch{return '';}
  }
  keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,23)} ${text}\n`);}catch{}}
- launch(videoId,positionMs){
+ launch(source,positionMs){
   // Each renderer overwrites its log, so one that is still running keeps its own.
   const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
   const logFile=[this.logFile,this.logFile.replace(/\.log$/,'-b.log'),this.logFile.replace(/\.log$/,'-c.log')].find(f=>!used.includes(f));
-  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','1','--log',logFile,'--pipe'];
+  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',source,'--volume','1','--log',logFile,'--pipe'];
   if(positionMs>0)args.push('--start-position-ms',String(positionMs));
   fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
   const renderer=this.spawnRenderer(args);renderer.logFile=logFile;
@@ -208,7 +220,9 @@ export class Adapter {
    await this.endRenderer();
    if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
    const loaded=this.takeStandby(args.videoId,positionMs);
-   const renderer=loaded||this.launch(args.videoId,positionMs);this.renderer=renderer;
+   const source=loaded?null:await this.sourceFor(args.videoId);
+   if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+   const renderer=loaded||this.launch(source,positionMs);this.renderer=renderer;
    try{
     await renderer.send('gain',{value:this.gain},5000);
     // A later start position needs more of the song decoded before ready.
@@ -227,7 +241,8 @@ export class Adapter {
    if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
    if(args.videoId===this.current.videoId||(this.standby?.videoId===args.videoId&&this.standby.renderer.alive))return {ok:true,loading:false};
    const old=this.standby;this.standby=null;if(old)await old.renderer.quit();
-   this.standby={videoId:args.videoId,renderer:this.launch(args.videoId,0)};
+   const source=await this.sourceFor(args.videoId);
+   this.standby={videoId:args.videoId,renderer:this.launch(source,0)};
    return {ok:true,loading:true};
   }
   if(action==='startAt'){

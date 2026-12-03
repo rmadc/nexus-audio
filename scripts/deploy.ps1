@@ -5,7 +5,7 @@
 # Roll back: check out an earlier commit and run this script again.
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('clock', 'home', IgnoreCase = $false)][string]$Service,
+  [Parameter(Mandatory)][ValidateSet('clock', 'home', 'song-store', IgnoreCase = $false)][string]$Service,
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target
 )
 $ErrorActionPreference = 'Stop'

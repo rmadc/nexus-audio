@@ -239,3 +239,22 @@ host network.
 
 NixOS settings, including the firewall, belong to the separate `nixos-config`
 repository.
+
+## Song store (initial implementation)
+
+The optional `song-store` service keeps audio and `library.sqlite` together in
+the persistent Docker volume `nexus-audio_song-store-data`. Clients probe TCP
+32130 and read stored audio directly; on a failed lookup they use YouTube. HOME
+does not forward audio. The HTTP read endpoint is for a trusted LAN and has no
+authentication. If the store fails after a successful lookup, that prepare can
+still fail. This initial implementation has no automatic collection, eviction,
+backup or active play counting. Its database has a play table for later work.
+
+Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
+octoprint`. Import a downloaded audio file and its yt-dlp info JSON with
+`pwsh scripts/import-song.ps1 -Target octoprint -AudioFile <audio> -MetadataFile
+<info.json>`. Import verifies the copied audio hash and refuses duplicates and
+files larger than 100 MiB. Keep an eye on host disk space: this is not a total
+library size limit. The metadata includes the YouTube video ID, title, artist,
+album, duration and artwork URL where available; artwork is not downloaded.
+Do not commit audio, metadata dumps, database files or logs.

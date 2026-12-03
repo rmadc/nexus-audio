@@ -28,3 +28,11 @@ ordinary high load, inspect the incident
 log on the affected speaker. See docs/operations.md for the log location and
 interpretation limits. Record findings without claiming a cause the data cannot
 establish.
+
+Shared song store
+-----------------
+Deploy and test the initial committed store and clients with the selected track.
+Verify each speaker uses the store and playback works; record actual results.
+Implement play history: count one group play after 80% actually listened,
+excluding seeks and pauses. Consider persistence and duplicate handling.
+Plan disk budget, backups, automatic collection and eviction separately.

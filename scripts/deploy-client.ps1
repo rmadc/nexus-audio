@@ -72,7 +72,7 @@ if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $co
 }
 Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp_win.zip')
 
-$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost }
+$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost; storeUrl = $config.storeUrl }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
 $hashes = Get-ChildItem $release -File | Sort-Object Name | ForEach-Object {
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"

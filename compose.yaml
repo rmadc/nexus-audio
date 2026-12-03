@@ -31,5 +31,17 @@ services:
       # Pairing state and home-config.json. Removing the volume unpairs HOME.
       - home-data:/data
 
+  song-store:
+    build: ./song-store
+    image: nexus-song-store:${NEXUS_COMMIT:-dev}
+    ports: ["32130:32130"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - song-store-data:/data
+
 volumes:
+  song-store-data:
   home-data:

@@ -23,10 +23,11 @@ Detailed earlier plans, ALSA tests and cache research are in the
 
 ## Wanted next
 
-- **Song cache:** first measure how much a local file reduces preparation time.
-  Decide between per-speaker and shared Pi storage; HOME must not send audio.
-  The historical roadmap records proposed eviction and the limited evidence
-  about identifying playlist and liked songs.
+- **Song store:** test the shared Octopi store with INTEL and THINKPAD, then
+  measure preparation and reliability. Add play history counting after 80%
+  actually listened, excluding seeks and pauses. Automatic collection, a disk
+  budget, eviction and playlist/likes integration are later work. HOME must not
+  send audio. The historical roadmap records prior research.
 - **Speaker management:** add, remove and re-address clients in the dashboard,
   validating a new URL against `/capabilities`; then consider discovery. Host
   names or DHCP reservations are alternatives to fixed IPs where supported.
