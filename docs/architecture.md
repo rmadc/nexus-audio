@@ -71,13 +71,16 @@ cross-speaker synchronization must be checked after deployment.
 
 ## Playback start today
 
-1. HOME sends `prepare` to every selected client. Each one prebuffers.
-2. HOME reads the clock server's time with no added lead (an experiment) and sends that one value,
-   plus each speaker's delay, in `startAt`. No client converts it.
-3. The renderer treats it as the moment of the song's first sample. A renderer
-   that gets it late starts at the point the song should have reached.
-4. A speaker that fails a step is stopped; the others start. HOME then tries to
-   bring it into the running song.
+1. HOME prepares selected clients in parallel. Each prebuffers and sets its own
+   volume; a slow or unreachable speaker does not hold the others back.
+2. The first ready speaker establishes the shared HOME clock time, with no
+   added lead. HOME sends its `startAt` immediately, including its fixed delay.
+3. Each remaining speaker gets that same timeline as soon as it is ready. A
+   late speaker starts at the point the song should have reached, so it may
+   miss the beginning rather than delay the group.
+4. A speaker that fails a step is stopped; the others keep playing. HOME then
+   tries to bring it into the running song. A newer playback cancels pending
+   starts so an obsolete song cannot be started afterwards.
 
 **In sync or silent.** Each renderer compares its position with that schedule.
 After about 30 ms beyond 5 ms it fades out, jumps while silent and fades in

@@ -173,7 +173,9 @@ function apiClientRaw(c,action,args={}) {
   });
 }
 const dispatchQueue=createDispatchQueue();
+let groupStartAbort=null;
 function queueDispatch(action,args={}) {
+  if(['play','pause','stop'].includes(action))groupStartAbort?.abort();
   const receivedAt=Date.now();
   return dispatchQueue(async()=>{
     const dispatchStartedAt=Date.now();
@@ -200,20 +202,37 @@ function queueDispatch(action,args={}) {
     }
     try{
       for(const c of selected)stopRetries.delete(c.id);
+      const controller=new AbortController();groupStartAbort=controller;
+      const pendingEvents=[];let session=null;
+      const onMember=event=>{
+        if(!session){pendingEvents.push(event);return;}
+        if(runningGroup!==session||playback.epoch!==args.epoch)return;
+        session.joining.delete(event.id);
+        if(event.cancelled)return;
+        if(event.ok){
+          session.started.add(event.id);
+          eventLog.add(event.id,'started as soon as ready');
+          schedulePreload(args.epoch,[event.id]);
+        }else{
+          const failure=`${event.id} ${event.error}`;
+          groupHealth={...groupHealth,ok:false,failures:[...groupHealth.failures,failure]};
+          emit('speaker-start-failed',{failures:[failure]});
+          const client=selectedClients().find(c=>c.id===event.id);if(client)retryStop(client);
+        }
+      };
       const nativeResult=await nativeGroup.start({
         clients:selected,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
         volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
-        fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0]))
+        fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0])),
+        stillCurrent:c=>args.epoch===playback.epoch&&(!c||selectedClients().some(x=>x.id===c.id)),onMember,signal:controller.signal
       });
-      const failures=nativeResult.failed.map(x=>`${x.id} ${x.error}`);
-      groupHealth={ok:!failures.length,phase:'starting',epoch:args.epoch,failures,at:nativeResult.at};
-      if(failures.length)emit('speaker-start-failed',{failures});
-      for(const c of selected)if(!nativeResult.started.includes(c.id))retryStop(c);
-      runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,since:Date.now(),attempts:new Map(),joining:new Set()};
-      schedulePreload(args.epoch,nativeResult.started);
+      if(args.epoch!==playback.epoch)return false;
+      groupHealth={ok:true,phase:'starting',epoch:args.epoch,failures:[],at:nativeResult.at};
+      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,since:Date.now(),attempts:new Map(),joining:new Set(selected.map(c=>c.id)),started:new Set()};
+      for(const event of pendingEvents)onMember(event);
       emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
       return true;
-    }catch(e){console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
+    }catch(e){if(args.epoch!==playback.epoch)return false;console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
   },e=>{
     // Without this, one unreachable speaker could end HOME. The group failure
     // also sends stop to each speaker on its own.
