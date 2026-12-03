@@ -23,6 +23,9 @@ const HEARTBEAT_LIMIT_MS=5000;
 // Without HOME nothing can pause or stop the speaker, so it stops itself.
 const HOME_LOST_LIMIT_MS=15000;
 const ms=()=>Date.now();
+// One line per step of a start, with epoch milliseconds, the same clock as
+// HOME's traces. It shows where the time between play and sound is spent.
+const trace=(event,fields={})=>console.log(`TIMING ${JSON.stringify({event,at:ms(),...fields})}`);
 // HOME sends seconds; the renderer takes whole milliseconds.
 function startPositionMs(position){
  const value=position??0;
@@ -157,8 +160,10 @@ export class Adapter {
   return renderer;
  }
  async persistentLoad(renderer,videoId,positionMs){
-  const trackId=++this.trackSerial;const source=await this.sourceFor(videoId);
-  await renderer.send('load',{trackId,source,positionMs},5000);return trackId;
+  const trackId=++this.trackSerial;const t0=ms();const source=await this.sourceFor(videoId);
+  trace('source',{videoId,trackId,from:source===videoId?'youtube':'store',ms:ms()-t0});
+  await renderer.send('load',{trackId,source,positionMs},5000);
+  trace('load-sent',{videoId,trackId,ms:ms()-t0});return trackId;
  }
  async persistentRelease(renderer,trackId){
   if(!trackId||!renderer?.alive)return;
@@ -190,6 +195,7 @@ export class Adapter {
    if(!ready)throw Error('PCM prebuffer timeout');
    if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
    const state=renderer.tracks.get(trackId);if(!state?.ready)throw Error(state?.error||'Track failed');
+   trace('track-ready',{videoId:args.videoId,trackId,preloaded:!!loaded,sincePrepareMs:ms()-this.preparedAtMs});
   }catch(error){if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
    if(trackId!==this.activeTrackId)await this.persistentRelease(renderer,trackId);
    if(this.preparedTrackId===trackId)this.preparedTrackId=null;this.current.phase='ERROR';this.current.error=error.message;this.scheduleWarmExpiry();throw error;}
@@ -336,6 +342,7 @@ export class Adapter {
     this.activeTrackId=trackId;this.activeVideoId=this.current.videoId;if(old&&old!==trackId)void this.persistentRelease(this.renderer,old);
    }else await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
    this.current.phase='PLAYING';this.homeSeenAt=ms();
+   trace('start-acked',{videoId:this.current.videoId,startHomeNs:args.startHomeNs});
    return {ok:true,scheduled:true,homeNs:args.startHomeNs};
   }
   if(action==='pause'){
@@ -363,8 +370,10 @@ export class Adapter {
  }
  // Commands run one at a time. Stop does not wait: it ends a running prepare.
  run(action,args){
-  if(action==='stop')return this.command(action,args);
-  const op=this.busy.then(()=>this.command(action,args));this.busy=op.catch(()=>{});return op;
+  const t0=ms();trace('cmd',{action,videoId:args?.videoId,epoch:args?.epoch});
+  const done=p=>p.then(v=>{trace('cmd-done',{action,ms:ms()-t0});return v;},e=>{trace('cmd-fail',{action,ms:ms()-t0,error:e.message});throw e;});
+  if(action==='stop')return done(this.command(action,args));
+  const op=this.busy.then(()=>{trace('cmd-start',{action,queueMs:ms()-t0});return this.command(action,args);});this.busy=op.catch(()=>{});return done(op);
  }
  handle(req,res){
   if(req.method==='GET'&&req.url==='/capabilities')return json(res,200,{ok:true,...this.capabilities});
