@@ -27,8 +27,9 @@ Detailed earlier plans, ALSA tests and cache research are in the
   INTEL and THINKPAD test. One group playback recorded one play; broader real
   checks of pauses, seeks and retry remain. Automated tests cover the 80%
   threshold, pauses, seeks and retry deduplication.
-  Test automatic current/next caching and the 1 GiB eviction policy on the
-  deployed store. Backups and playlist/likes integration are later work. HOME must not
+  Test reference failover and measure stored-track preparation on all three
+  speakers. Automatic current/next caching passed a live check; the 1 GiB
+  eviction policy was tested with small fixtures, not a full real disk. Backups and playlist/likes integration are later work. HOME must not
   send audio. The historical roadmap records prior research.
 - **Speaker management:** add, remove and re-address clients in the dashboard,
   validating a new URL against `/capabilities`; then consider discovery. Host

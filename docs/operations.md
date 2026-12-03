@@ -310,5 +310,7 @@ healthy; the previous HOME `5fc818d` and store `55cacb3` were retained for
 rollback. The pinned yt-dlp reported version 2026.11.23. A manual cache request
 for a previously heard track completed and its audio returned HTTP 200. The
 1 GiB limit and eviction were exercised with small automated fixtures, not a
-full real disk. Live queue-driven caching and equal-speaker reporting await a
-playback test. HOME's prior event log is in `~/nexus-audio/event-log-backups/`.
+full real disk. A live group test then cached the current and queued tracks; all three
+speakers sent progress reports and HOME advanced to the next track. Their
+preloads used YouTube because they began before the store download finished.
+Reference failover and the real 1 GiB limit have not been tested on hardware. HOME's prior event log is in `~/nexus-audio/event-log-backups/`.
