@@ -255,10 +255,20 @@ repository.
 The optional `song-store` service keeps audio and `library.sqlite` together in
 the persistent Docker volume `nexus-audio_song-store-data`. Clients probe TCP
 32130 and read stored audio directly; on a failed lookup they use YouTube. HOME
-does not forward audio. The HTTP read endpoint is for a trusted LAN and has no
-authentication. If the store fails after a successful lookup, that prepare can
-still fail. This initial implementation has no automatic collection, eviction,
-backup or active play counting. Its database has a play table for later work.
+does not forward audio. The HTTP service is for a trusted LAN and has no
+authentication, including its endpoint for recording play events. If the store
+fails after a successful lookup, that prepare can still fail. There is no
+automatic collection, eviction or backup.
+
+HOME counts one group play after 80% of a song has been reported playing, using
+the leader's observations. Pause, seek, mute and observation gaps do not count;
+reports are sampled about once per second, so the count is approximate and cannot
+prove anyone heard the audio. The recorded time is when the threshold was crossed.
+A HOME restart loses an unfinished listening session. Completed events wait in
+HOME's persistent `/data/play-history/play-outbox.json` during a store outage and
+are retried with an idempotent event ID. The store records events even for songs
+not yet in its audio library. Query `GET /songs/<video-id>/plays` on port 32130
+for the count and timestamps. Do not commit the outbox or listening history.
 
 Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
 octoprint`. Import a downloaded audio file and its yt-dlp info JSON with

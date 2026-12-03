@@ -13,6 +13,10 @@ export function openStore(dir=dataDir){
  ); CREATE TABLE IF NOT EXISTS plays (
   id INTEGER PRIMARY KEY, video_id TEXT NOT NULL REFERENCES songs(video_id),
   played_at TEXT NOT NULL, listened_seconds REAL NOT NULL
- );`);
+ ); CREATE TABLE IF NOT EXISTS play_events (
+  event_id TEXT PRIMARY KEY, video_id TEXT NOT NULL, played_at TEXT NOT NULL,
+  listened_seconds REAL NOT NULL
+ ); CREATE INDEX IF NOT EXISTS play_events_video_id ON play_events(video_id);
+ `);
  return db;
 }

@@ -22,5 +22,12 @@ test('imports a single song and serves its bytes and metadata',async()=>{
   assert.equal(await (await fetch('http://127.0.0.1:32139/songs/abcdefghijk/audio')).text(),'test audio');
   assert.equal((await (await fetch('http://127.0.0.1:32139/songs/abcdefghijk/metadata')).json()).title,'Example');
   assert.equal((await fetch('http://127.0.0.1:32139/songs/zzzzzzzzzzz/audio')).status,404);
+  const event={eventId:'b61a3905-8e59-4a63-a50c-37e8df42473c',videoId:'abcdefghijk',playedAt:'2026-01-01T00:00:00.000Z',listenedSeconds:90};
+  const post=()=>fetch('http://127.0.0.1:32139/plays',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(event)});
+  assert.equal((await post()).status,200);assert.equal((await post()).status,200);
+  const history=await (await fetch('http://127.0.0.1:32139/songs/abcdefghijk/plays')).json();
+  assert.equal(history.count,1);assert.equal(history.plays[0].listened_seconds,90);
+  const bad=await fetch('http://127.0.0.1:32139/plays',{method:'POST',body:'{}'});assert.equal(bad.status,400);
+
  }finally{server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(dir,{recursive:true,force:true});}
 });

@@ -1,3 +1,6 @@
+import {createListeningTracker} from './listening-tracker.mjs';
+import {createPlayOutbox} from './play-outbox.mjs';
+import {fileURLToPath} from 'node:url';
 import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
@@ -30,6 +33,14 @@ class Store extends DataStore {
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
 const eventLog=createEventLog();
+let playOutbox=null;
+if(process.env.NEXUS_STORE_URL){
+ try{playOutbox=await createPlayOutbox({dir:fileURLToPath(new URL('./play-history/',configFile)),url:new URL('/plays',process.env.NEXUS_STORE_URL).href});}
+ catch(e){console.error(`Play history disabled: ${e.message}`);}
+}
+const listening=createListeningTracker({completed:event=>{
+ if(playOutbox)void playOutbox.add(event).catch(e=>console.error(`Play history: ${e.message}`));
+}});
 function validate(body){
   if(!body || !Array.isArray(body.clients)||body.clients.length>24)throw Error('Invalid clients');
   const ids=new Set();
@@ -273,6 +284,7 @@ class HomePlayer extends Player {
   pendingSong(){const next=this.requested;return next&&this.queue.current?.id===next.id&&playback.videoId!==next.id?next:null;}
   async doPlay(video,position){
     const callbackAt=Date.now();
+    listening.start(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestLeaderPlaying=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
@@ -282,7 +294,7 @@ class HomePlayer extends Player {
   }
   // The speakers hold the loaded song; resume starts it again at this position.
   // The new epoch makes late reports and a pending start from before stale.
-  async doPause(){playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();playback.epoch++;
+  async doPause(){listening.break();playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();playback.epoch++;
     emit('pause',{position:Math.round(playback.position*10)/10});
     void queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
@@ -290,8 +302,8 @@ class HomePlayer extends Player {
     eventLog.add('HOME','phone asked to resume');
     return (await restartAt(playback.position))==='started';
   }
-  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
-  async doSeek(position){playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
+  async doStop(){listening.break();console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
+  async doSeek(position){listening.break();playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
     // While paused, only remember the spot: the library calls resume next.
     if(playback.paused)return true;
     return (await restartAt(playback.position))==='started';
@@ -458,6 +470,7 @@ const server=http.createServer(async(req,res)=>{
     }
     clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],last:measured};
     if(incoming.clientId!==leaderClient()?.id){json(res,200,{ok:true,ignored:'follower'});return;}
+    listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:incoming.muted===true||incoming.rendererGain===0});
     if(incoming.event==='playing'){
       latestLeaderPlaying={epoch:incoming.epoch,videoId:incoming.videoId};
       for(const waiter of leaderPlayWaiters){if(waiter.epoch===incoming.epoch&&waiter.videoId===incoming.videoId){clearTimeout(waiter.timer);leaderPlayWaiters.delete(waiter);waiter.resolve(true);}}

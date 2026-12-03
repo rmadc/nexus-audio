@@ -114,6 +114,8 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
 | `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
+| `home/listening-tracker.mjs` | Tracks group listening time across pauses and seeks |
+| `home/play-outbox.mjs` | Persists completed listening events and retries delivery to the store |
 | `home/ui/index.html` | Dashboard page |
 | `home/ui/app.js` | Dashboard behavior |
 | `home/ui/style.css` | Dashboard styles |

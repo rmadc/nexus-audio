@@ -24,10 +24,10 @@ Detailed earlier plans, ALSA tests and cache research are in the
 ## Wanted next
 
 - **Song store:** measure preparation and reliability beyond the initial
-  INTEL and THINKPAD test. Count one group play after 80% actually listened,
-  excluding seeks and pauses; handle persistence and duplicate events. Automatic
-  collection, a disk budget, backups, eviction and playlist/likes integration
-  are later work. HOME must not
+  INTEL and THINKPAD test. Verify play history with a real group playback;
+  automated tests cover the 80% threshold, pauses, seeks and retry deduplication.
+  Automatic collection including the next queued song, a disk budget, backups,
+  eviction and playlist/likes integration are later work. HOME must not
   send audio. The historical roadmap records prior research.
 - **Speaker management:** add, remove and re-address clients in the dashboard,
   validating a new URL against `/capabilities`; then consider discovery. Host

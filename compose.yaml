@@ -27,6 +27,7 @@ services:
       HOME_PORT: "32127"
       # Only for the dashboard's event list. Both services use host networking.
       NEXUS_CLOCK_PROBE: 127.0.0.1:48790
+      NEXUS_STORE_URL: http://127.0.0.1:32130
     volumes:
       # Pairing state and home-config.json. Removing the volume unpairs HOME.
       - home-data:/data
