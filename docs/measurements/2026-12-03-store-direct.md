@@ -38,3 +38,19 @@ play callback was at 14:34:04.077 and its scheduled start at 14:34:04.785,
 708 ms later, including a deliberate 500 ms lead. The user judged it better
 but was unsure whether it was fast enough. The first periodic playing reports
 arrived later and cannot be treated as the exact audible start time.
+
+At 14:31:52 the first song after the three clients were restarted was already
+in the store, yet the prepare calls took 1902 ms (RAPTOP), 2829 ms (INTEL) and
+3035 ms (THINKPAD). The persistent renderer starts its clock only when the
+first prepare arrives; `trackReady` is withheld until the clock is usable.
+Clock readiness requires ten accepted exchanges, normally 200 ms apart, so a
+cold clock needs at least about 1.8 s without packet loss. Earlier isolated
+tests showed cold readiness of 1861/2777 ms versus warm loading of 108/80 ms
+on RAPTOP/INTEL. These observations strongly implicate cold clock calibration,
+but the live event log does not separate every preparation step.
+
+At 14:31:54 a different song was requested while that prepare was in flight.
+HOME serialized the stop behind the old start: it waited 1063 ms, and the new
+play waited 1082 ms. The old start was dispatched before the queued stop even
+though its epoch had already been superseded. The pre-dispatch epoch check does
+not cancel an already-running group transaction.
