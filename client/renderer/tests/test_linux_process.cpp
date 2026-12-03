@@ -46,8 +46,8 @@ static pid_t pid_from(const std::string& name) {
 }
 
 static void decodes_to_the_end() {
-  // 192002 bytes: 48000 samples, and half of one that must be dropped.
-  script("yt-dlp", "printf '%s\\n' \"$@\" > " + folder + "/yt.args\necho 'a warning' >&2\nhead -c 192002 /dev/zero");
+  // 384002 bytes: 48000 stereo frames, and half of one that must be dropped.
+  script("yt-dlp", "printf '%s\\n' \"$@\" > " + folder + "/yt.args\necho 'a warning' >&2\nhead -c 384002 /dev/zero");
   script("ffmpeg", "exec cat");
   nexus::StreamingPcm pcm;
   StreamDecoder decoder(pcm, "abcdefghijk", true, folder + "/errors.log");

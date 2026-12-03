@@ -32,7 +32,11 @@ dashboard. HOME sends no audio.
 
 **Each client** fetches and buffers the audio itself, estimates the clock
 server's monotonic time, and corrects its own playback with a local
-phase-locked loop (PLL).
+phase-locked loop (PLL). The decoder produces 48 kHz stereo float
+PCM; the renderer preserves left and right with one shared timing cursor. For a
+mono output device it averages the channels; for outputs with more than two
+channels it writes front left and right and leaves other channels silent.
+
 
 ## Rules
 

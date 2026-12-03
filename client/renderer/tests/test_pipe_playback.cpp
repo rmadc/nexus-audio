@@ -13,10 +13,15 @@ using nexus::PipeCommand;
 
 static constexpr size_t frames = 480;
 
+static void append_mono(nexus::StreamingPcm& stream,const float* input,size_t count){
+ std::vector<float> stereo;stereo.reserve(count*2);
+ for(size_t i=0;i<count;++i){stereo.push_back(input[i]);stereo.push_back(input[i]);}
+ stream.append(stereo.data(),stereo.size());
+}
 int main() {
   nexus::StreamingPcm pcm;
   const std::vector<float> song(48000 * 4, 0.5f);
-  pcm.append(song.data(), song.size());
+  append_mono(pcm,song.data(),song.size());
   const int64_t start = 1000000000;
   auto cursor = std::make_unique<ContinuousSongRenderer>(pcm, start, 1.0);
   nexus::PipePlayback playback(pcm, std::move(cursor), 1.0, start, 0, 1.0);

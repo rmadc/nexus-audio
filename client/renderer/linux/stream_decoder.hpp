@@ -1,6 +1,6 @@
 // The Linux side of the audio source, with the same behaviour as
 // windows/stream_decoder.hpp: yt-dlp owns all YouTube network I/O and writes
-// compressed audio to FFmpeg, which only decodes it to mono 48 kHz float PCM.
+// compressed audio to FFmpeg, which only decodes it to interleaved stereo 48 kHz float PCM.
 // No shell, temporary audio files, or HTTP requests from FFmpeg.
 #pragma once
 #include <fcntl.h>
@@ -47,7 +47,7 @@ class StreamDecoder {
     yt.insert(yt.end(), {"-f", "bestaudio", "-o", "-", url});
     // Never pass signed media URLs to FFmpeg: input is solely pipe:0.
     const std::vector<std::string> ff{"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-        "-i", "pipe:0", "-vn", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "1", "-ar", "48000", "pipe:1"};
+        "-i", "pipe:0", "-vn", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar", "48000", "pipe:1"};
 
     // Every descriptor closes on exec; a child keeps only what it is given.
     Descriptor download_read, download_write, pcm_read, pcm_write;
@@ -82,7 +82,7 @@ class StreamDecoder {
   }
 
   bool done() const { return done_.load(); }
-  uint64_t received_samples() const { return received_.load(); }
+  uint64_t received_samples() const { return received_.load()/2; } // complete stereo frames
   bool failed_early() const { return done() && received_samples() == 0; }
   unsigned long yt_exit() const { return yt_.exit_code(); }
   unsigned long ff_exit() const { return ff_.exit_code(); }

@@ -1,7 +1,7 @@
 // The Windows side of the audio source, with the same behaviour as
 // linux/stream_decoder.hpp. Direct binary Windows pipes: yt-dlp owns all YouTube
 // network I/O and writes compressed audio to FFmpeg stdin; FFmpeg only decodes
-// stdin to mono 48 kHz float PCM. No shell, temporary audio files, or HTTP
+// stdin to interleaved stereo 48 kHz float PCM. No shell, temporary audio files, or HTTP
 // requests from FFmpeg.
 #pragma once
 #include <windows.h>
@@ -73,7 +73,7 @@ class StreamDecoder {
     CloseHandle(download_write);download_write=nullptr;
     if(y_ok){
       // Never pass signed media URLs to FFmpeg: input is solely pipe:0.
-      std::string ff="ffmpeg -hide_banner -loglevel error -nostdin -i pipe:0 -vn -f f32le -acodec pcm_f32le -ac 1 -ar 48000 pipe:1";
+      std::string ff="ffmpeg -hide_banner -loglevel error -nostdin -i pipe:0 -vn -f f32le -acodec pcm_f32le -ac 2 -ar 48000 pipe:1";
       bool f_ok=spawn(ff,download_read,pcm_write,f);
       CloseHandle(download_read);download_read=nullptr;
       CloseHandle(pcm_write);pcm_write=nullptr;
@@ -102,7 +102,7 @@ class StreamDecoder {
     buffer_.finish();
   }
   bool done() const{return done_.load();}
-  uint64_t received_samples() const{return received_.load();}
+  uint64_t received_samples() const{return received_.load()/2;} // complete stereo frames
   bool failed_early()const{return done()&&received_samples()==0;}
   DWORD yt_exit()const {DWORD x=STILL_ACTIVE;if(yt_process_)GetExitCodeProcess(yt_process_,&x);return x;}
   DWORD ff_exit()const {DWORD x=STILL_ACTIVE;if(ff_process_)GetExitCodeProcess(ff_process_,&x);return x;}

@@ -37,3 +37,10 @@ played fine on 2026-12-03. No acoustic synchronization measurement was made.
 Implement play history: count one group play after 80% actually listened,
 excluding seeks and pauses. Consider persistence and duplicate handling.
 Plan disk budget, backups, automatic collection and eviction separately.
+
+Stereo playback
+---------------
+Deploy the stereo renderer to INTEL and THINKPAD after checks. Verify that
+both prepare the stored track and ask the user to check channel separation,
+playback controls and group synchronization. Rollback uses the previously
+installed Windows client release; record only the tests actually performed.
