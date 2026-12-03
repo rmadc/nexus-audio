@@ -1,0 +1,65 @@
+NEXUS AUDIO DOCUMENTATION CLEANUP PLAN
+Created: 2026-12-03
+
+Goal
+----
+Make the documentation shorter, accurate and easier to navigate while keeping
+important evidence, operational warnings and decision history. This plan covers
+documentation, not code cleanup or changes to running machines.
+
+1. Establish the baseline
+-------------------------
+- Check the current branch and working tree; preserve existing changes.
+- Inventory documentation and its links. Treat handoffs and measurements as
+  dated historical evidence, not proof of the current installed state.
+- Check relevant source and scripts before changing claims about current
+  behavior. Distinguish source behavior, deployed state and actual test results.
+- Do not connect to or change live systems merely to tidy documentation.
+
+2. Fix misleading current guidance
+-----------------------------------
+- Review known-issues.md against the architecture, roadmap and relevant source.
+  Correct the old Chromium and Windows renderer packaging claims, distinguish
+  open issues from fixed history, and give the two 6f entries unique references.
+- Check exactly what the dashboard permits before correcting the instruction in
+  operations.md about changing clients. Preserve the distinction between
+  selecting/configuring existing speakers and adding or changing their address.
+- Resolve other contradictions found during the review. Retain dates, test
+  limits and uncertainty; do not infer that a fix was deployed or tested.
+- Add a dated clarification to ADR 0001 if its historical consequence about
+  sync-strategies.mjs could be mistaken for current architecture.
+
+3. Reduce duplication and reorganize
+------------------------------------
+- Keep known-issues.md focused on unresolved issues and unverified behavior.
+  Move useful fixed-issue investigation details to dated history or link to
+  existing measurement records; preserve evidence and meaningful caveats.
+- Make operations.md a practical runbook: current procedures, dependencies,
+  recovery and safety warnings first. Move old deployment narratives to history
+  or link to existing records. Retain the warning that speaker archives contain
+  files not known to be recoverable from Git.
+- Keep roadmap.md focused on outstanding work and decisions. Relocate detailed
+  completed ALSA test results and cache investigation only when their evidence
+  is preserved and discoverable.
+- Review raptop-nixos.md against the owning nixos-config module. Replace the
+  duplicated module with a pointer and concise requirements only if the source
+  is accessible and essential setup and recovery information is retained.
+- Update the handoff index to include the INTEL spike review and clearly label
+  historical and superseded material. Preserve the original handoff and its
+  evidence unless a separately agreed removal is justified.
+- Keep ADRs, measurements and the import manifest as distinct evidence; avoid
+  deleting records simply because they are old. Update README and CLAUDE.md
+  links or guidance where the new structure warrants it.
+
+4. Validate and stop
+--------------------
+- Check links and anchors affected by moves, including links inside history.
+- Run the repository's documentation check: pwsh scripts/check.ps1 -Only docs.
+- Review the diff for lost facts, changed meaning, unsupported claims, secrets,
+  unrelated edits and preserved line endings. Report what moved or changed and
+  any claims that still require live verification.
+- Stop after the documentation cleanup. Do not deploy, modify runtime state,
+  remove archives, change application code or broaden testing without agreement.
+
+Work in small, reviewable steps. If source verification reveals a substantial
+code issue or the cleanup grows beyond documentation, report it separately.

@@ -27,8 +27,7 @@ Limits of this release:
   speaker from the dashboard.
 - Source only: no built files are attached.
 
-Read [known issues](docs/known-issues.md) for details. Its older entries describe
-earlier states.
+Read [known issues](docs/known-issues.md) for details and historical evidence.
 
 ## Components
 

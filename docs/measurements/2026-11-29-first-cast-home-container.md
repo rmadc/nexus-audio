@@ -1,5 +1,8 @@
 # First cast through the HOME container, 2026-11-29
 
+Numbered known-issue references below refer to the
+[historical issue log](../history-known-issues-2026-12-02.md).
+
 HOME at `e641cb9` on `octopi`, with the clock server there. Speakers INTEL and
 THINKPAD. HOME and both adapters were healthy and idle before the cast. Song
 `iazLhKMM_5M`, 148 s. Times are UTC. User report: sync was bad, and the
