@@ -9,6 +9,9 @@ services:
     # Host networking: no NAT between the speakers and the clock (ADR 0002).
     network_mode: host
     restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -20,6 +23,9 @@ services:
     # /api/observation, so NAT must not rewrite it. HOME listens on TCP 32127.
     network_mode: host
     restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -37,6 +43,9 @@ services:
     image: nexus-song-store:${NEXUS_COMMIT:-dev}
     ports: ["32130:32130"]
     restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

@@ -232,7 +232,10 @@ are HOME's view; the clock server logs no requests. The list is kept in memory
 HTTP failure records in HOME container logs include the method, path, status or
 speaker action, and available error causes. Incoming failure IDs match dashboard
 events. Query strings and request bodies are omitted. Container log retention
-depends on Docker logging configuration. HOME deployments save the event log before restarting
+depends on Docker logging configuration. The Compose configuration sets the
+Docker local logging driver to three files of 10 MiB per NEXUS service; the
+limit takes effect when each service is next recreated. Existing containers
+may still use the host journal until then. HOME deployments save the event log before restarting
 and keep the two newest saved event logs after a successful deployment.
 
 ## Clock server
