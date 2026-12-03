@@ -1,4 +1,4 @@
-import {createListeningTracker} from './listening-tracker.mjs';
+import {createListeningTracker,groupIsAudible} from './listening-tracker.mjs';
 import {createPlayOutbox} from './play-outbox.mjs';
 import {fileURLToPath} from 'node:url';
 import {createHomeBackends} from './home-backends.mjs';
@@ -470,7 +470,7 @@ const server=http.createServer(async(req,res)=>{
     }
     clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],last:measured};
     if(incoming.clientId!==leaderClient()?.id){json(res,200,{ok:true,ignored:'follower'});return;}
-    listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:incoming.muted===true||incoming.rendererGain===0});
+    listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:!groupIsAudible(selectedClients(),clientTiming,rendererGain,incoming.epoch,Date.now())});
     if(incoming.event==='playing'){
       latestLeaderPlaying={epoch:incoming.epoch,videoId:incoming.videoId};
       for(const waiter of leaderPlayWaiters){if(waiter.epoch===incoming.epoch&&waiter.videoId===incoming.videoId){clearTimeout(waiter.timer);leaderPlayWaiters.delete(waiter);waiter.resolve(true);}}

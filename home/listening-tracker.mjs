@@ -26,3 +26,13 @@ export function createListeningTracker({completed,now=()=>performance.now(),id=(
   }
  };
 }
+
+// A muted leader does not mean the entire group is silent. Only count when at
+// least one selected speaker has a recent unmuted observation and positive gain.
+export function groupIsAudible(clients,timing,gains,epoch,now){
+ return clients.some(client=>{
+  const observation=timing[client.id]?.last;
+  return observation?.epoch===epoch && now-observation.receivedAt>=0 && now-observation.receivedAt<3500 &&
+   observation.muted===false && Number.isFinite(gains[client.id]) && gains[client.id]>0;
+ });
+}
