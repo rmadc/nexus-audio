@@ -54,3 +54,14 @@ HOME serialized the stop behind the old start: it waited 1063 ms, and the new
 play waited 1082 ms. The old start was dispatched before the queued stop even
 though its epoch had already been superseded. The pre-dispatch epoch check does
 not cancel an already-running group transaction.
+
+The renderer knows when it fills the first audio buffer that crosses the HOME
+start time and estimates when the queued samples reach the device. It does not
+currently emit a dedicated timestamp for that first buffer. Instead, it emits
+telemetry roughly once per second and the adapter polls observations roughly
+once per second. HOME waits for a speaker's `playing` observation before
+confirming start. The receiver library reports `LOADING` before `doPlay` and
+`PLAYING` on success; the user's loading icon is consistent with that sequence,
+though the phone's rendering of the icon was not instrumented. The periodic
+observation may lag output preparation substantially and is not an exact
+speaker or acoustic start measurement.
