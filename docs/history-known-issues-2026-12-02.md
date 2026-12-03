@@ -2,6 +2,10 @@
 
 Snapshot retained for evidence. It contains superseded instructions and is not a current status report. See the current [known issues](known-issues.md) and [roadmap](roadmap.md).
 
+The original used `6f` twice: **6f-solo** below is the fixed solo-start
+restriction; **6f-restart** is the adapter observation-sequence issue. The
+original labels are left unchanged in the snapshot.
+
 # Known issues
 
 State on 2026-11-29. Evidence is in the

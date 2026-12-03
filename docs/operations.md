@@ -172,7 +172,8 @@ The dashboard's **Events** list shows what HOME saw, newest on top, with one col
 one per speaker. The clock entries are the last part of the HOME column. It shows phone
 actions, each command to a speaker with its duration, speaker state changes,
 slow or missing replies, and whether the clock server answers. HOME asks each
-selected speaker for `/status` and sends the clock server one request every 3 s.
+selected speaker for `/status` every 3 s. When `NEXUS_CLOCK_PROBE` is set, it
+also sends a clock request at that interval; slow rounds do not overlap.
 That adds a little load on the speakers, also during playback. The clock entries
 are HOME's view; the clock server logs no requests. The list is kept in memory
 (200 events per source), so a HOME restart clears it. It is also at `/api/log`.
@@ -196,9 +197,9 @@ and copies it to `~/nexus-audio/releases/<service>/<commit>/` with `COMMIT` and
 `FILES.sha256`. It checks the hashes on the host, restarts only that service and
 adds a line to `~/nexus-audio/deployments.log`. It then deletes that service's
 older release folders and images, keeping the two newest commits in that log
-(`scripts/prune-releases.sh`). Volumes and other containers are not touched. The
-clock still runs from the older layout `releases/<commit>/`, which this does not
-remove. Do not edit files on the host.
+(`scripts/prune-releases.sh`). Volumes and other containers are not touched.
+The older clock release layout `releases/<commit>/` is not removed by this
+cleanup. Do not edit files on the host.
 To roll back, check out an earlier commit that contains the script and run it
 again.
 

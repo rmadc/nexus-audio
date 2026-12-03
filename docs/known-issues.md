@@ -22,7 +22,7 @@ issue numbers and detailed investigations are preserved in the
   closes. HOME-loss behavior has not
   been tested on the speakers; a stuck adapter is a separate case.
 - **Adapter restart:** HOME ignored a restarted adapter's observation sequence
-  during one song, delaying a speaker's rejoin (historical item 6f). The current
+  during one song, delaying a speaker's rejoin (historical item 6f-restart). The current
   source still rejects lower sequence numbers in the same epoch; a real restart
   retest is needed to establish the behavior on the installed version.
 - **Phone progress:** the ReVanced progress bar was reported to move beyond the
