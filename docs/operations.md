@@ -144,13 +144,21 @@ The script builds a release from the commit, with the pinned `yt-dlp`. On the
 speaker, `apply-client.sh` checks the hashes, builds and tests the renderer with
 Nix from that machine's nixpkgs, installs into `~/nexus-client` and restarts the
 `nexus-adapter` service. `installed.json` records the commit, hashes, Nix store
-path and nixpkgs version. Add `-Rollback` to restore the previous install. The
+path and nixpkgs version. Add `-Rollback` to restore the previous install.
+The normal deployment runs the Nix test phase; `-SkipTests` skips that phase
+when explicitly needed. It still builds the renderer and test binaries. The
 service and other system settings come from [NixOS settings](raptop-nixos.md).
 Without the service, an install only copies files. The adapter logs to the
 journal (`journalctl -u nexus-adapter`); renderer logs are in
 `~/nexus-client/logs/`. Successful installs retain two client backups and two copied releases.
 
 ## HOME
+
+On 2026-12-03 the faster cold-clock startup was deployed to INTEL and THINKPAD
+at `9e61816` and RAPTOP at `ff6d8bc`. Installers reported ready and the user
+reported playback was good. RAPTOP's test phase was skipped at the user's
+request. See the [startup measurements](measurements/2026-12-03-store-direct.md)
+for the pre-deployment measurements and their limits.
 
 On 2026-12-03 HOME commit 4234818 was deployed healthy with first-ready
 speaker starts. Live logs showed INTEL receiving start before RAPTOP finished

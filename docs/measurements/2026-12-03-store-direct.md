@@ -43,8 +43,8 @@ At 14:31:52 the first song after the three clients were restarted was already
 in the store, yet the prepare calls took 1902 ms (RAPTOP), 2829 ms (INTEL) and
 3035 ms (THINKPAD). The persistent renderer starts its clock only when the
 first prepare arrives; `trackReady` is withheld until the clock is usable.
-Clock readiness requires ten accepted exchanges, normally 200 ms apart, so a
-cold clock needs at least about 1.8 s without packet loss. Earlier isolated
+At the time, clock readiness required ten accepted exchanges 200 ms apart, so a
+cold clock needed at least about 1.8 s without packet loss. Earlier isolated
 tests showed cold readiness of 1861/2777 ms versus warm loading of 108/80 ms
 on RAPTOP/INTEL. These observations strongly implicate cold clock calibration,
 but the live event log does not separate every preparation step.
@@ -71,3 +71,9 @@ exchanges, an isolated silent INTEL renderer using the real clock and stored
 track reported load-to-ready in 107 ms on cold start and 110 ms on the following
 warm load. The earlier equivalent test was 2777 ms cold and 80 ms warm. These
 are single smoke-test runs and do not establish acoustic synchronization.
+
+The burst change was subsequently deployed to INTEL and THINKPAD at commit
+`9e61816`, and RAPTOP at `ff6d8bc` (the same renderer change). All three
+installers reported ready, and the user reported playback was good. RAPTOP's
+deployment skipped the test phase at the user's request; no additional timing
+or acoustic measurements were taken after deployment.
