@@ -70,6 +70,11 @@ The Windows logs are in `logs\` under the client folder
 - HOME's slow start for a song that is not in the song store is the speakers'
   YouTube path, not the store's own download. The store caches the song in the
   background and does not delay the start.
+  Measured on 2026-12-03 from the `TIMING` lines in Loki: a cold start takes
+  2.2 to 4.0 s from `prepare` to `track-ready` on every speaker, and the song
+  reaches the store 10 to 14 s after its first play, so a song heard for the
+  first time always takes the YouTube path. A preloaded next track is ready in
+  5 to 18 ms.
 
 ## Speaker PCs
 
