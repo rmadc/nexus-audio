@@ -39,6 +39,14 @@ PCM; the renderer preserves left and right with one shared timing cursor. For a
 mono output device it averages the channels; for outputs with more than two
 channels it writes front left and right and leaves other channels silent.
 
+An experimental client path, enabled with `NEXUS_PERSISTENT_RENDERER=1`,
+keeps one renderer and output device open across tracks. It loads the next
+track on a worker while the current track plays, and sends silence during
+gaps. After a pause or stop it closes the renderer after five minutes idle.
+On Linux this holds the exclusive ALSA device during that period. The default
+client path remains unchanged; the persistent path needs real playback and
+cross-speaker synchronization testing before deployment.
+
 
 ## Rules
 
@@ -145,8 +153,8 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/pipe_link.hpp` | Moves protocol lines on separate read and write threads |
 | `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
 | `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
-| `client/renderer/include/nexus/persistent_session.hpp` | Experimental track switching and silence for one output; not yet wired into playback |
-| `client/renderer/include/nexus/async_track_loader.hpp` | Experimental persistent-renderer track loading on an owning worker; not yet wired into playback |
+| `client/renderer/include/nexus/persistent_session.hpp` | Track switching and silence for the experimental persistent output |
+| `client/renderer/include/nexus/async_track_loader.hpp` | Persistent-renderer track loading on an owning worker |
 | `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
 | `client/renderer/include/nexus/sync.hpp` | Clock math: estimates the offset and rate between local and clock server time, and converts to it |
