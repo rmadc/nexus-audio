@@ -50,6 +50,12 @@ The Windows logs are in `logs\` under the client folder
 (`C:\Users\Ra\Code\nexus-wasapi-lab` on INTEL). An install removes the old file names `m43-adapter.log` and
 `m28-stream-<name>.log`.
 
+- Collection: the `nixos-config` repository, `containers/observability/`, runs
+  Loki, Grafana and Alloy on INTEL with Docker Desktop (pull request 18, not
+  merged on 2026-12-03). Grafana is at `http://localhost:3000`, with a Nexus
+  start timing dashboard built on the `TIMING` lines. Loki keeps 30 days. Only
+  INTEL's own log files are collected so far. A change to a log name, a
+  `TIMING` event name or the UTC stamp needs a matching change there.
 - `TIMING` lines come from the adapter. Each has an event name, `at` in epoch
   ms (the clock HOME's traces use) and, for some, a duration in `ms`. They show
   where the time between play and sound goes: `cmd` and `cmd-start`
