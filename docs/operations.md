@@ -150,6 +150,13 @@ journal (`journalctl -u nexus-adapter`); renderer logs are in
 
 ## HOME
 
+On 2026-12-03 HOME and all three speaker clients were deployed at commit
+59f06da with persistent renderers enabled. HOME and all clients reported ready;
+a live 404 verified HOME request logging. Nix ran all 19 Linux renderer tests.
+Playback, cross-speaker synchronization and the five-minute idle period still
+need a real listening check. HOME events were backed up before restarting.
+
+
 Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:
 host networking, restarts unless stopped. The dashboard, with the TV code for
 phone pairing, is at `http://192.168.1.81:32127/`.
