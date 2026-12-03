@@ -123,8 +123,7 @@ On 2026-12-03, `raptop` received client `5d9331b`, including stereo renderer
 `742dceb`. The Nix build passed all 17 Linux renderer tests, including the Linux
 decoder process test, and the restarted adapter reported ready. This install has
 not been verified by listening, and its rollback has not been run. The Linux
-client deployment does not configure the shared song store, so RAPTOP continues
-to obtain audio from YouTube.
+client deployment before the shared-store update did not configure the store.
 
 It was added to HOME on 2026-11-30 while music was playing. It joined that song
 and followed a later song change. The user accepted the volume with `Master` at
@@ -260,15 +259,21 @@ host network.
 NixOS settings, including the firewall, belong to the separate `nixos-config`
 repository.
 
-## Song store (initial implementation)
+## Song store
 
 The optional `song-store` service keeps audio and `library.sqlite` together in
 the persistent Docker volume `nexus-audio_song-store-data`. Clients probe TCP
 32130 and read stored audio directly; on a failed lookup they use YouTube. HOME
 does not forward audio. The HTTP service is for a trusted LAN and has no
 authentication, including its endpoint for recording play events. If the store
-fails after a successful lookup, that prepare can still fail. There is no
-automatic collection, eviction or backup.
+fails after a successful lookup, that prepare can still fail. HOME asks the store to cache the current and next queued tracks. One background
+download runs at a time; it uses the pinned yt-dlp and `bestaudio`. Playback
+does not wait for the background download. Audio files and incomplete downloads share a 1 GiB limit; an
+individual song is capped at 100 MiB. The store protects the current and next
+tracks and files being streamed. When space is needed, it deletes the eligible
+file with the highest age / (1 + log2(1 + completed plays)), using the storage
+date for songs never played. It keeps metadata and play history after eviction.
+Failures leave playback to the existing YouTube fallback. There is no backup.
 
 HOME counts one group play after 80% of a song has been reported playing, using
 a fresh reporting speaker’s observations. Any selected speaker can confirm a

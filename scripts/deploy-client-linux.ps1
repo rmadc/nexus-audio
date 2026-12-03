@@ -61,7 +61,7 @@ if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $pi
 }
 Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp')
 
-$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost }
+$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost; storeUrl = $config.storeUrl }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
 $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach-Object {
   $relative = [IO.Path]::GetRelativePath($release, $_.FullName).Replace('\', '/')

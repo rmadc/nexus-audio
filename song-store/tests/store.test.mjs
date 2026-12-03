@@ -12,6 +12,12 @@ test('imports a single song and serves its bytes and metadata',async()=>{
  const imported=spawnSync(process.execPath,['song-store/import.mjs',metadata],{env,input:Buffer.from('test audio')});
  assert.equal(imported.status,0,imported.stderr.toString());
  const duplicate=spawnSync(process.execPath,['song-store/import.mjs',metadata],{env,input:Buffer.from('other')});assert.notEqual(duplicate.status,0);
+ const partial=path.join(dir,'audio','zzzzzzzzzzz.partial');fs.writeFileSync(partial,'active');fs.writeFileSync(path.join(dir,'.writer-lock'),'busy');
+ const busyMeta=Buffer.from(JSON.stringify({id:'zzzzzzzzzzz',ext:'webm'})).toString('base64');
+ const busy=spawnSync(process.execPath,['song-store/import.mjs',busyMeta],{env,input:Buffer.from('other')});
+ assert.notEqual(busy.status,0);assert.equal(fs.readFileSync(partial,'utf8'),'active');
+ fs.unlinkSync(partial);fs.unlinkSync(path.join(dir,'.writer-lock'));
+
  const db=openStore(dir);const row=db.prepare('SELECT * FROM songs').get();db.close();
  assert.equal(row.artist,'Artist');assert.equal(row.album,'Album');
  const server=spawn(process.execPath,['song-store/server.mjs'],{env,stdio:'ignore'});

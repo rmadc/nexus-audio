@@ -98,6 +98,17 @@ function scheduleRetime(id){
     e=>eventLog.add(id,`delay change failed: ${e.message}; it applies at the next start`,'warn'));
  },300));
 }
+// Cache requests are asynchronous and ordered, so a slow request cannot replace
+// a newer current/next pair after the queue changes.
+let cachePosts=Promise.resolve();
+function requestCache(current,next=null){
+ if(!process.env.NEXUS_STORE_URL||!/^[A-Za-z0-9_-]{11}$/.test(current||''))return;
+ cachePosts=cachePosts.catch(()=>{}).then(async()=>{
+  const response=await fetch(new URL('/cache',process.env.NEXUS_STORE_URL),{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({current,next:next&&/^[A-Za-z0-9_-]{11}$/.test(next)?next:null}),signal:AbortSignal.timeout(3000)});
+  if(!response.ok)throw Error(`store HTTP ${response.status}`);
+ }).catch(e=>eventLog.change('cache-request','HOME',`song store unavailable: ${e.message}`,'warn'));
+}
 // A few seconds into a song, the speakers load the next one in the queue, so
 // that moving to it does not wait for the download.
 function schedulePreload(epoch,ids){
@@ -106,6 +117,7 @@ function schedulePreload(epoch,ids){
   const queue=homePlayer.queue.getState();
   const videoId=(queue.next||queue.autoplay)?.id;
   if(!videoId||videoId===playback.videoId)return;
+  requestCache(playback.videoId,videoId);
   for(const c of selectedClients().filter(c=>ids.includes(c.id)))
    apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
     e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
@@ -277,6 +289,7 @@ class HomePlayer extends Player {
   async doPlay(video,position){
     const callbackAt=Date.now();
     listening.start(video.id);
+    requestCache(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestSpeakerPlaying=null;referenceId=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
