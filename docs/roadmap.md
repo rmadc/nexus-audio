@@ -23,6 +23,10 @@ Detailed earlier plans, ALSA tests and cache research are in the
 
 ## Wanted next
 
+- **Windows log retention:** evaluate established Windows-compatible logging
+  libraries or system facilities for the adapter and renderer file logs,
+  including decoder stderr and safe rotation while playback is active. Avoid a
+  custom logging framework; container logging is configured separately.
 - **Song store:** measure preparation and reliability beyond the initial
   INTEL and THINKPAD test. One group playback recorded one play; broader real
   checks of pauses, seeks and retry remain. Automated tests cover the 80%
