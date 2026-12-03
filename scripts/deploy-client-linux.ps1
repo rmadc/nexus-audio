@@ -8,7 +8,8 @@
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target,
-  [switch]$Rollback
+  [switch]$Rollback,
+  [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -78,7 +79,7 @@ ssh -o BatchMode=yes $Target "rm -rf $remote && mkdir -p $remote"
 Assert-Success 'Creating the release folder'
 scp -o BatchMode=yes -q -r "$release/." "${Target}:$remote/"
 Assert-Success 'scp'
-$switches = if ($Rollback) { '--rollback' } else { '' }
+$switches = if ($Rollback) { '--rollback' } elseif ($SkipTests) { '--skip-tests' } else { '' }
 ssh -o BatchMode=yes $Target "sh $remote/apply-client.sh $switches"
 Assert-Success 'Installing'
 if (!$Rollback) { ssh -o BatchMode=yes $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
