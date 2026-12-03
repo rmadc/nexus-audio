@@ -271,7 +271,8 @@ fails after a successful lookup, that prepare can still fail. There is no
 automatic collection, eviction or backup.
 
 HOME counts one group play after 80% of a song has been reported playing, using
-the leader's observations. Pause, seek, mute and observation gaps do not count;
+a fresh reporting speaker’s observations. Any selected speaker can confirm a
+start, and HOME switches its reporting reference when observations stop. Pause, seek, mute and observation gaps do not count;
 reports are sampled about once per second, so the count is approximate and cannot
 prove anyone heard the audio. The recorded time is when the threshold was crossed.
 A HOME restart loses an unfinished listening session. Completed events wait in

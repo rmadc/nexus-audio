@@ -32,7 +32,9 @@ dashboard. HOME sends no audio.
 
 **Each client** fetches and buffers the audio itself, estimates the clock
 server's monotonic time, and corrects its own playback with a local
-phase-locked loop (PLL). The decoder produces 48 kHz stereo float
+phase-locked loop (PLL). Any selected speaker can confirm playback; HOME uses one fresh observation at
+a time for its group position and switches when reports go stale. All speakers
+remain independent clock-synchronized peers. The decoder produces 48 kHz stereo float
 PCM; the renderer preserves left and right with one shared timing cursor. For a
 mono output device it averages the channels; for outputs with more than two
 channels it writes front left and right and leaves other channels silent.
@@ -114,6 +116,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
 | `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
+| `home/group-reporting.mjs` | Chooses a fresh speaker observation for the group position |
 | `home/listening-tracker.mjs` | Tracks group listening time across pauses and seeks |
 | `home/play-outbox.mjs` | Persists completed listening events and retries delivery to the store |
 | `home/ui/index.html` | Dashboard page |

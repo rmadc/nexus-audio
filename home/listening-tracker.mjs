@@ -1,5 +1,5 @@
 // A single HOME-owned listening session. Observations are accepted only from
-// the current group leader; a changed epoch, leader, pause or seek resets the
+// the current reporting speaker; a changed epoch, speaker, pause or seek resets the
 // baseline so jumps and gaps cannot masquerade as listening time.
 import {randomUUID} from 'node:crypto';
 export function createListeningTracker({completed,now=()=>performance.now(),id=()=>randomUUID()}){
@@ -27,7 +27,7 @@ export function createListeningTracker({completed,now=()=>performance.now(),id=(
  };
 }
 
-// A muted leader does not mean the entire group is silent. Only count when at
+// One muted speaker does not mean the entire group is silent. Only count when at
 // least one selected speaker has a recent unmuted observation and positive gain.
 export function groupIsAudible(clients,timing,gains,epoch,now){
  return clients.some(client=>{

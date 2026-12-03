@@ -1,3 +1,4 @@
+import {selectReference} from './group-reporting.mjs';
 import {createListeningTracker,groupIsAudible} from './listening-tracker.mjs';
 import {createPlayOutbox} from './play-outbox.mjs';
 import {fileURLToPath} from 'node:url';
@@ -61,15 +62,10 @@ try{const previous=JSON.parse(await readFile(configFile,'utf8'));
   config=validate(previous);}catch(e){if(e.code!=='ENOENT')throw e;config={clients:[]};}
 let connected=0,seq=0;
 const clientTiming={};
-// Keep a stable reference during joins. Choosing the first checkbox afresh on each
-// registration would reinterpret offsets when a previously disabled client rejoins.
-let leaderId=null;
+// HOME uses one fresh observation at a time for its single position display.
+// This reference does not direct any speaker and may change when reports stop.
+let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
-function leaderClient(){
- const active=selectedClients();
- if(!active.some(c=>c.id===leaderId))leaderId=active[0]?.id||null;
- return active.find(c=>c.id===leaderId)||null;
-}
 function clientVolume(c){
  // The phone's volume is the master. The offset is in the same percentage
  // points, so one step here sounds like one step on the phone.
@@ -164,7 +160,6 @@ function queueDispatch(action,args={}) {
     console.log('HOME trace:',JSON.stringify({event:'dispatch-start',action,receivedAt,dispatchStartedAt,queueWaitMs:dispatchStartedAt-receivedAt}));
     eventLog.add('HOME',`sending ${action} to speakers (waited ${dispatchStartedAt-receivedAt} ms in queue)`);
     const selected=selectedClients();
-    leaderClient();
     if(!selected.length)return true;
     if(action==='stop'){
       const results=await nativeGroup.stop(selected);
@@ -189,8 +184,6 @@ function queueDispatch(action,args={}) {
         fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0]))
       });
       const failures=nativeResult.failed.map(x=>`${x.id} ${x.error}`);
-      // HOME follows one speaker's reports, so it must be one that started.
-      if(!nativeResult.started.includes(leaderId))leaderId=nativeResult.started[0];
       groupHealth={ok:!failures.length,phase:'starting',epoch:args.epoch,failures,at:nativeResult.at};
       if(failures.length)emit('speaker-start-failed',{failures});
       for(const c of selected)if(!nativeResult.started.includes(c.id))retryStop(c);
@@ -228,7 +221,7 @@ function syncSnapshot(now=Date.now()){
     driftMs:valid?Math.round((Number.isFinite(obs.peakMs)?obs.peakMs:obs.errorMs)*100)/100:null,valid,
     status:!reported?'waiting':!valid?'stale-telemetry':obs.muted?'muted':Math.abs(obs.errorMs)>=5?'drifting':'in-sync'};
  }
- return {at:now,leader:leaderClient()?.id,measurements};
+ return {at:now,reference:referenceId,measurements};
 }
 function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
@@ -242,24 +235,23 @@ function emit(type,data={}){
   const logData=type==='play'?Object.fromEntries(Object.entries(data).filter(([key])=>key!=='videoId')):data;
   console.log('HOME:',type,JSON.stringify(logData));
 }
-let latestLeaderPlaying=null;
-const leaderPlayWaiters=new Set();
-function waitForLeaderPlaying(epoch,videoId){
-  if(latestLeaderPlaying?.epoch===epoch&&latestLeaderPlaying.videoId===videoId)return Promise.resolve(true);
+let latestSpeakerPlaying=null;
+const speakerPlayWaiters=new Set();
+function waitForSpeakerPlaying(epoch,videoId){
+  if(latestSpeakerPlaying?.epoch===epoch&&latestSpeakerPlaying.videoId===videoId)return Promise.resolve(true);
   return new Promise(resolve=>{
-    const waiter={epoch,videoId,resolve,timer:setTimeout(()=>{leaderPlayWaiters.delete(waiter);resolve(false);},10000)};
-    leaderPlayWaiters.add(waiter);
+    const waiter={epoch,videoId,resolve,timer:setTimeout(()=>{speakerPlayWaiters.delete(waiter);resolve(false);},10000)};
+    speakerPlayWaiters.add(waiter);
   });
 }
-// Starts the speakers and waits for the lead speaker to report that it plays.
+// Starts the speakers and waits for any participating speaker to report playback.
 // Returns 'started', 'failed', or 'superseded' when a newer command took over.
 async function startPlayback(videoId,position,callbackAt){
   const epoch=playback.epoch;
   playback.starting=true;
   const dispatched=await queueDispatch('play',{videoId,position,epoch});
   if(playback.epoch!==epoch)return 'superseded';
-  const leader=leaderClient();
-  const confirmed=dispatched?(!leader||await waitForLeaderPlaying(epoch,videoId)):false;
+  const confirmed=dispatched?(!selectedClients().length||await waitForSpeakerPlaying(epoch,videoId)):false;
   if(playback.epoch!==epoch)return 'superseded';
   if(!dispatched||!confirmed){
     playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.epoch++;
@@ -274,7 +266,7 @@ function restartAt(position){
   // Stay 2 s short of the end, so the speakers still have audio to start with.
   const target=playback.duration>0?Math.max(0,Math.min(position,playback.duration-2)):Math.max(0,position);
   playback={...playback,position:target,paused:false,starting:true,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1};
-  latestLeaderPlaying=null;
+  latestSpeakerPlaying=null;referenceId=null;
   return startPlayback(playback.videoId,target,Date.now());
 }
 class HomePlayer extends Player {
@@ -286,7 +278,7 @@ class HomePlayer extends Player {
     const callbackAt=Date.now();
     listening.start(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
-    latestLeaderPlaying=null;
+    latestSpeakerPlaying=null;referenceId=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
     eventLog.add('HOME','phone asked to play');
     // A newer command counts as success here: it reports the phone's state itself.
@@ -469,12 +461,14 @@ const server=http.createServer(async(req,res)=>{
       }
     }
     clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],last:measured};
-    if(incoming.clientId!==leaderClient()?.id){json(res,200,{ok:true,ignored:'follower'});return;}
-    listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:!groupIsAudible(selectedClients(),clientTiming,rendererGain,incoming.epoch,Date.now())});
+    if(!selectedClients().some(c=>c.id===incoming.clientId)||incoming.videoId!==playback.videoId){json(res,200,{ok:true,ignored:'not-current'});return;}
     if(incoming.event==='playing'){
-      latestLeaderPlaying={epoch:incoming.epoch,videoId:incoming.videoId};
-      for(const waiter of leaderPlayWaiters){if(waiter.epoch===incoming.epoch&&waiter.videoId===incoming.videoId){clearTimeout(waiter.timer);leaderPlayWaiters.delete(waiter);waiter.resolve(true);}}
+      latestSpeakerPlaying={epoch:incoming.epoch,videoId:incoming.videoId};
+      for(const waiter of speakerPlayWaiters){if(waiter.epoch===incoming.epoch&&waiter.videoId===incoming.videoId){clearTimeout(waiter.timer);speakerPlayWaiters.delete(waiter);waiter.resolve(true);}}
     }
+    referenceId=selectReference(referenceId,incoming.clientId,clientTiming,selectedClients(),incoming.epoch,Date.now());
+    if(incoming.clientId!==referenceId){json(res,200,incoming.event==='ended'?{ok:true,ignored:'reference-still-active'}:{ok:true});return;}
+    listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:!groupIsAudible(selectedClients(),clientTiming,rendererGain,incoming.epoch,Date.now())});
     const now=Date.now();
     playback.position=Math.max(0,incoming.position);
     playback.duration=Math.max(0,incoming.duration);
@@ -494,12 +488,10 @@ const server=http.createServer(async(req,res)=>{
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
     const incoming=await body(req),next=validate(incoming);
     const before=new Map(config.clients.map(c=>[c.id,c]));
-    const previousLeader=leaderId;
     const tmp=configTmpFile;
     await writeFile(tmp,JSON.stringify(next,null,2)+'\n',{mode:0o600});await rename(tmp,configFile);
     config=next;
-    if(!config.clients.some(c=>c.selected&&c.id===previousLeader))leaderId=null;
-    leaderClient();
+    if(!config.clients.some(c=>c.selected&&c.id===referenceId))referenceId=null;
     emit('clients-changed');json(res,200,state());
     // A deselected speaker is only paused: it keeps the song loaded, so
     // selecting it again is quick. One that does not answer is told to stop
@@ -551,7 +543,6 @@ async function keepGroupComplete(justSelected=new Set()){
  const present=selected.filter(c=>!justSelected.has(c.id)&&reporting(c));
  // With nobody reporting there is nothing to join, as at the end of a song.
  if(!present.length)return;
- if(!present.some(c=>c.id===leaderId))leaderId=present[0].id;
  for(const c of selected){
   const now=justSelected.has(c.id);
   if(session.joining.has(c.id)||(!now&&(early||reporting(c))))continue;
