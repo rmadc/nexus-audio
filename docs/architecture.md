@@ -39,13 +39,13 @@ PCM; the renderer preserves left and right with one shared timing cursor. For a
 mono output device it averages the channels; for outputs with more than two
 channels it writes front left and right and leaves other channels silent.
 
-An experimental client path, enabled with `NEXUS_PERSISTENT_RENDERER=1`,
+The deployed client launchers enable `NEXUS_PERSISTENT_RENDERER=1`, which
 keeps one renderer and output device open across tracks. It loads the next
 track on a worker while the current track plays, and sends silence during
 gaps. After a pause or stop it closes the renderer after five minutes idle.
-On Linux this holds the exclusive ALSA device during that period. The default
-client path remains unchanged; the persistent path needs real playback and
-cross-speaker synchronization testing before deployment.
+On Linux this holds the exclusive ALSA device during that period. The older
+per-track path remains available when the variable is unset; real playback and
+cross-speaker synchronization must be checked after deployment.
 
 
 ## Rules

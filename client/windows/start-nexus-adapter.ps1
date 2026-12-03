@@ -2,6 +2,7 @@
 param([Parameter(Mandatory=$true)][string]$NodeExe,[string]$Lab=(Join-Path $HOME 'Code\nexus-wasapi-lab'))
 $ErrorActionPreference='Stop'
 $env:NEXUS_ADAPTER_PORT='32129'
+$env:NEXUS_PERSISTENT_RENDERER='1'
 # client.json is written by scripts/deploy-client.ps1.
 $client=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'client.json') -Raw | ConvertFrom-Json
 if(!$client.homeUrl -or !$client.clientId){throw 'client.json lacks homeUrl or clientId'}
