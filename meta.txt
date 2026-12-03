@@ -31,8 +31,9 @@ establish.
 
 Shared song store
 -----------------
-Deploy and test the initial committed store and clients with the selected track.
-Verify each speaker uses the store and playback works; record actual results.
+Store and both clients b398805 are deployed. Silent preparation of the selected
+track succeeded on both and logs confirm store access. Verify audible playback
+and synchronization; record the result.
 Implement play history: count one group play after 80% actually listened,
 excluding seeks and pauses. Consider persistence and duplicate handling.
 Plan disk budget, backups, automatic collection and eviction separately.

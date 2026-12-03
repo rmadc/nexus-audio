@@ -258,3 +258,10 @@ files larger than 100 MiB. Keep an eye on host disk space: this is not a total
 library size limit. The metadata includes the YouTube video ID, title, artist,
 album, duration and artwork URL where available; artwork is not downloaded.
 Do not commit audio, metadata dumps, database files or logs.
+
+On 2026-12-03, song-store `b398805` was deployed healthy to Octopi and the
+same commit installed on INTEL and THINKPAD; both adapters reported ready.
+The imported test song `Jl2Ef5BMiZg` returned HTTP 200 on both machines. A
+silent prepare logged the store as source on each: 2.97 s INTEL, 3.12 s
+THINKPAD. These are single measurements with no comparison and do not verify
+audible playback or synchronization. The database and audio are not backed up.
