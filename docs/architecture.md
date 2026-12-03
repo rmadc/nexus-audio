@@ -39,6 +39,12 @@ PCM; the renderer preserves left and right with one shared timing cursor. For a
 mono output device it averages the channels; for outputs with more than two
 channels it writes front left and right and leaves other channels silent.
 
+For an available HTTP song-store file, the adapter marks the store URL and the
+renderer lets FFmpeg read it directly, restricted to HTTP and TCP. YouTube
+tracks retain the yt-dlp -> FFmpeg pipeline. If a direct store read fails
+before producing PCM, the renderer retries using that track's YouTube ID.
+Other store URL schemes continue to use the original yt-dlp path.
+
 The deployed client launchers enable `NEXUS_PERSISTENT_RENDERER=1`, which
 keeps one renderer and output device open across tracks. It loads the next
 track on a worker while the current track plays, and sends silence during
@@ -154,6 +160,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
 | `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
 | `client/renderer/include/nexus/persistent_session.hpp` | Track switching and silence for the experimental persistent output |
+| `client/renderer/include/nexus/store_source.hpp` | Identifies direct store reads and their YouTube fallback |
 | `client/renderer/include/nexus/async_track_loader.hpp` | Persistent-renderer track loading on an owning worker |
 | `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |

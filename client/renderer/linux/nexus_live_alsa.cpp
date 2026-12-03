@@ -26,6 +26,7 @@
 #include "nexus/persistent_session.hpp"
 #include "nexus/renderer_args.hpp"
 #include "nexus/stream_start.hpp"
+#include "nexus/store_source.hpp"
 #include "pipe_io.hpp"
 #include "stream_decoder.hpp"
 
@@ -48,7 +49,7 @@ int render_persistent(const nexus::RendererArgs& a) {
   nexus::LiveHomeClock net(a.host,a.port);net.start();
   using Session=nexus::PersistentSession<StreamDecoder,PipeLink>;
   Session session([&](nexus::StreamingPcm& pcm,const std::string& source,bool visionos){
-    return std::make_unique<StreamDecoder>(pcm,source,visionos,nexus::failure_log);
+    return std::make_unique<StreamDecoder>(pcm,nexus::decoder_source(source,visionos),visionos,nexus::failure_log);
   },*adapter);
   // The decoder owner thread was created before this audio-only priority change.
   sched_param priority{};priority.sched_priority=10;
@@ -135,7 +136,7 @@ int render(const nexus::RendererArgs& a) {
   net.start();
   nexus::StreamingPcm pcm;
   const auto make = [&](bool visionos) {
-    return std::make_unique<StreamDecoder>(pcm, a.stream_track, visionos, nexus::failure_log);
+    return std::make_unique<StreamDecoder>(pcm, nexus::decoder_source(a.stream_track,visionos), visionos, nexus::failure_log);
   };
   auto decoder = make(true);
   auto started = nexus::start_playback(decoder, pcm, make, *adapter, net, run, a, detail);

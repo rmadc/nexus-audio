@@ -1,8 +1,7 @@
 // The Windows side of the audio source, with the same behaviour as
-// linux/stream_decoder.hpp. Direct binary Windows pipes: yt-dlp owns all YouTube
-// network I/O and writes compressed audio to FFmpeg stdin; FFmpeg only decodes
-// stdin to interleaved stereo 48 kHz float PCM. No shell, temporary audio files, or HTTP
-// requests from FFmpeg.
+// linux/stream_decoder.hpp. YouTube is fetched by yt-dlp into FFmpeg's stdin;
+// explicitly marked local store URLs go straight to FFmpeg over HTTP. Both
+// paths produce interleaved stereo 48 kHz float PCM without shell commands.
 #pragma once
 #include <windows.h>
 #include <array>
@@ -14,6 +13,7 @@
 #include <thread>
 #include <vector>
 #include "nexus/continuous_song_renderer.hpp"
+#include "nexus/store_source.hpp"
 
 // Every program a decoder starts belongs to this job, which ends with the
 // renderer, so none of them can outlive it.
@@ -35,6 +35,7 @@ class StreamDecoder {
                 const std::string& error_log=std::string()):buffer_(output){
     if(track.find('"')!=std::string::npos || track.find('\n')!=std::string::npos || track.find('\r')!=std::string::npos)
       throw std::runtime_error("Invalid track argument");
+    const auto store=nexus::parse_store_source(track);direct_=!store.url.empty();
     SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE};
     HANDLE download_read=nullptr,download_write=nullptr,pcm_read=nullptr,pcm_write=nullptr;
     if(!CreatePipe(&download_read,&download_write,&sa,0))throw std::runtime_error("yt-dlp pipe creation failed");
@@ -60,6 +61,16 @@ class StreamDecoder {
       return TRUE;
     };
     PROCESS_INFORMATION y{},f{};
+    if(direct_){
+      HANDLE no_input=CreateFileA("NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,&sa,OPEN_EXISTING,0,nullptr);
+      const std::string ff="ffmpeg -hide_banner -loglevel error -nostdin -protocol_whitelist http,tcp -i \""+store.url+"\" -vn -f f32le -acodec pcm_f32le -ac 2 -ar 48000 pipe:1";
+      const bool ok=spawn(ff,no_input,pcm_write,f);
+      if(no_input!=INVALID_HANDLE_VALUE)CloseHandle(no_input);
+      CloseHandle(download_read);CloseHandle(download_write);CloseHandle(pcm_write);
+      if(!ok){CloseHandle(pcm_read);throw std::runtime_error("FFmpeg process launch failed");}
+      ff_process_=f.hProcess;CloseHandle(f.hThread);reader_=pcm_read;
+      worker_=std::thread([this]{read_loop();});return;
+    }
     const auto url=track.size()==11 && track.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")==std::string::npos
       ? "https://www.youtube.com/watch?v="+track : track;
     // -o - emits media bytes on stdout progressively, not a completed file.
@@ -104,7 +115,7 @@ class StreamDecoder {
   bool done() const{return done_.load();}
   uint64_t received_samples() const{return received_.load()/2;} // complete stereo frames
   bool failed_early()const{return done()&&received_samples()==0;}
-  DWORD yt_exit()const {DWORD x=STILL_ACTIVE;if(yt_process_)GetExitCodeProcess(yt_process_,&x);return x;}
+  DWORD yt_exit()const {DWORD x=direct_?0:STILL_ACTIVE;if(yt_process_)GetExitCodeProcess(yt_process_,&x);return x;}
   DWORD ff_exit()const {DWORD x=STILL_ACTIVE;if(ff_process_)GetExitCodeProcess(ff_process_,&x);return x;}
  private:
   void read_loop(){
@@ -122,6 +133,6 @@ class StreamDecoder {
     }
     buffer_.finish();done_=true;
   }
-  nexus::StreamingPcm& buffer_;HANDLE reader_=nullptr,yt_process_=nullptr,ff_process_=nullptr;
+  nexus::StreamingPcm& buffer_;HANDLE reader_=nullptr,yt_process_=nullptr,ff_process_=nullptr;bool direct_=false;
   std::thread worker_;std::atomic<bool> done_{false};std::atomic<uint64_t> received_{0};
 };

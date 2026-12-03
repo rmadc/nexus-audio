@@ -73,6 +73,18 @@ static void reports_a_failure() {
   CHECK(eventually([&] { return decoder.yt_exit() == 3; }));
 }
 
+static void store_reads_skip_yt_dlp() {
+  script("yt-dlp", "echo started > " + folder + "/unexpected-yt");
+  script("ffmpeg", "printf '%s\\n' \"$@\" > " + folder + "/direct.args\nhead -c 384000 /dev/zero");
+  nexus::StreamingPcm pcm;
+  StreamDecoder decoder(pcm,"store:http://127.0.0.1:32130/songs/abcdefghijk/audio");
+  CHECK(eventually([&]{return decoder.done();}));
+  CHECK(decoder.received_samples()==48000);CHECK(decoder.yt_exit()==0);
+  CHECK(text_of("direct.args").find("http://127.0.0.1:32130/songs/abcdefghijk/audio\n")!=std::string::npos);
+  CHECK(text_of("direct.args").find("http,tcp\n")!=std::string::npos);
+  CHECK(access((folder+"/unexpected-yt").c_str(),F_OK)!=0);
+}
+
 // Both stand-ins run on, and each has a child of its own.
 static void endless_scripts() {
   script("yt-dlp", "sleep 60 &\necho $! > " + folder + "/yt.grandchild\necho $$ > " + folder + "/yt.pid\nwait");
@@ -165,6 +177,7 @@ int main() {
   const std::string shell_path = path ? path : "";
   CHECK(setenv("PATH", (folder + ":" + shell_path).c_str(), 1) == 0);
   decodes_to_the_end();
+  store_reads_skip_yt_dlp();
   reports_a_failure();
   stops_everything_it_started();
   programs_die_with_the_renderer();

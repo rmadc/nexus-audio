@@ -80,7 +80,7 @@ export class Adapter {
   if(!this.storeUrl)return videoId;
   try{const url=new URL(`/songs/${videoId}/audio`,this.storeUrl).href;
    const response=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(1000)});
-   if(response.ok){console.log(`Audio source: store (${videoId})`);return url;}
+   if(response.ok){console.log(`Audio source: store (${videoId})`);return url.startsWith('http://')?`store:${url}`:url;}
   }catch{}
   console.log(`Audio source: YouTube (${videoId})`);return videoId;
  }

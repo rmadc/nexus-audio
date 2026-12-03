@@ -1,4 +1,5 @@
 #include "nexus/async_track_loader.hpp"
+#include "nexus/store_source.hpp"
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -44,5 +45,17 @@ int main(){
   loader.release(2);loader.release(3);CHECK(until([]{return Decoder::alive==0;}));
  }
  CHECK(Decoder::mismatched_threads==0);
+ {
+  std::atomic<int> directAttempts{0},youtubeAttempts{0};
+  Loader loader([&](auto& pcm,const auto& source,bool fast){
+   const auto chosen=nexus::decoder_source(source,fast);
+   if(chosen.rfind("store:",0)==0){++directAttempts;return std::make_unique<Decoder>(pcm,"bad",fast);}
+   if(chosen=="abcdefghijk")++youtubeAttempts;
+   return std::make_unique<Decoder>(pcm,chosen,fast);
+  });
+  loader.load(6,"store:http://127.0.0.1:32130/songs/abcdefghijk/audio",0);
+  Loader::Result fallback;CHECK(result(loader,fallback));CHECK(fallback.track);
+  CHECK(directAttempts==1&&youtubeAttempts==1);
+ }
  std::cout<<"async track loader tests passed\n";
 }

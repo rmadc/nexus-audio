@@ -1,4 +1,5 @@
 #include "nexus/pipe_protocol.hpp"
+#include "nexus/store_source.hpp"
 #include <cstdlib>
 #include <iostream>
 
@@ -13,8 +14,14 @@ int main() {
           "start keeps a large time exactly");
   require(nexus::parse_pipe_command(R"({"id":1,"cmd":"hold"})").type == Type::Hold, "hold");
   require(nexus::parse_pipe_command(R"({"id":2,"cmd":"quit"})").type == Type::Quit, "quit");
-  const auto load = nexus::parse_pipe_command(R"({"id":9,"cmd":"load","trackId":3,"source":"http://192.168.1.81:32130/songs/abcdefghijk/audio","positionMs":5})");
+  const auto load = nexus::parse_pipe_command(R"({"id":9,"cmd":"load","trackId":3,"source":"store:http://192.168.1.81:32130/songs/abcdefghijk/audio","positionMs":5})");
   require(load.type==Type::Load && load.track_id==3 && load.position_ms==5 && !load.source.empty(), "load carries a track source");
+  const auto store=nexus::parse_store_source(load.source);
+  require(store.url=="http://192.168.1.81:32130/songs/abcdefghijk/audio" && store.id=="abcdefghijk", "trusted store marker parsed");
+  require(nexus::decoder_source(load.source,false)=="abcdefghijk", "failed store read retries YouTube ID");
+  require(nexus::decoder_source("abcdefghijk",false)=="abcdefghijk", "YouTube fallback unchanged");
+  bool rejected=false;try{nexus::parse_store_source("store:http://host/songs/abcdefghijk/audio?x=1");}catch(const std::invalid_argument&){rejected=true;}
+  require(rejected,"store URL rejects extra query");
   require(nexus::parse_pipe_command(R"({"id":8,"cmd":"release","trackId":3})").type==Type::Release, "release");
   require(nexus::parse_pipe_command(R"({"id":8,"cmd":"load","trackId":3,"source":"bad;command","positionMs":0})").type==Type::Invalid, "reject unsafe source");
   require(nexus::parse_pipe_command(R"({"id":8,"cmd":"release","trackId":0})").type==Type::Invalid, "reject zero track id");
