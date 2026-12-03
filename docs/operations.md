@@ -153,12 +153,18 @@ Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:
 host networking, restarts unless stopped. The dashboard, with the TV code for
 phone pairing, is at `http://192.168.1.81:32127/`.
 
-On 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
+On 2026-12-03 HOME and the song store were updated to `55cacb3` for play history.
+Both reported healthy and HOME reached the store history endpoint. Automated
+tests passed; a real group-play history check is pending. The prior HOME release
+`a147739` and store release `b398805` were retained for rollback. HOME event
+logs were saved under `~/nexus-audio/event-log-backups/` before the update.
+
+Earlier on 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
 returned HTTP 200; `/api/state` reported a pairing code present, no error and
 the three configured clients. The user later reported normal playback;
 receiver recovery after an actual outage remains untested.
-The previous HOME release retained by the deployment was `351cdb4`. Its event
-log was saved on the host under `~/nexus-audio/event-log-backups/` before the
+The previous HOME release was `351cdb4`; the later deployment pruned it. The
+event log was saved on the host under `~/nexus-audio/event-log-backups/` before the
 restart; keep those logs out of the repository.
 
 ```powershell
