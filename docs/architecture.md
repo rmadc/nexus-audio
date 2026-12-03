@@ -93,6 +93,11 @@ Plain text over UDP. The client sends `NCLK1 <id> <t1>`. The server replies to
 the sender with `NCLK1 <id> <t1> <t2> <t3>`, all times in nanoseconds. The
 renderer accepts a reply only from the IPv4 address and port it sent to. The
 protocol has no authentication; use it on a trusted LAN only.
+On a cold start the renderer collects ten accepted exchanges back-to-back,
+briefly backing off after failures, then returns to its normal 200 ms cadence.
+The initial burst estimates offset only; it waits for at least one second of
+selected observations before estimating clock drift, avoiding a noisy slope
+from a very short sample span. The usual freshness and uncertainty gates apply.
 
 ## Removed Chromium backend
 

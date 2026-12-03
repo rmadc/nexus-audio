@@ -65,3 +65,9 @@ confirming start. The receiver library reports `LOADING` before `doPlay` and
 though the phone's rendering of the icon was not instrumented. The periodic
 observation may lag output preparation substantially and is not an exact
 speaker or acoustic start measurement.
+
+After changing cold clock collection to a back-to-back burst of ten accepted
+exchanges, an isolated silent INTEL renderer using the real clock and stored
+track reported load-to-ready in 107 ms on cold start and 110 ms on the following
+warm load. The earlier equivalent test was 2777 ms cold and 80 ms warm. These
+are single smoke-test runs and do not establish acoustic synchronization.
