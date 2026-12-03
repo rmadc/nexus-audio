@@ -79,8 +79,9 @@ server. It is kept for now.
   queue submission. A wait duration
   includes time waiting for the audio event and any scheduling delay: it
   cannot distinguish those causes. Render time includes decoded-buffer lock
-  contention. Both adapters reported ready after installation; the diagnostics
-  have not yet been validated on live audio.
+  contention. Both adapters reported ready after installation, and the user
+  reported normal playback on 2026-12-03. No captured incident has yet been
+  checked, and diagnostic overhead has not been measured.
 
 The HOME address, clock host and known client IDs are in
 `client/client-config.json`. Install the current commit, on INTEL:

@@ -22,9 +22,9 @@ deployment script retained it. The pre-deployment event log is on octopi under
 INTEL audio timing diagnostics
 ------------------------------
 Instrumentation d620674 is installed on INTEL and THINKPAD; both adapters
-reported ready. Windows renderer tests passed. Ask the user to check normal
-playback, and do not run commands while they listen. Real playback overhead is
-not measured. After a later mute during ordinary high load, inspect the incident
+reported ready. Windows renderer tests passed; the user reported normal playback
+on 2026-12-03. Real playback overhead is not measured. After a later mute during
+ordinary high load, inspect the incident
 log on the affected speaker. See docs/operations.md for the log location and
 interpretation limits. Record findings without claiming a cause the data cannot
 establish.
