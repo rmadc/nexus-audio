@@ -109,16 +109,21 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It stops the adapter and any
 running renderer, then restarts the adapter task.
 
-Last recorded Windows install: both speakers at `d620674` on 2026-12-03.
-This is historical, not a current inventory. See the [deployment notes](history-deployments-2026-11-30.md)
-for earlier releases and test limits.
+On 2026-12-03, stereo renderer `742dceb` was installed on INTEL and THINKPAD.
+Both adapters reported ready; passive telemetry showed playback on both, and
+the user reported it looked fine. Sixteen Windows renderer tests passed, including
+left/right separation through timing corrections. Stereo separation and acoustic
+synchronization were not independently measured. See the [deployment notes]
+(history-deployments-2026-11-30.md) for earlier releases and test limits.
 
 ## Linux speaker
 
-The last recorded `raptop` install was `f55c0fb`, on 2026-11-30. After the install,
-`nexus-adapter` was active, and `/preflight` from INTEL reported the renderer,
-`yt-dlp`, FFmpeg and the audio device as ready. Rollback of this install has not
-been run.
+On 2026-12-03, `raptop` received client `5d9331b`, including stereo renderer
+`742dceb`. The Nix build passed all 17 Linux renderer tests, including the Linux
+decoder process test, and the restarted adapter reported ready. This install has
+not been verified by listening, and its rollback has not been run. The Linux
+client deployment does not configure the shared song store, so RAPTOP continues
+to obtain audio from YouTube.
 
 It was added to HOME on 2026-11-30 while music was playing. It joined that song
 and followed a later song change. The user accepted the volume with `Master` at
