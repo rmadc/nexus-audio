@@ -68,7 +68,8 @@ server. It is kept for now.
 - Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new
   song. Failures are kept in `logs\renderer-errors.log`. Adapter output and
   exits are in `logs\m43-adapter.log`.
-- Source-only Windows diagnostics (not yet deployed): after a synchronization
+- Windows diagnostics deployed to INTEL and THINKPAD at `d620674` on
+  2026-12-03: after a synchronization
   mute, `logs\audio-incidents.log` retains up to 32 recent loop iterations,
   including wait, device, rendering and telemetry timings. The background
   writer appends incidents across songs and truncates old records when the file
@@ -78,7 +79,8 @@ server. It is kept for now.
   queue submission. A wait duration
   includes time waiting for the audio event and any scheduling delay: it
   cannot distinguish those causes. Render time includes decoded-buffer lock
-  contention. The diagnostics have not yet been validated on live audio.
+  contention. Both adapters reported ready after installation; the diagnostics
+  have not yet been validated on live audio.
 
 The HOME address, clock host and known client IDs are in
 `client/client-config.json`. Install the current commit, on INTEL:
@@ -103,7 +105,7 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It stops the adapter and any
 running renderer, then restarts the adapter task.
 
-Last recorded Windows install: both speakers at `bc3b817` on 2026-11-30.
+Last recorded Windows install: both speakers at `d620674` on 2026-12-03.
 This is historical, not a current inventory. See the [deployment notes](history-deployments-2026-11-30.md)
 for earlier releases and test limits.
 
