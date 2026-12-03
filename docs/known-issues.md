@@ -33,12 +33,10 @@ issue numbers and detailed investigations are preserved in the
 
 ## Network and services
 
-- **Receiver after an outage:** restart logic was written on 2026-12-02 and
-  unit-tested, but has not been tested with a real outage. On 2026-12-03,
-  HOME was running and healthy at image commit `351cdb4`, which predates the
-  fix at `fd75ca6`; the fix was not in that deployed commit. Subsequent source
-  changes also keep receiver and pairing errors separate, with mock-receiver
-  HTTP coverage; neither change has been deployed or verified in a real outage.
+- **Receiver after an outage:** HOME `a147739`, including retry logic and
+  independent receiver and pairing errors, was deployed healthy on 2026-12-03.
+  Mock-receiver HTTP and unit tests pass; recovery with the real cast library
+  after an actual outage has not been tested.
 - **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
   lost until a router reboot. Evidence points to router forwarding state, but
   the underlying cause is unknown; historical item 11d has the observations.

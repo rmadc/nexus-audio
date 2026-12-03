@@ -130,6 +130,13 @@ Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:
 host networking, restarts unless stopped. The dashboard, with the TV code for
 phone pairing, is at `http://192.168.1.81:32127/`.
 
+On 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
+returned HTTP 200; `/api/state` reported a pairing code present, no error and
+the three configured clients. Playback and outage recovery were not tested.
+The previous HOME release retained by the deployment was `351cdb4`. Its event
+log was saved on the host under `~/nexus-audio/event-log-backups/` before the
+restart; keep those logs out of the repository.
+
 ```powershell
 pwsh scripts/deploy.ps1 -Service home -Target octoprint
 ```

@@ -1,32 +1,21 @@
 NEXUS AUDIO: NEXT STEP
 Updated: 2026-12-03
 
-Receiver recovery after an internet outage
------------------------------------------
-HOME was running and healthy on octopi when checked on 2026-12-03. Its image
-was built from 351cdb444cf7e2cc379e8ced0a73bd795f079fc8, which predates the
-receiver-restart fix fd75ca6. The fix's three unit tests passed locally.
-That does not establish recovery from a real outage.
+Verify deployed HOME
+--------------------
+HOME a147739 is deployed on octopi and reported healthy. Its dashboard assets
+returned HTTP 200 and its state showed a pairing code present, no error, and
+INTEL, THINKPAD and RAPTOP. This is not a playback or outage-recovery test.
 
-The source now tracks receiver and pairing errors separately. Tests exercise
-retry timing and the real HOME HTTP endpoint with a mock receiver; a real
-outage and the actual cast library remain untested. The running HOME has not
-been changed.
+1. Ask the user to cast a song and check normal group playback and controls.
+   Do not run commands while they are listening. Stop any test audio afterward.
+2. Plan a real receiver outage and recovery test with the user. Choose a method
+   that does not disrupt unrelated octopi services or the household network;
+   do not reboot the router just to test Nexus. Save HOME's event log before
+   any restart and never print pairing codes.
+3. Record what was actually observed, remaining uncertainties and the result
+   in docs/known-issues.md and docs/operations.md. Commit documentation changes.
 
-1. Review the committed deployment diff and decide whether to deploy it. Since
-   installed HOME `351cdb4`, it changes receiver recovery, removes unused API
-   status fields and duplicate static routes, and changes dashboard metadata
-   handling and CSS. Existing hot-asset routes remain. Check any external API
-   consumers before assuming the removed fields are unused.
-2. Before deploying, save HOME's `/api/log` without printing pairing codes.
-   Deploy only committed code with `pwsh scripts/deploy.ps1 -Service home
-   -Target octoprint`. The previous release is `351cdb4`; rollback uses a
-   checkout of that commit and its deployment script. Deployment prunes older
-   releases for HOME, retaining the two newest distinct deployed commits.
-3. If deployment is approved, deploy only HOME,
-   verify health and dashboard, then arrange a real cast and outage-recovery
-   check. Distinguish unit tests, deployment health and real playback evidence.
-   Avoid disrupting other containers and stop any test audio afterwards.
-
-Keep the roadmap and known issues current. If the review uncovers a broader
-change or requires an action outside the agreed scope, propose it separately.
+Deployment rollback: the previously deployed HOME release was 351cdb4; the
+deployment script retained it. The pre-deployment event log is on octopi under
+~/nexus-audio/event-log-backups/; do not commit logs or pairing state.
