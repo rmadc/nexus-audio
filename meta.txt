@@ -32,8 +32,8 @@ establish.
 Shared song store
 -----------------
 Store and both clients b398805 are deployed. Silent preparation of the selected
-track succeeded on both and logs confirm store access. Verify audible playback
-and synchronization; record the result.
+track succeeded on both and logs confirm store access. The user reported it
+played fine on 2026-12-03. No acoustic synchronization measurement was made.
 Implement play history: count one group play after 80% actually listened,
 excluding seeks and pauses. Consider persistence and duplicate handling.
 Plan disk budget, backups, automatic collection and eviction separately.
