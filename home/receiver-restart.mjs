@@ -2,8 +2,8 @@
 // before it reports 'terminate' (for example when YouTube cannot be reached
 // during an internet outage) and never starts it again. This starts it again,
 // waiting longer after each failure, so casting returns after an outage.
-export function keepReceiverRunning({receiver,log,onError,firstWaitMs=5000,maxWaitMs=300000,timers=globalThis}){
-  let waitMs=firstWaitMs,timer=null,stopped=false;
+export function keepReceiverRunning({receiver,log,onError,onStarted=()=>{},firstWaitMs=5000,maxWaitMs=300000,timers=globalThis}){
+  let waitMs=firstWaitMs,timer=null,stopped=false,generation=0;
   function later(){
     if(timer||stopped)return;
     const wait=waitMs;waitMs=Math.min(waitMs*2,maxWaitMs);
@@ -12,10 +12,12 @@ export function keepReceiverRunning({receiver,log,onError,firstWaitMs=5000,maxWa
   }
   async function start(){
     if(stopped)return false;
+    const startedGeneration=generation;
     try{await receiver.start();}
     catch(e){onError(e);later();return false;}
-    waitMs=firstWaitMs;log('YouTube receiver running','info');return true;
+    if(stopped||generation!==startedGeneration)return false;
+    waitMs=firstWaitMs;onStarted();log('YouTube receiver running','info');return true;
   }
-  receiver.on('terminate',()=>later());
+  receiver.on('terminate',()=>{generation++;later();});
   return {start,stop(){stopped=true;if(timer)timers.clearTimeout(timer);timer=null;}};
 }

@@ -1,7 +1,7 @@
 import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
-import {keepReceiverRunning} from './receiver-restart.mjs';
+import {createReceiverStatus} from './receiver-status.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -48,7 +48,7 @@ function validate(body){
 let config;
 try{const previous=JSON.parse(await readFile(configFile,'utf8'));
   config=validate(previous);}catch(e){if(e.code!=='ENOENT')throw e;config={clients:[]};}
-let code=null,err=null,connected=0,seq=0;
+let connected=0,seq=0;
 const clientTiming={};
 // Keep a stable reference during joins. Choosing the first checkbox afresh on each
 // registration would reinterpret offsets when a previously disabled client rejoins.
@@ -219,7 +219,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,leader:leaderClient()?.id,measurements};
 }
-function state(){return {ok:true,pairingCode:code,phoneCount:connected,error:err,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -356,14 +356,10 @@ async function naturalAdvance(sourceVideoId,eventName){
   }
   finally{naturalAdvanceInFlight=false;}
 }
-receiver.on('error',e=>{err=e.message;emit('error',{error:err});});
-receiver.on('terminate',e=>{err=e.message;emit('terminated',{error:err});});
-const receiverKeeper=keepReceiverRunning({receiver,log:(text,level)=>eventLog.add('HOME',text,level),onError:e=>{err=e.message;emit('startup-error',{error:err});}});
 receiver.on('senderConnect',()=>{connected=receiver.connectedSenders.length;emit('sender-connect',{connected});});
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
-pairing.on('response',v=>{code=String(v).replace(/\D/g,'').replace(/(.{3})/g,'$1 ').trim();err=null;emit('pairing-ready');});
-pairing.on('error',e=>{err=e.message;emit('pairing-error',{error:err});});
+const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level)});
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const json=(res,status,obj)=>res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
 async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}return JSON.parse(text);}
@@ -561,6 +557,6 @@ const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null});
 eventLog.add('HOME','HOME started');
 let closing=false;
-async function shutdown(){if(closing)return;closing=true;receiverKeeper.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
+async function shutdown(){if(closing)return;closing=true;receiverStatus.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});
-if(await receiverKeeper.start())err=null;pairing.start();
+await receiverStatus.start();pairing.start();

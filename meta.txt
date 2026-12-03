@@ -8,20 +8,22 @@ was built from 351cdb444cf7e2cc379e8ced0a73bd795f079fc8, which predates the
 receiver-restart fix fd75ca6. The fix's three unit tests passed locally.
 That does not establish recovery from a real outage.
 
-Source review found that receiver and pairing errors share one `err` variable:
-a pairing response clears it even when the receiver has terminated, and a
-successful retry does not explicitly clear it. This can make HOME's reported
-health depend on pairing-response timing. The current unit tests cover retry
-timing, not this integration. Do not deploy the unreviewed fix as-is.
+The source now tracks receiver and pairing errors separately. Tests exercise
+retry timing and the real HOME HTTP endpoint with a mock receiver; a real
+outage and the actual cast library remain untested. The running HOME has not
+been changed.
 
-1. Separate receiver and pairing error state so one cannot clear the other;
-   clear receiver errors only when the receiver actually restarts. Add focused
-   integration coverage, verify the existing API and healthcheck behavior, and
-   commit. Review remaining HOME changes between the deployed and current commits.
-2. Run the relevant HOME checks. Prepare a deployment and rollback plan based
-   on the current committed code and installed release. Preserve HOME's event
-   log before any restart; never print pairing codes.
-3. If the deployment is ready and within authorized scope, deploy only HOME,
+1. Review the committed deployment diff and decide whether to deploy it. Since
+   installed HOME `351cdb4`, it changes receiver recovery, removes unused API
+   status fields and duplicate static routes, and changes dashboard metadata
+   handling and CSS. Existing hot-asset routes remain. Check any external API
+   consumers before assuming the removed fields are unused.
+2. Before deploying, save HOME's `/api/log` without printing pairing codes.
+   Deploy only committed code with `pwsh scripts/deploy.ps1 -Service home
+   -Target octoprint`. The previous release is `351cdb4`; rollback uses a
+   checkout of that commit and its deployment script. Deployment prunes older
+   releases for HOME, retaining the two newest distinct deployed commits.
+3. If deployment is approved, deploy only HOME,
    verify health and dashboard, then arrange a real cast and outage-recovery
    check. Distinguish unit tests, deployment health and real playback evidence.
    Avoid disrupting other containers and stop any test audio afterwards.

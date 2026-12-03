@@ -107,6 +107,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
+| `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
 | `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
 | `home/ui/index.html` | Dashboard page |

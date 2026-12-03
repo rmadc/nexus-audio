@@ -1,0 +1,16 @@
+// Keep pairing and receiver failures independent while preserving /api/state's
+// single error field. A pairing response cannot prove the receiver is running.
+import {keepReceiverRunning} from './receiver-restart.mjs';
+
+export function createReceiverStatus({receiver,pairing,emit,log,timers}){
+ let code=null,receiverError=null,pairingError=null;
+ receiver.on('error',e=>{receiverError=e.message;emit('error',{error:receiverError});});
+ receiver.on('terminate',e=>{receiverError=e.message;emit('terminated',{error:receiverError});});
+ const keeper=keepReceiverRunning({receiver,log,timers,
+  onError:e=>{receiverError=e.message;emit('startup-error',{error:receiverError});},
+  onStarted:()=>{if(receiverError!==null){receiverError=null;emit('receiver-ready');}},
+ });
+ pairing.on('response',v=>{code=String(v).replace(/\D/g,'').replace(/(.{3})/g,'$1 ').trim();pairingError=null;emit('pairing-ready');});
+ pairing.on('error',e=>{pairingError=e.message;emit('pairing-error',{error:pairingError});});
+ return {get code(){return code;},get error(){return receiverError||pairingError;},start:()=>keeper.start(),stop:()=>keeper.stop()};
+}
