@@ -41,6 +41,8 @@ server. It is kept for now.
   request file stay for the old lab task `NexusNativeSyncPlay`. That task, and
   `Nexus MPV Lab ThinkPad`, which runs from another folder, were left as they
   were.
+  On 2026-12-03, obsolete deployment backups and copied releases were removed
+  from that archive; unrelated archived files were retained.
 - The earlier PowerShell agent was removed from the repository after v0.1.0.
   `1725188` is the reference for it: it has the three agent scripts and an
   installer that registers both tasks. Restoring from it is untested.
