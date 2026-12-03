@@ -155,7 +155,9 @@ phone pairing, is at `http://192.168.1.81:32127/`.
 
 On 2026-12-03 HOME and the song store were updated to `55cacb3` for play history.
 Both reported healthy and HOME reached the store history endpoint. Automated
-tests passed; a real group-play history check is pending. The prior HOME release
+tests passed; on a real group playback the stored Bella Ciao track recorded one
+play after passing the threshold. A muted-leader correction was tested and
+committed separately as `440b203`; it awaits deployment. The prior HOME release
 `a147739` and store release `b398805` were retained for rollback. HOME event
 logs were saved under `~/nexus-audio/event-log-backups/` before the update.
 

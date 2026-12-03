@@ -24,8 +24,9 @@ Detailed earlier plans, ALSA tests and cache research are in the
 ## Wanted next
 
 - **Song store:** measure preparation and reliability beyond the initial
-  INTEL and THINKPAD test. Verify play history with a real group playback;
-  automated tests cover the 80% threshold, pauses, seeks and retry deduplication.
+  INTEL and THINKPAD test. One group playback recorded one play; broader real
+  checks of pauses, seeks and retry remain. Automated tests cover the 80%
+  threshold, pauses, seeks and retry deduplication.
   Automatic collection including the next queued song, a disk budget, backups,
   eviction and playlist/likes integration are later work. HOME must not
   send audio. The historical roadmap records prior research.
