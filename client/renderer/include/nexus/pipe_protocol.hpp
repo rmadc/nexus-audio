@@ -13,12 +13,12 @@ namespace nexus {
 constexpr int pipe_protocol_version = 1;
 
 struct PipeCommand {
-  enum class Type { Invalid, Start, Hold, Gain, Quit };
+  enum class Type { Invalid, Start, Hold, Gain, Quit, Load, Release };
   Type type = Type::Invalid;
-  uint64_t id = 0;
+  uint64_t id = 0, track_id = 0;
   int64_t home_ns = -1, position_ms = 0;
   double gain = -1;
-  std::string error;
+  std::string source, error;
 };
 
 // Reads one value of a flat object: the text of a string or of a number. The
@@ -65,7 +65,20 @@ inline PipeCommand parse_pipe_command(const std::string& line) {
     command.error = "missing cmd";
     return command;
   }
-  if (name == "hold") command.type = PipeCommand::Type::Hold;
+  if (name == "load" || name == "release") {
+    int64_t track = 0;
+    if (!pipe_field(line, "trackId", text) || !pipe_integer(text, track) || track <= 0) command.error = "invalid trackId";
+    else if (name == "release") {command.track_id = static_cast<uint64_t>(track);command.type = PipeCommand::Type::Release;}
+    else {
+      int64_t position = 0;
+      if (!pipe_field(line, "source", command.source) || command.source.empty() || command.source.size()>512 ||
+          command.source.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._:/") != std::string::npos)
+        command.error = "invalid source";
+      else if (!pipe_field(line, "positionMs", text) || !pipe_integer(text, position) || position > 43200000)
+        command.error = "invalid positionMs";
+      else {command.track_id = static_cast<uint64_t>(track);command.position_ms = position;command.type = PipeCommand::Type::Load;}
+    }
+  } else if (name == "hold") command.type = PipeCommand::Type::Hold;
   else if (name == "quit") command.type = PipeCommand::Type::Quit;
   else if (name == "gain") {
     char* end = nullptr;
@@ -77,9 +90,14 @@ inline PipeCommand parse_pipe_command(const std::string& line) {
     if (!pipe_field(line, "homeNs", text) || !pipe_integer(text, home) || home <= 0) command.error = "invalid homeNs";
     else if (!pipe_field(line, "positionMs", text) || !pipe_integer(text, position) || position > 43200000) command.error = "invalid positionMs";
     else {
-      command.type = PipeCommand::Type::Start;
-      command.home_ns = home;
-      command.position_ms = position;
+      int64_t track = 0;
+      if (pipe_field(line, "trackId", text) && (!pipe_integer(text, track) || track <= 0)) command.error = "invalid trackId";
+      else {
+        command.type = PipeCommand::Type::Start;
+        command.home_ns = home;
+        command.position_ms = position;
+        command.track_id = static_cast<uint64_t>(track);
+      }
     }
   } else command.error = "unknown cmd";
   return command;

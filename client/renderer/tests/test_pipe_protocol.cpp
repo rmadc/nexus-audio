@@ -13,6 +13,13 @@ int main() {
           "start keeps a large time exactly");
   require(nexus::parse_pipe_command(R"({"id":1,"cmd":"hold"})").type == Type::Hold, "hold");
   require(nexus::parse_pipe_command(R"({"id":2,"cmd":"quit"})").type == Type::Quit, "quit");
+  const auto load = nexus::parse_pipe_command(R"({"id":9,"cmd":"load","trackId":3,"source":"http://192.168.1.81:32130/songs/abcdefghijk/audio","positionMs":5})");
+  require(load.type==Type::Load && load.track_id==3 && load.position_ms==5 && !load.source.empty(), "load carries a track source");
+  require(nexus::parse_pipe_command(R"({"id":8,"cmd":"release","trackId":3})").type==Type::Release, "release");
+  require(nexus::parse_pipe_command(R"({"id":8,"cmd":"load","trackId":3,"source":"bad;command","positionMs":0})").type==Type::Invalid, "reject unsafe source");
+  require(nexus::parse_pipe_command(R"({"id":8,"cmd":"release","trackId":0})").type==Type::Invalid, "reject zero track id");
+  const auto track_start=nexus::parse_pipe_command(R"({"id":7,"cmd":"start","trackId":3,"homeNs":"42","positionMs":0})");
+  require(track_start.type==Type::Start && track_start.track_id==3, "start selects track");
   const auto gain = nexus::parse_pipe_command(R"({"id":3,"cmd":"gain","value":0})");
   require(gain.type == Type::Gain && gain.gain == 0.0, "zero gain mutes");
   for (const char* bad : {"", "{", R"({"cmd":"hold"})", R"({"id":1})", R"({"id":1,"cmd":"play"})",
