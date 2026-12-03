@@ -123,7 +123,9 @@ On 2026-12-03, `raptop` received client `5d9331b`, including stereo renderer
 `742dceb`. The Nix build passed all 17 Linux renderer tests, including the Linux
 decoder process test, and the restarted adapter reported ready. This install has
 not been verified by listening, and its rollback has not been run. The Linux
-client deployment before the shared-store update did not configure the store.
+client `9e4580f` was subsequently installed with the shared-store address;
+the adapter reported ready and RAPTOP received HTTP 200 for a stored song.
+Playback from that source has not yet been verified by ear.
 
 It was added to HOME on 2026-11-30 while music was playing. It joined that song
 and followed a later song change. The user accepted the volume with `Master` at
@@ -302,3 +304,11 @@ silent prepare logged the store as source on each: 2.97 s INTEL, 3.12 s
 THINKPAD. These are single measurements with no comparison. The user later
 reported that the track played fine; acoustic synchronization was not measured.
 The database and audio are not backed up.
+
+On 2026-12-03 HOME and the store were updated to `9e4580f`. Both reported
+healthy; the previous HOME `5fc818d` and store `55cacb3` were retained for
+rollback. The pinned yt-dlp reported version 2026.11.23. A manual cache request
+for a previously heard track completed and its audio returned HTTP 200. The
+1 GiB limit and eviction were exercised with small automated fixtures, not a
+full real disk. Live queue-driven caching and equal-speaker reporting await a
+playback test. HOME's prior event log is in `~/nexus-audio/event-log-backups/`.
