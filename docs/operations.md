@@ -51,7 +51,7 @@ The Windows logs are in `logs\` under the client folder
 `m28-stream-<name>.log`.
 
 - Collection: the `nixos-config` repository, `containers/observability/`, runs
-  Loki, Grafana and Alloy on INTEL with Docker Desktop (pull request 18, not
+  Loki, Grafana and Alloy on INTEL with Docker Desktop (pull request 18,
   merged on 2026-12-03). Grafana is at `http://localhost:3000`, with a Nexus
   start timing dashboard built on the `TIMING` lines. Loki keeps 30 days. Only
   INTEL and THINKPAD are collected so far. A change to a log name, a
