@@ -89,6 +89,7 @@ if ($HostKeyAlias) { $ssh += '-o', "HostKeyAlias=$HostKeyAlias", '-o', 'StrictHo
 if (!$Target) {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $release 'apply-client.ps1') @switches
   Assert-Success 'Installing'
+  if (!$Rollback) { powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $release 'prune-client.ps1') -Lab (Join-Path $HOME 'Code/nexus-wasapi-lab') -ReleaseRoot (Join-Path $HOME 'nexus-audio/client-releases') -ClientId $ClientId -Commit $commit; Assert-Success 'Pruning old client releases' }
 } else {
   $remote = "nexus-audio/client-releases/$commit-$ClientId"
   ssh @ssh $Target "powershell -NoProfile -Command New-Item -ItemType Directory -Force $remote" | Out-Null
@@ -97,5 +98,6 @@ if (!$Target) {
   Assert-Success 'scp'
   ssh @ssh $Target "powershell -NoProfile -ExecutionPolicy Bypass -File $remote/apply-client.ps1 $switches"
   Assert-Success 'Installing'
+  if (!$Rollback) { ssh @ssh $Target "powershell -NoProfile -ExecutionPolicy Bypass -File $remote/prune-client.ps1 -Lab Code/nexus-wasapi-lab -ReleaseRoot nexus-audio/client-releases -ClientId $ClientId -Commit $commit"; Assert-Success 'Pruning old client releases' }
 }
 Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"

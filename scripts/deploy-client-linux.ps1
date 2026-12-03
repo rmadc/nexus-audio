@@ -81,4 +81,5 @@ Assert-Success 'scp'
 $switches = if ($Rollback) { '--rollback' } else { '' }
 ssh -o BatchMode=yes $Target "sh $remote/apply-client.sh $switches"
 Assert-Success 'Installing'
+if (!$Rollback) { ssh -o BatchMode=yes $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
 Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"

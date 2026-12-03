@@ -36,8 +36,8 @@ server. It is kept for now.
   backups and, on THINKPAD, all but the two newest folders in
   `~\nexus-audio\client-releases\` were moved, not deleted, into the folder
   `archive-20261130` there; its `MOVED.txt` lists them. Both adapters answered
-  `/status` afterwards; no new playback was checked. Installs do not remove old
-  backups or release folders. On THINKPAD, `nexus-trigger-receiver.ps1` and a
+  `/status` afterwards; no new playback was checked. Successful installs keep the two newest client backups and the current
+  plus one previous copied release; rollback and failed installs do not prune. On THINKPAD, `nexus-trigger-receiver.ps1` and a
   request file stay for the old lab task `NexusNativeSyncPlay`. That task, and
   `Nexus MPV Lab ThinkPad`, which runs from another folder, were left as they
   were.
@@ -146,7 +146,7 @@ path and nixpkgs version. Add `-Rollback` to restore the previous install. The
 service and other system settings come from [NixOS settings](raptop-nixos.md).
 Without the service, an install only copies files. The adapter logs to the
 journal (`journalctl -u nexus-adapter`); renderer logs are in
-`~/nexus-client/logs/`. Old releases and backups are not removed.
+`~/nexus-client/logs/`. Successful installs retain two client backups and two copied releases.
 
 ## HOME
 
@@ -230,7 +230,8 @@ are HOME's view; the clock server logs no requests. The list is kept in memory
 HTTP failure records in HOME container logs include the method, path, status or
 speaker action, and available error causes. Incoming failure IDs match dashboard
 events. Query strings and request bodies are omitted. Container log retention
-depends on Docker logging configuration.
+depends on Docker logging configuration. HOME deployments save the event log before restarting
+and keep the two newest saved event logs after a successful deployment.
 
 ## Clock server
 
