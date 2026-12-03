@@ -54,7 +54,7 @@ The Windows logs are in `logs\` under the client folder
   Loki, Grafana and Alloy on INTEL with Docker Desktop (pull request 18,
   merged on 2026-12-03). Grafana is at `http://localhost:3000`, with a Nexus
   start timing dashboard built on the `TIMING` lines. Loki keeps 30 days. Only
-  INTEL, THINKPAD and RAPTOP are collected (RAPTOP: pull request 19). A change to a log name, a
+  INTEL, THINKPAD, RAPTOP and octopi are collected (pull requests 19 and 20). A change to a log name, a
   `TIMING` event name or the UTC stamp needs a matching change there.
 - `TIMING` lines come from the adapter. Each has an event name, `at` in epoch
   ms (the clock HOME's traces use) and, for some, a duration in `ms`. They show
