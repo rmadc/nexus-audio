@@ -80,6 +80,10 @@ add_executable(nexus-streaming-pcm-tests tests/test_streaming_pcm.cpp)
 target_link_libraries(nexus-streaming-pcm-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-streaming-pcm-tests COMMAND nexus-streaming-pcm-tests)
 
+add_executable(nexus-async-track-loader-tests tests/test_async_track_loader.cpp)
+target_link_libraries(nexus-async-track-loader-tests PRIVATE nexus_sync Threads::Threads)
+add_test(NAME nexus-async-track-loader COMMAND nexus-async-track-loader-tests)
+
 add_executable(nexus-pipe-playback-tests tests/test_pipe_playback.cpp)
 target_link_libraries(nexus-pipe-playback-tests PRIVATE nexus_sync)
 add_test(NAME nexus-pipe-playback COMMAND nexus-pipe-playback-tests)
