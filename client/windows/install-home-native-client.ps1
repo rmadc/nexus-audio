@@ -21,6 +21,8 @@ foreach($f in @($adapter,(Join-Path $Lab 'renderer-process.mjs'),(Join-Path $Lab
 & $node --check $adapter
 if($LASTEXITCODE -ne 0){throw 'Adapter syntax check failed'}
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+# Log files from before the names changed: m43-adapter.log, m28-stream-<name>.log.
+Get-ChildItem -LiteralPath $logDir -File -ErrorAction SilentlyContinue | Where-Object {$_.Name -like 'm43-adapter.log' -or $_.Name -like 'm28-stream-*.log'} | Remove-Item -Force -ErrorAction SilentlyContinue
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 if($EnableLanFirewall){
  $role=New-Object Security.Principal.WindowsPrincipal($identity)
@@ -71,7 +73,7 @@ try {
    if($r.readyForIntegration){$healthy=$true;break}
   }catch{}
  }
- if(!$healthy){throw 'The adapter did not reach readyForIntegration. Inspect logs/m43-adapter.log'}
+ if(!$healthy){throw 'The adapter did not reach readyForIntegration. Inspect logs/adapter.log'}
  if($EnableLanFirewall){
   $admin=New-Object Security.Principal.WindowsPrincipal($identity)
   if(!$admin.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){throw 'Firewall opt-in requires an elevated shell. No firewall rule added.'}

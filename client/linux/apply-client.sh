@@ -56,6 +56,8 @@ else
   fi
   # 3. Save what is about to be replaced, then copy.
   mkdir -p "$lab/tools" "$lab/logs"
+  # Log files from before the names changed.
+  rm -f "$lab"/logs/m28-stream-*.log
   if [ -L "$lab/runtime" ]; then
     save="$lab/nexus-backups/$(date +%Y%m%d-%H%M%S%N)"
     mkdir -p "$save/tools"

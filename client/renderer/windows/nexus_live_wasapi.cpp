@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include "nexus/stamped_log.hpp"
 #include "nexus/failure_log.hpp"
 #include "nexus/live_clock.hpp"
 #include "nexus/pipe_playback.hpp"
@@ -53,7 +54,7 @@ int render_persistent(const nexus::RendererArgs& a) {
   adapter = new PipeLink(run);
   ComInit com;
   nexus::use_failure_log_beside(a.log);
-  std::ofstream detail(a.log,std::ios::out|std::ios::trunc);
+  nexus::StampedLog detail(a.log);
   if(!detail)throw std::runtime_error("Cannot open diagnostic log: "+a.log);
   detail.exceptions(std::ios::badbit);
   detail << "NEXUS PERSISTENT WASAPI machine=" << hostname() << "\n";
@@ -169,7 +170,7 @@ int render(const nexus::RendererArgs& a) {
   ComInit com;
   nexus::use_failure_log_beside(a.log);
   nexus::keep_failure("loading track=" + a.stream_track);
-  std::ofstream detail(a.log, std::ios::out | std::ios::trunc);
+  nexus::StampedLog detail(a.log);
   if (!detail) throw std::runtime_error("Cannot open diagnostic log: " + a.log);
   detail.exceptions(std::ios::badbit);
   detail << "NEXUS LIVE WASAPI machine=" << machine << " host=" << a.host << ":" << a.port << "\n";

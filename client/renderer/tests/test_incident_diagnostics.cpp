@@ -33,7 +33,7 @@ int main() {
   CHECK(std::filesystem::exists(file));
   std::ifstream in(file);
   const std::string first((std::istreambuf_iterator<char>(in)),{});
-  CHECK(first.find("mute=2 startHomeNs=123456")!=std::string::npos);
+  CHECK(first.find("2026-12-03T08:33:19.000Z mute=2 startHomeNs=123456")!=std::string::npos);
   CHECK(first.find("39.000")!=std::string::npos);
   CHECK(first.find("log_format log_flush telemetry log_cpu")!=std::string::npos);
   in.close();

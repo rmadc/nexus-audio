@@ -174,6 +174,8 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
 | `client/renderer/include/nexus/sync.hpp` | Clock math: estimates the offset and rate between local and clock server time, and converts to it |
 | `client/renderer/include/nexus/failure_log.hpp` | Failure file that survives a restart |
+| `client/renderer/include/nexus/utc_stamp.hpp` | UTC time as ISO 8601 with milliseconds and `Z`, the stamp every log line uses |
+| `client/renderer/include/nexus/stamped_log.hpp` | The renderer's own log file: an output stream that stamps each line in UTC |
 | `client/renderer/include/nexus/playback_timeline.hpp` | Used on Windows: compares consumed frames with the audio stream clock |
 | `client/renderer/include/nexus/timeline_confidence.hpp` | Used on Windows: decides whether that comparison can be trusted |
 | `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |

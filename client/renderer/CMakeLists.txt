@@ -97,6 +97,10 @@ target_include_directories(nexus-incident-diagnostics-tests PRIVATE "${CMAKE_CUR
 target_link_libraries(nexus-incident-diagnostics-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-incident-diagnostics COMMAND nexus-incident-diagnostics-tests)
 
+add_executable(nexus-stamped-log-tests tests/test_stamped_log.cpp)
+target_link_libraries(nexus-stamped-log-tests PRIVATE nexus_sync)
+add_test(NAME nexus-stamped-log COMMAND nexus-stamped-log-tests)
+
 # The Linux renderer needs the ALSA development files.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
  find_package(ALSA)

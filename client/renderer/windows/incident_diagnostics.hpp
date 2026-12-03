@@ -14,6 +14,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include "nexus/utc_stamp.hpp"
 
 namespace nexus {
 
@@ -101,15 +102,7 @@ class AudioIncidentWriter {
       const auto bytes=std::filesystem::file_size(path_,ec);
       std::ofstream out(path_,std::ios::out|((!ec&&bytes>=1024*1024)?std::ios::trunc:std::ios::app));
       if(!out){++failures_;return;}
-      const std::time_t seconds=static_cast<std::time_t>(item.unix_ms/1000);
-      std::tm local{};
-#ifdef _WIN32
-      localtime_s(&local,&seconds);
-#else
-      localtime_r(&seconds,&local);
-#endif
-      out << std::put_time(&local,"%Y-%m-%dT%H:%M:%S") << '.' << std::setfill('0') << std::setw(3)
-          << item.unix_ms%1000 << std::setfill(' ') << " mute=" << item.mute << " startHomeNs=" << item.home_ns
+      out << utc_stamp(static_cast<int64_t>(item.unix_ms)) << " mute=" << item.mute << " startHomeNs=" << item.home_ns
           << " dropped=" << item.dropped << " samples=" << item.count << '\n';
       out << "ms: wait padding estimate clock acquire command render release log device total phase_error log_format log_flush telemetry log_cpu; queued filled wait_ok clock_ok\n";
       out << std::fixed << std::setprecision(3);

@@ -59,7 +59,7 @@ export class Adapter {
  get exe(){return path.join(this.opt.lab,'bin',this.platform.renderer);}
  // Only the ALSA renderer takes a device name; without one it uses its default.
  get deviceArgs(){return this.platform.output==='alsa'&&this.opt.audioDevice?['--device',this.opt.audioDevice]:[];}
- get logFile(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
+ get logFile(){return path.join(this.opt.lab,'logs','renderer.log');}
  // The yt-dlp the install unpacked, if any; otherwise the one on PATH.
  get ytDlpFolder(){
   try{const folder=path.join(this.opt.lab,'tools',fs.readFileSync(path.join(this.opt.lab,'tools','yt-dlp.txt'),'utf8').trim());
@@ -124,7 +124,7 @@ export class Adapter {
    return lines.length?` | ${lines.slice(-2).join(' | ').slice(0,300)}`:'';
   }catch{return '';}
  }
- keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,23)} ${text}\n`);}catch{}}
+ keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()).toISOString()} ${text}\n`);}catch{}}
  launch(source,positionMs){
   // Each renderer overwrites its log, so one that is still running keeps its own.
   const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
@@ -390,6 +390,9 @@ export class Adapter {
  start(){this.server=http.createServer(this.handle.bind(this));this.server.listen(this.opt.port,'0.0.0.0');return this.server;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+ // Every line the adapter prints starts with a UTC stamp, so the Windows log
+ // file and the Linux journal read the same.
+ for(const name of ['log','warn','error']){const write=console[name].bind(console);console[name]=(...args)=>write(new Date().toISOString(),...args);}
  // Recorded in the adapter log: what ended this process, as far as it can tell.
  process.on('exit',code=>console.log(`adapter exit event, code ${code}`));
  process.on('beforeExit',()=>console.log('adapter has no more work to wait for'));
