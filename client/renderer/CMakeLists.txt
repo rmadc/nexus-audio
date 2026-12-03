@@ -84,6 +84,11 @@ add_executable(nexus-pipe-playback-tests tests/test_pipe_playback.cpp)
 target_link_libraries(nexus-pipe-playback-tests PRIVATE nexus_sync)
 add_test(NAME nexus-pipe-playback COMMAND nexus-pipe-playback-tests)
 
+add_executable(nexus-incident-diagnostics-tests tests/test_incident_diagnostics.cpp)
+target_include_directories(nexus-incident-diagnostics-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/windows")
+target_link_libraries(nexus-incident-diagnostics-tests PRIVATE nexus_sync Threads::Threads)
+add_test(NAME nexus-incident-diagnostics COMMAND nexus-incident-diagnostics-tests)
+
 # The Linux renderer needs the ALSA development files.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
  find_package(ALSA)

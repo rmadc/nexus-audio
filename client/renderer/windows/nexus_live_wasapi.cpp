@@ -20,6 +20,7 @@
 #include "nexus/renderer_args.hpp"
 #include "nexus/stream_start.hpp"
 #include "pipe_io.hpp"
+#include "incident_diagnostics.hpp"
 #include "queue_estimate.hpp"
 #include "stream_decoder.hpp"
 
@@ -59,9 +60,17 @@ int render(const nexus::RendererArgs& a) {
   if (!started.playback) return 0;
   auto& playback = *started.playback;
 
+  // The writer is a separate thread; only this audio thread joins MMCSS.
+  nexus::AudioIncidentWriter incidents(a.log);
+  nexus::AudioIncidentHistory history;
+  uint64_t seen_mutes=0;
+  const auto elapsed_ms=[](const auto& from,const auto& to){
+    return std::chrono::duration<double,std::milli>(to-from).count();
+  };
   const AudioPriority priority;
   detail << "PRIORITY inheritedClass=" << priority.inherited << " raised=" << priority.raised
          << " mmcss=" << (priority.mmcss != nullptr) << " mmcssError=" << priority.mmcss_error << "\n";
+  detail << "INCIDENT_WRITER active=" << incidents.active() << "\n";
 
   // The output stream is opened only now, so a renderer that waits for its start
   // holds no device. When it is lost or the default changes, a new one is opened
@@ -95,7 +104,13 @@ int render(const nexus::RendererArgs& a) {
       auto next_log = std::chrono::steady_clock::now();
       bool default_changed = false;
       while (in_time() && !default_changed) {
-        if (!output.wait()) {
+        nexus::AudioLoopTiming timing;
+        const auto loop_start=std::chrono::steady_clock::now();
+        timing.wait_ok=output.wait();
+        auto mark=std::chrono::steady_clock::now();
+        timing.wait_ms=elapsed_ms(loop_start,mark);
+        if (!timing.wait_ok) {
+          timing.total_ms=timing.wait_ms;history.push(timing);
           ++timeouts;
           if (++silent_waits >= 8)
             throw AudioError(AUDCLNT_E_DEVICE_INVALIDATED, "WASAPI callback stalled >=2 s");
@@ -104,22 +119,30 @@ int render(const nexus::RendererArgs& a) {
         silent_waits = 0;
         const UINT32 padding = output.padding();
         const UINT32 fill = output.buffer - padding;
+        auto next=std::chrono::steady_clock::now();timing.padding_ms=elapsed_ms(mark,next);mark=next;
+        timing.queued_frames=padding;timing.filled_frames=fill;
         const uint64_t submitted_at_padding = submitted;
         estimate.observe(submitted_at_padding, padding);
         const int64_t now = nexus::steady_ns();
+        next=std::chrono::steady_clock::now();timing.estimate_ms=elapsed_ms(mark,next);mark=next;
         const auto snap = net.snapshot();
         const bool valid = nexus::usable(snap, now);
         const auto queue = estimate.decide(submitted_at_padding, padding, valid);
+        next=std::chrono::steady_clock::now();timing.clock_ms=elapsed_ms(mark,next);mark=next;timing.clock_ok=valid;
         if (fill) {
           float* const block = output.lock(fill);
+          next=std::chrono::steady_clock::now();timing.acquire_ms=elapsed_ms(mark,next);mark=next;
           playback.set_gain(adapter->gain());
           nexus::PipeCommand command;
           if (adapter->take(command)) apply(command);
           // The frames already queued are heard first.
           const double first_local = static_cast<double>(now) + queue.active_queue_frames * 1e9 / output.rate;
           const double first_home = valid ? snap.map.to_home_ns(static_cast<int64_t>(first_local)) : 0.0;
+          next=std::chrono::steady_clock::now();timing.command_ms=elapsed_ms(mark,next);mark=next;
           playback.render(block, fill, output.channels, first_home, valid, now, padding, detail);
+          next=std::chrono::steady_clock::now();timing.render_ms=elapsed_ms(mark,next);mark=next;
           output.unlock(fill, !(valid || playback.stats().started));
+          next=std::chrono::steady_clock::now();timing.release_ms=elapsed_ms(mark,next);mark=next;
           submitted += fill;
         }
         if (std::chrono::steady_clock::now() >= next_log) {
@@ -134,15 +157,32 @@ int render(const nexus::RendererArgs& a) {
                  << " clockMaxFailureStreak=" << snap.longest_failure_streak
                  << " estimatedUncertaintyMs=" << (valid ? snap.map.uncertainty_ns / 1e6 : -1)
                  << " songPhaseErrorMs=" << s.phase_error_ms << " songPeakErrorMs=" << s.peak_error_ms
-                 << " gateMutes=" << s.gate_mutes << "\n";
+                 << " gateMutes=" << s.gate_mutes << " incidentWriteFailures=" << incidents.failures()
+                 << " incidentDroppedPending=" << incidents.pending_drops() << "\n";
           detail.flush();
           adapter->send(playback.telemetry(submitted_before + submitted, valid, decoder->received_samples(),
                                            decoder->done(), decoder->yt_exit(), decoder->ff_exit()), true);
+          next=std::chrono::steady_clock::now();timing.log_ms=elapsed_ms(mark,next);mark=next;
           // Headphones or remote desktop can change the default device while the
           // old one still works. Playback follows the default.
           const auto current = devices.default_id();
+          next=std::chrono::steady_clock::now();timing.device_ms=elapsed_ms(mark,next);mark=next;
           default_changed = !current.empty() && current != output.id;
           next_log = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        }
+        const auto loop_end=std::chrono::steady_clock::now();
+        timing.total_ms=elapsed_ms(loop_start,loop_end);
+        timing.phase_error_ms=playback.stats().block_error_ms;history.push(timing);
+        const auto start=playback.home_ns();
+        const auto mute_count=playback.stats().gate_mutes;
+        // A new cursor resets the counter; a delay retime changes start but
+        // keeps the counter and must not duplicate an earlier incident.
+        if(mute_count<seen_mutes)seen_mutes=0;
+        if(mute_count>seen_mutes){
+          seen_mutes=mute_count;
+          const auto unix_ms=std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count();
+          incidents.submit(history.snapshot(mute_count,start,unix_ms));
         }
       }
       if (!default_changed) {

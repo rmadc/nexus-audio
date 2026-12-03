@@ -68,6 +68,17 @@ server. It is kept for now.
 - Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new
   song. Failures are kept in `logs\renderer-errors.log`. Adapter output and
   exits are in `logs\m43-adapter.log`.
+- Source-only Windows diagnostics (not yet deployed): after a synchronization
+  mute, `logs\audio-incidents.log` retains up to 32 recent loop iterations,
+  including wait, device, rendering and telemetry timings. The background
+  writer appends incidents across songs and truncates old records when the file
+  reaches 1 MiB. `INCIDENT_WRITER active` and `incidentWriteFailures` in the
+  renderer log indicate writer startup and write failures;
+  `incidentDroppedPending` counts snapshots dropped since the last successful
+  queue submission. A wait duration
+  includes time waiting for the audio event and any scheduling delay: it
+  cannot distinguish those causes. Render time includes decoded-buffer lock
+  contention. The diagnostics have not yet been validated on live audio.
 
 The HOME address, clock host and known client IDs are in
 `client/client-config.json`. Install the current commit, on INTEL:
