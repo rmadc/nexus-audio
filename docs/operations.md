@@ -220,6 +220,11 @@ That adds a little load on the speakers, also during playback. The clock entries
 are HOME's view; the clock server logs no requests. The list is kept in memory
 (200 events per source), so a HOME restart clears it. It is also at `/api/log`.
 
+HTTP failure records in HOME container logs include the method, path, status or
+speaker action, and available error causes. Incoming failure IDs match dashboard
+events. Query strings and request bodies are omitted. Container log retention
+depends on Docker logging configuration.
+
 ## Clock server
 
 Deployed from this repository to `octopi` on 2026-11-29 as the container

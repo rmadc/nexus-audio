@@ -18,7 +18,7 @@ export function createHomeBackends({send,fetchCapabilities,ttlMs=60000,now=()=>D
   const old=cache.get(id);if(!refresh&&old&&old.until>now())return old.cap;
   let cap;
   try{cap=validateCapabilities(await fetchCapabilities(client));}
-  catch(e){throw new BackendError(`Native ${id} capability probe failed: ${e.message}`);}
+  catch(e){throw new BackendError(`Native ${id} capability probe failed: ${e.message}`,{cause:e});}
   cache.set(id,{cap,until:now()+ttlMs});return cap;
  }
  async function dispatch(client,action,args={}){

@@ -13,7 +13,8 @@ import {createEventLog,startMonitor} from './event-log.mjs';
 const backendRouter=createHomeBackends({send:(c,action,args)=>apiClientRaw(c,action,args),fetchCapabilities:async c=>{
  const started=Date.now();
  try{const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return await r.json();}
- catch(e){eventLog.add(c.id,`capability check failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;}
+ catch(e){const elapsedMs=Date.now()-started;console.error('HOME client request failure:',JSON.stringify({client:c.id,method:'GET',path:'/capabilities',elapsedMs,causes:errorCauses(e)}));
+  eventLog.add(c.id,`capability check failed after ${elapsedMs} ms: ${e.message}${e.cause?.code?` (${e.cause.code})`:''}`,'error');throw e;}
 }});
 const nativeGroup=createNativeGroup({backends:backendRouter,clockNs:()=>{
   const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
@@ -160,7 +161,16 @@ async function apiClient(c,action,args={}) {
 }
 function apiClientRaw(c,action,args={}) {
   const started=Date.now();
-  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;}).catch(e=>{eventLog.add(c.id,`${action} failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;});
+  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{
+    let x;try{x=await r.json();}catch{throw Error(`Invalid JSON response (HTTP ${r.status})`);}
+    if(!r.ok||!x.ok)throw Error(`HTTP ${r.status}: ${x.error||'command not acknowledged'}`);
+    eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;
+  }).catch(e=>{
+    const elapsedMs=Date.now()-started,causes=errorCauses(e);
+    console.error('HOME client request failure:',JSON.stringify({client:c.id,method:'POST',path:'/command',action,elapsedMs,causes}));
+    const cause=e.cause?.code||e.cause?.message;
+    eventLog.add(c.id,`${action} failed after ${elapsedMs} ms: ${e.message}${cause?` (${cause})`:''}`,'error');throw e;
+  });
 }
 const dispatchQueue=createDispatchQueue();
 function queueDispatch(action,args={}) {
@@ -378,8 +388,27 @@ receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connected
 const pairing=receiver.getPairingCodeRequestService();
 const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level)});
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
-const json=(res,status,obj)=>res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
-async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}return JSON.parse(text);}
+let requestFailureId=0;
+function errorCauses(error){
+  const causes=[];let current=error;
+  while(current&&causes.length<4){
+    causes.push({name:String(current.name||'Error'),message:String(current.message||current).slice(0,2000),
+      ...(current.code?{code:String(current.code)}:{}),...(current.stack?{stack:String(current.stack).slice(0,6000)}:{})});
+    current=current.cause;
+  }
+  return causes;
+}
+function logRequestFailure(req,status,message,error){
+  const id=++requestFailureId,method=req.method||'?',path=(req.url||'?').split('?')[0].slice(0,200),causes=errorCauses(error);
+  console.error('HOME request failure:',JSON.stringify({id,method,path,status,message,causes}));
+  eventLog.add('HOME',`request #${id} ${method} ${path} failed (${status}): ${message}`,'error');
+}
+const json=(res,status,obj,error)=>{
+  if(status>=400)logRequestFailure(res.req,status,obj?.error||'Request failed',error);
+  return res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
+};
+async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}
+  try{return JSON.parse(text);}catch{throw new SyntaxError('Invalid JSON body');}}
 // NEXUS_TRACK_METADATA_V4_2: independent public metadata lookup; not in playback loop.
 const trackInfoCache=new Map();
 async function getPublicTrackInfo(videoId){
@@ -537,7 +566,7 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   json(res,404,{error:'Not found'});
- }catch(e){json(res,400,{error:e.message});}
+ }catch(e){json(res,400,{error:e.message},e);}
 });
 const port=Number(process.env.HOME_PORT||32127);
 server.listen(port,'0.0.0.0',()=>console.log(`HOME v2 preview http://<pi-ip>:${port}/ (separate from legacy coordinator)`));
