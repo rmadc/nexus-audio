@@ -152,6 +152,13 @@ journal (`journalctl -u nexus-adapter`); renderer logs are in
 
 ## HOME
 
+On 2026-12-03 HOME commit e0c137f was deployed healthy with its group
+start lead set to zero for a listening experiment. HOME still waits for all
+selected speakers to prepare and uses a shared timeline, so late commands may
+skip the beginning; independent speaker start was not implemented. HOME now
+uses the configured Docker local log rotation. Playback testing remains pending.
+
+
 On 2026-12-03 HOME and all three speaker clients were deployed at commit
 59f06da with persistent renderers enabled. HOME and all clients reported ready;
 a live 404 verified HOME request logging. Nix ran all 19 Linux renderer tests.
