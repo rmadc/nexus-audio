@@ -72,7 +72,7 @@ cross-speaker synchronization must be checked after deployment.
 ## Playback start today
 
 1. HOME sends `prepare` to every selected client. Each one prebuffers.
-2. HOME reads the clock server's time, adds 0.5 s and sends that one value,
+2. HOME reads the clock server's time with no added lead (an experiment) and sends that one value,
    plus each speaker's delay, in `startAt`. No client converts it.
 3. The renderer treats it as the moment of the song's first sample. A renderer
    that gets it late starts at the point the song should have reached.

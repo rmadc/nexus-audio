@@ -19,7 +19,7 @@ const backendRouter=createHomeBackends({send:(c,action,args)=>apiClientRaw(c,act
 const nativeGroup=createNativeGroup({backends:backendRouter,clockNs:()=>{
   const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
   return readClockNs(host,Number(port||48790));
-},startLeadMs:500});
+},startLeadMs:0});
 import http from 'node:http';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
