@@ -1,0 +1,49 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import {dataDir,openStore,validId} from './store.mjs';
+import {createCacheManager} from './cache-manager.mjs';
+const db=openStore();
+const cache=createCacheManager({db,dataDir});
+const server=http.createServer((req,res)=>{
+ const pathname=new URL(req.url,'http://localhost').pathname;
+ if(pathname==='/health' && req.method==='GET'){res.writeHead(200);return res.end('ok');}
+ if(pathname==='/cache' && req.method==='POST'){
+  let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy();});
+  req.on('end',()=>{let request;try{request=JSON.parse(body);}catch{res.writeHead(400);return res.end();}
+   if(!request||!validId(request.current)||(request.next!=null&&!validId(request.next))){res.writeHead(400);return res.end();}
+   cache.request(request.current,request.next);res.writeHead(202);res.end();});return;
+ }
+ if(pathname==='/plays' && req.method==='POST'){
+  let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>4096)req.destroy();});
+  req.on('end',()=>{
+   let event;try{event=JSON.parse(body);}catch{res.writeHead(400);return res.end();}
+   if(!event || typeof event.eventId!=='string' || !/^[a-f0-9-]{36}$/.test(event.eventId) || !validId(event.videoId) ||
+      typeof event.playedAt!=='string' || !Number.isFinite(Date.parse(event.playedAt)) ||
+      !Number.isFinite(event.listenedSeconds) || event.listenedSeconds<=0 || event.listenedSeconds>86400){res.writeHead(400);return res.end();}
+   db.prepare('INSERT OR IGNORE INTO play_events VALUES (?,?,?,?)').run(event.eventId,event.videoId,event.playedAt,event.listenedSeconds);
+   res.writeHead(200,{'content-type':'application/json'});return res.end('{\"ok\":true}');
+  });return;
+ }
+ const history=/^\/songs\/([A-Za-z0-9_-]{11})\/plays$/.exec(pathname);
+ if(history && req.method==='GET'){
+  const plays=db.prepare('SELECT played_at,listened_seconds FROM play_events WHERE video_id=? ORDER BY played_at DESC').all(history[1]);
+  res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify({videoId:history[1],count:plays.length,plays}));
+ }
+
+ const match=/^\/songs\/([A-Za-z0-9_-]{11})\/(audio|metadata)$/.exec(pathname);
+ if(!match || !validId(match[1]) || !['GET','HEAD'].includes(req.method)){res.writeHead(404);return res.end();}
+ const song=db.prepare('SELECT * FROM songs WHERE video_id=?').get(match[1]);
+ if(!song){res.writeHead(404);return res.end();}
+ if(match[2]==='metadata'){
+  const body=JSON.stringify(song);res.writeHead(200,{'content-type':'application/json','content-length':Buffer.byteLength(body)});
+  return res.end(req.method==='HEAD'?undefined:body);
+ }
+ const file=path.join(dataDir,'audio',song.filename);
+ let stat;try{stat=fs.statSync(file);if(!stat.isFile())throw Error('not a file');}catch{res.writeHead(404);return res.end();}
+ res.writeHead(200,{'content-type':({'webm':'audio/webm','m4a':'audio/mp4','mp3':'audio/mpeg','ogg':'audio/ogg','opus':'audio/ogg'})[path.extname(file).slice(1)]||'application/octet-stream','content-length':stat.size});
+ if(req.method==='HEAD')return res.end();
+ cache.streamStart(match[1]);res.once('close',()=>cache.streamEnd(match[1]));
+ const stream=fs.createReadStream(file);stream.on('error',()=>res.destroy());stream.pipe(res);
+});
+server.listen(Number(process.env.STORE_PORT||32130),'0.0.0.0');

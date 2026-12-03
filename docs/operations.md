@@ -25,6 +25,57 @@ server. It is kept for now.
 | 32129 | TCP | Client adapter |
 | 48790 | UDP | Clock server |
 
+## Logs
+
+Where each log is, how to read it and which clock stamps it. Every Nexus log
+line is stamped in UTC, as ISO 8601 with milliseconds and a `Z`, for example
+`2026-12-03T14:12:07.274Z`. The Linux journal keeps its own local stamp; read
+it with `journalctl --utc`.
+
+| Machine | Source | Read it with | Timestamps |
+|---|---|---|---|
+| octopi | HOME container | `docker logs -t nexus-audio-home-1` | Epoch ms inside the traces, UTC from `-t` |
+| octopi | HOME dashboard events (in memory, 200 per source, cleared by a HOME restart) | `http://192.168.1.81:32127/api/log` | Epoch ms in `at`, HOME's clock |
+| octopi | Saved event logs, copied before a HOME update | `~/nexus-audio/event-log-backups/` | As the dashboard events |
+| octopi | Song store container. It writes only `cached <id>` lines and no per-request log | `docker logs -t nexus-audio-song-store-1` | UTC from `-t` |
+| octopi | Clock server container. It logs no requests | `docker logs -t nexus-audio-clock-1` | UTC from `-t` |
+| INTEL, THINKPAD | Adapter output, audio source choice, exits, `TIMING` lines. Rolls over to `adapter.1.log` at 5 MB | `logs\adapter.log` | UTC. `TIMING` lines also carry epoch ms in `at` |
+| INTEL, THINKPAD | Renderer: telemetry, `GATE` mutes | `logs\renderer.log`, `renderer-b.log` | UTC |
+| INTEL, THINKPAD | Loop iterations after a synchronization mute | `logs\audio-incidents.log` | UTC |
+| INTEL, THINKPAD | Kept failures | `logs\renderer-errors.log` | UTC |
+| RAPTOP | Adapter output, same lines as `adapter.log` | `journalctl --utc -u nexus-adapter` | UTC from the adapter, journal stamp local |
+| RAPTOP | Renderer and kept failures | `~/nexus-client/logs/` (`renderer.log`, `renderer-errors.log`) | UTC |
+
+The Windows logs are in `logs\` under the client folder
+(`C:\Users\Ra\Code\nexus-wasapi-lab` on INTEL). An install removes the old file names `m43-adapter.log` and
+`m28-stream-<name>.log`.
+
+- Collection: the `nixos-config` repository, `containers/observability/`, runs
+  Loki, Grafana and Alloy on INTEL with Docker Desktop (pull request 18,
+  merged on 2026-12-03). Grafana is at `http://localhost:3000`, with a Nexus
+  start timing dashboard built on the `TIMING` lines. Loki keeps 30 days. Only
+  INTEL, THINKPAD, RAPTOP and octopi are collected (pull requests 19 and 20). Tested on 2026-12-03: with Loki stopped, lines written on RAPTOP arrived after it was started again. A change to a log name, a
+  `TIMING` event name or the UTC stamp needs a matching change there.
+- `TIMING` lines come from the adapter. Each has an event name, `at` in epoch
+  ms (the clock HOME's traces use) and, for some, a duration in `ms`. They show
+  where the time between play and sound goes: `cmd` and `cmd-start`
+  (`queueMs`), `source` (store or YouTube, and the check time), `load-sent`,
+  `track-ready` (`sincePrepareMs`), `start-acked` and `cmd-done` or
+  `cmd-fail`. They were first installed on INTEL at `2030079`. A song that is
+  already loaded and held logs no `track-ready`, and a preloaded song logs its
+  `source` and `load-sent` under the earlier `preload` command.
+- `startHomeNs` in `GATE` lines and incident entries is the clock server's own
+  time reference, not wall-clock time. It only identifies the same song start
+  across speakers.
+- HOME's slow start for a song that is not in the song store is the speakers'
+  YouTube path, not the store's own download. The store caches the song in the
+  background and does not delay the start.
+  Measured on 2026-12-03 from the `TIMING` lines in Loki: a cold start takes
+  2.2 to 4.0 s from `prepare` to `track-ready` on every speaker, and the song
+  reaches the store 10 to 14 s after its first play, so a song heard for the
+  first time always takes the YouTube path. A preloaded next track is ready in
+  5 to 18 ms.
+
 ## Speaker PCs
 
 - Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
@@ -36,11 +87,13 @@ server. It is kept for now.
   backups and, on THINKPAD, all but the two newest folders in
   `~\nexus-audio\client-releases\` were moved, not deleted, into the folder
   `archive-20261130` there; its `MOVED.txt` lists them. Both adapters answered
-  `/status` afterwards; no new playback was checked. Installs do not remove old
-  backups or release folders. On THINKPAD, `nexus-trigger-receiver.ps1` and a
+  `/status` afterwards; no new playback was checked. Successful installs keep the two newest client backups and the current
+  plus one previous copied release; rollback and failed installs do not prune. On THINKPAD, `nexus-trigger-receiver.ps1` and a
   request file stay for the old lab task `NexusNativeSyncPlay`. That task, and
   `Nexus MPV Lab ThinkPad`, which runs from another folder, were left as they
   were.
+  On 2026-12-03, obsolete deployment backups and copied releases were removed
+  from that archive; unrelated archived files were retained.
 - The earlier PowerShell agent was removed from the repository after v0.1.0.
   `1725188` is the reference for it: it has the three agent scripts and an
   installer that registers both tasks. Restoring from it is untested.
@@ -65,9 +118,10 @@ server. It is kept for now.
   A newer version can add delays: measure a start after updating.
 - Health: `http://localhost:32129/preflight`. It checks the renderer, `yt-dlp`,
   `ffmpeg` and that the audio device opens (`renderer --probe`).
-- Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new
-  song. Failures are kept in `logs\renderer-errors.log`. Adapter output and
-  exits are in `logs\m43-adapter.log`.
+- Renderer log: `logs\renderer.log`, overwritten at each renderer start (the
+  second renderer slot is `renderer-b.log`). Failures are kept in
+  `logs\renderer-errors.log`. Adapter output and exits are in `logs\adapter.log`.
+  See [Logs](#logs).
 - Windows diagnostics deployed to INTEL and THINKPAD at `d620674` on
   2026-12-03: after a synchronization
   mute, `logs\audio-incidents.log` retains up to 32 recent loop iterations,
@@ -78,10 +132,14 @@ server. It is kept for now.
   `incidentDroppedPending` counts snapshots dropped since the last successful
   queue submission. A wait duration
   includes time waiting for the audio event and any scheduling delay: it
-  cannot distinguish those causes. Render time includes decoded-buffer lock
+  cannot distinguish those causes. Telemetry timings separately record formatting,
+  flushing and sending, plus audio-thread CPU time for that section; a large
+  elapsed/CPU gap can mean blocking or preemption, not which one. CPU time is
+  coarse and -1 means unavailable. Render time includes decoded-buffer lock
   contention. Both adapters reported ready after installation, and the user
   reported normal playback on 2026-12-03. No captured incident has yet been
-  checked, and diagnostic overhead has not been measured.
+  checked, and diagnostic overhead has not been measured. After a later mute
+  under load, inspect the incident log on the affected speaker.
 
 The HOME address, clock host and known client IDs are in
 `client/client-config.json`. Install the current commit, on INTEL:
@@ -106,16 +164,22 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It stops the adapter and any
 running renderer, then restarts the adapter task.
 
-Last recorded Windows install: both speakers at `d620674` on 2026-12-03.
-This is historical, not a current inventory. See the [deployment notes](history-deployments-2026-11-30.md)
-for earlier releases and test limits.
+On 2026-12-03, stereo renderer `742dceb` was installed on INTEL and THINKPAD.
+Both adapters reported ready; passive telemetry showed playback on both, and
+the user reported it looked fine. Sixteen Windows renderer tests passed, including
+left/right separation through timing corrections. Stereo separation and acoustic
+synchronization were not independently measured. See the [deployment notes]
+(history-deployments-2026-11-30.md) for earlier releases and test limits.
 
 ## Linux speaker
 
-The last recorded `raptop` install was `f55c0fb`, on 2026-11-30. After the install,
-`nexus-adapter` was active, and `/preflight` from INTEL reported the renderer,
-`yt-dlp`, FFmpeg and the audio device as ready. Rollback of this install has not
-been run.
+On 2026-12-03, `raptop` received client `5d9331b`, including stereo renderer
+`742dceb`. The Nix build passed all 17 Linux renderer tests, including the Linux
+decoder process test, and the restarted adapter reported ready. This install has
+not been verified by listening, and its rollback has not been run. The Linux
+client `9e4580f` was subsequently installed with the shared-store address;
+the adapter reported ready and RAPTOP received HTTP 200 for a stored song.
+Playback from that source has not yet been verified by ear.
 
 It was added to HOME on 2026-11-30 while music was playing. It joined that song
 and followed a later song change. The user accepted the volume with `Master` at
@@ -132,23 +196,63 @@ The script builds a release from the commit, with the pinned `yt-dlp`. On the
 speaker, `apply-client.sh` checks the hashes, builds and tests the renderer with
 Nix from that machine's nixpkgs, installs into `~/nexus-client` and restarts the
 `nexus-adapter` service. `installed.json` records the commit, hashes, Nix store
-path and nixpkgs version. Add `-Rollback` to restore the previous install. The
+path and nixpkgs version. Add `-Rollback` to restore the previous install.
+The normal deployment runs the Nix test phase; `-SkipTests` skips that phase
+when explicitly needed. It still builds the renderer and test binaries. The
 service and other system settings come from [NixOS settings](raptop-nixos.md).
 Without the service, an install only copies files. The adapter logs to the
 journal (`journalctl -u nexus-adapter`); renderer logs are in
-`~/nexus-client/logs/`. Old releases and backups are not removed.
+`~/nexus-client/logs/`. Successful installs retain two client backups and two copied releases.
 
 ## HOME
+
+On 2026-12-03 the faster cold-clock startup was deployed to INTEL and THINKPAD
+at `9e61816` and RAPTOP at `ff6d8bc`. Installers reported ready and the user
+reported playback was good. RAPTOP's test phase was skipped at the user's
+request. See the [startup measurements](measurements/2026-12-03-store-direct.md)
+for the pre-deployment measurements and their limits.
+
+On 2026-12-03 HOME commit 4234818 was deployed healthy with first-ready
+speaker starts. Live logs showed INTEL receiving start before RAPTOP finished
+preparing, followed by all three joining; the user reported playback was fine.
+Late speakers join the shared timeline and can miss the beginning. Clock
+calibration still requires ten accepted exchanges.
+
+
+On 2026-12-03 HOME commit e0c137f was deployed healthy with its group
+start lead set to zero for a listening experiment. HOME still waits for all
+selected speakers to prepare and uses a shared timeline, so late commands may
+skip the beginning; independent speaker start was not implemented. HOME now
+uses the configured Docker local log rotation. Playback testing remains pending.
+
+
+On 2026-12-03 HOME and all three speaker clients were deployed at commit
+59f06da with persistent renderers enabled. HOME and all clients reported ready;
+a live 404 verified HOME request logging. Nix ran all 19 Linux renderer tests.
+Playback, cross-speaker synchronization and the five-minute idle period still
+need a real listening check. HOME events were backed up before restarting.
+
 
 Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:
 host networking, restarts unless stopped. The dashboard, with the TV code for
 phone pairing, is at `http://192.168.1.81:32127/`.
 
-On 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
+On 2026-12-03 HOME and the song store were updated to `55cacb3` for play history.
+Both reported healthy and HOME reached the store history endpoint. Automated
+tests passed; on a real group playback the stored Bella Ciao track recorded one
+play after passing the threshold. A muted-leader correction was then deployed
+in HOME `5fc818d`; its group-audibility logic passed automated tests but has not
+yet been verified in a real muted-leader playback. The recorded play survived
+the HOME restart. The prior HOME release `55cacb3` and store release `b398805`
+were retained for rollback. HOME event
+logs were saved under `~/nexus-audio/event-log-backups/` before the update.
+
+Earlier on 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
 returned HTTP 200; `/api/state` reported a pairing code present, no error and
-the three configured clients. Playback and outage recovery were not tested.
-The previous HOME release retained by the deployment was `351cdb4`. Its event
-log was saved on the host under `~/nexus-audio/event-log-backups/` before the
+the three configured clients. The user later reported normal playback;
+receiver recovery after an actual outage remains untested.
+The previous HOME release was `351cdb4`; the later deployment pruned it. The
+event log was saved on the host under `~/nexus-audio/event-log-backups/` before the
 restart; keep those logs out of the repository.
 
 ```powershell
@@ -199,6 +303,15 @@ That adds a little load on the speakers, also during playback. The clock entries
 are HOME's view; the clock server logs no requests. The list is kept in memory
 (200 events per source), so a HOME restart clears it. It is also at `/api/log`.
 
+HTTP failure records in HOME container logs include the method, path, status or
+speaker action, and available error causes. Incoming failure IDs match dashboard
+events. Query strings and request bodies are omitted. Container log retention
+depends on Docker logging configuration. The Compose configuration sets the
+Docker local logging driver to three files of 10 MiB per NEXUS service; the
+limit takes effect when each service is next recreated. Existing containers
+may still use the host journal until then. HOME deployments save the event log before restarting
+and keep the two newest saved event logs after a successful deployment.
+
 ## Clock server
 
 Deployed from this repository to `octopi` on 2026-11-29 as the container
@@ -239,3 +352,57 @@ host network.
 
 NixOS settings, including the firewall, belong to the separate `nixos-config`
 repository.
+
+## Song store
+
+The optional `song-store` service keeps audio and `library.sqlite` together in
+the persistent Docker volume `nexus-audio_song-store-data`. Clients probe TCP
+32130 and read stored audio directly; on a failed lookup they use YouTube. HOME
+does not forward audio. The HTTP service is for a trusted LAN and has no
+authentication, including its endpoint for recording play events. If the store
+fails after a successful lookup, that prepare can still fail. HOME asks the store to cache the current and next queued tracks. One background
+download runs at a time; it uses the pinned yt-dlp and `bestaudio`. Playback
+does not wait for the background download. Audio files and incomplete downloads share a 1 GiB limit; an
+individual song is capped at 100 MiB. The store protects the current and next
+tracks and files being streamed. When space is needed, it deletes the eligible
+file with the highest age / (1 + log2(1 + completed plays)), using the storage
+date for songs never played. It keeps metadata and play history after eviction.
+Failures leave playback to the existing YouTube fallback. There is no backup.
+
+HOME counts one group play after 80% of a song has been reported playing, using
+a fresh reporting speaker’s observations. Any selected speaker can confirm a
+start, and HOME switches its reporting reference when observations stop. Pause, seek, mute and observation gaps do not count;
+reports are sampled about once per second, so the count is approximate and cannot
+prove anyone heard the audio. The recorded time is when the threshold was crossed.
+A HOME restart loses an unfinished listening session. Completed events wait in
+HOME's persistent `/data/play-history/play-outbox.json` during a store outage and
+are retried with an idempotent event ID. The store records events even for songs
+not yet in its audio library. Query `GET /songs/<video-id>/plays` on port 32130
+for the count and timestamps. Do not commit the outbox or listening history.
+
+Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
+octoprint`. Import a downloaded audio file and its yt-dlp info JSON with
+`pwsh scripts/import-song.ps1 -Target octoprint -AudioFile <audio> -MetadataFile
+<info.json>`. Import verifies the copied audio hash and refuses duplicates and
+files larger than 100 MiB. Keep an eye on host disk space: this is not a total
+library size limit. The metadata includes the YouTube video ID, title, artist,
+album, duration and artwork URL where available; artwork is not downloaded.
+Do not commit audio, metadata dumps, database files or logs.
+
+On 2026-12-03, song-store `b398805` was deployed healthy to Octopi and the
+same commit installed on INTEL and THINKPAD; both adapters reported ready.
+The imported test song `Jl2Ef5BMiZg` returned HTTP 200 on both machines. A
+silent prepare logged the store as source on each: 2.97 s INTEL, 3.12 s
+THINKPAD. These are single measurements with no comparison. The user later
+reported that the track played fine; acoustic synchronization was not measured.
+The database and audio are not backed up.
+
+On 2026-12-03 HOME and the store were updated to `9e4580f`. Both reported
+healthy; the previous HOME `5fc818d` and store `55cacb3` were retained for
+rollback. The pinned yt-dlp reported version 2026.11.23. A manual cache request
+for a previously heard track completed and its audio returned HTTP 200. The
+1 GiB limit and eviction were exercised with small automated fixtures, not a
+full real disk. A live group test then cached the current and queued tracks; all three
+speakers sent progress reports and HOME advanced to the next track. Their
+preloads used YouTube because they began before the store download finished.
+Reference failover and the real 1 GiB limit have not been tested on hardware. HOME's prior event log is in `~/nexus-audio/event-log-backups/`.

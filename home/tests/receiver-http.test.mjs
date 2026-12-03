@@ -60,4 +60,18 @@ test('real HOME state keeps receiver and pairing failures independent',async(t)=
  child.send('pairing-error');await delay(100);
  await until(s=>s.error==='pairing down',7000);
  child.send('pairing-response');await until(s=>s.error===null);
+ const invalid=await fetch(`http://127.0.0.1:${port}/api/clients`,{method:'PUT',body:'secret-body is not JSON'});
+ assert.equal(invalid.status,400);assert.equal((await invalid.json()).error,'Invalid JSON body');
+ const missing=await fetch(`http://127.0.0.1:${port}/missing?token=secret-query`);
+ assert.equal(missing.status,404);
+ for(let i=0;i<30&&!stderr.includes('"path":"/missing"');i++)await delay(20);
+ const failures=stderr.split('\n').filter(line=>line.startsWith('HOME request failure:')).map(line=>JSON.parse(line.slice('HOME request failure:'.length)));
+ assert.deepEqual(failures.map(({method,path,status})=>({method,path,status})),[
+  {method:'PUT',path:'/api/clients',status:400},{method:'GET',path:'/missing',status:404}
+ ]);
+ assert.notEqual(failures[0].id,failures[1].id);
+ assert.equal(failures[0].causes[0].name,'SyntaxError');assert.match(failures[0].causes[0].stack,/Invalid JSON body/);
+ assert.doesNotMatch(stderr,/secret-body|secret-query/);
+ const log=await (await fetch(`http://127.0.0.1:${port}/api/log`)).json();
+ assert.ok(log.events.some(e=>e.text.includes('PUT /api/clients failed (400): Invalid JSON body')));
 });

@@ -80,6 +80,14 @@ add_executable(nexus-streaming-pcm-tests tests/test_streaming_pcm.cpp)
 target_link_libraries(nexus-streaming-pcm-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-streaming-pcm-tests COMMAND nexus-streaming-pcm-tests)
 
+add_executable(nexus-async-track-loader-tests tests/test_async_track_loader.cpp)
+target_link_libraries(nexus-async-track-loader-tests PRIVATE nexus_sync Threads::Threads)
+add_test(NAME nexus-async-track-loader COMMAND nexus-async-track-loader-tests)
+
+add_executable(nexus-persistent-session-tests tests/test_persistent_session.cpp)
+target_link_libraries(nexus-persistent-session-tests PRIVATE nexus_sync Threads::Threads)
+add_test(NAME nexus-persistent-session COMMAND nexus-persistent-session-tests)
+
 add_executable(nexus-pipe-playback-tests tests/test_pipe_playback.cpp)
 target_link_libraries(nexus-pipe-playback-tests PRIVATE nexus_sync)
 add_test(NAME nexus-pipe-playback COMMAND nexus-pipe-playback-tests)
@@ -88,6 +96,10 @@ add_executable(nexus-incident-diagnostics-tests tests/test_incident_diagnostics.
 target_include_directories(nexus-incident-diagnostics-tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/windows")
 target_link_libraries(nexus-incident-diagnostics-tests PRIVATE nexus_sync Threads::Threads)
 add_test(NAME nexus-incident-diagnostics COMMAND nexus-incident-diagnostics-tests)
+
+add_executable(nexus-stamped-log-tests tests/test_stamped_log.cpp)
+target_link_libraries(nexus-stamped-log-tests PRIVATE nexus_sync)
+add_test(NAME nexus-stamped-log COMMAND nexus-stamped-log-tests)
 
 # The Linux renderer needs the ALSA development files.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

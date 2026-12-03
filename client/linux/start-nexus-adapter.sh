@@ -15,6 +15,7 @@ field() {
 home_url=$(field homeUrl)
 client_id=$(field clientId)
 export NEXUS_CLIENT_DIR="$lab"
+export NEXUS_PERSISTENT_RENDERER=1
 export NEXUS_HOME_OBSERVATION_URL="$home_url/api/observation"
 export NEXUS_OBSERVATION_CLIENT_ID="$client_id"
 exec node "$lab/home-v2-adapter.mjs"

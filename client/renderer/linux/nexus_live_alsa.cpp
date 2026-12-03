@@ -20,11 +20,14 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "nexus/stamped_log.hpp"
 #include "nexus/failure_log.hpp"
 #include "nexus/live_clock.hpp"
 #include "nexus/pipe_playback.hpp"
+#include "nexus/persistent_session.hpp"
 #include "nexus/renderer_args.hpp"
 #include "nexus/stream_start.hpp"
+#include "nexus/store_source.hpp"
 #include "pipe_io.hpp"
 #include "stream_decoder.hpp"
 
@@ -35,13 +38,97 @@ void on_stop(int) { run = false; }
 // Set once the pipe exists, so a fatal error also reaches the adapter.
 PipeLink* adapter = nullptr;
 
+// Experimental persistent path: one ALSA device and one clock for many tracks.
+int render_persistent(const nexus::RendererArgs& a) {
+  adapter=new PipeLink(run);
+  char machine[256]{};gethostname(machine,sizeof(machine)-1);
+  nexus::use_failure_log_beside(a.log);
+  nexus::StampedLog detail(a.log);
+  if(!detail)throw std::runtime_error("Cannot open diagnostic log: "+a.log);
+  detail.exceptions(std::ios::badbit);
+  detail << "NEXUS PERSISTENT ALSA machine=" << machine << " device=\"" << a.device << "\"\n";
+  nexus::LiveHomeClock net(a.host,a.port);net.start();
+  using Session=nexus::PersistentSession<StreamDecoder,PipeLink>;
+  Session session([&](nexus::StreamingPcm& pcm,const std::string& source,bool visionos){
+    return std::make_unique<StreamDecoder>(pcm,nexus::decoder_source(source,visionos),visionos,nexus::failure_log);
+  },*adapter);
+  // The decoder owner thread was created before this audio-only priority change.
+  sched_param priority{};priority.sched_priority=10;
+  const bool realtime=sched_setscheduler(0,SCHED_FIFO|SCHED_RESET_ON_FORK,&priority)==0;
+  detail << "PRIORITY realtime=" << realtime << "\n";
+  uint64_t submitted=0,underruns=0;bool opened=false,waiting_logged=false;
+  const auto commands=[&](bool valid){nexus::PipeCommand command;
+    while(adapter->take(command))session.apply(command,valid);session.pump(valid);};
+  while(run){
+    try{
+      AlsaOutput output(a.device);const auto buffer=output.buffer,period=output.period;
+      std::vector<float> block(static_cast<size_t>(buffer)*channels,0.0f);
+      detail << "STREAM rate=" << rate << " periodFrames=" << period << " bufferFrames=" << buffer << "\n";detail.flush();
+      const auto recover=[&](int code,const char* what){
+        if(code!=-EPIPE && code!=-ESTRPIPE && code!=-EINTR)throw AlsaError(what,code);
+        if(code==-EPIPE)++underruns;
+        check(snd_pcm_recover(output.pcm(),code,1),what);
+      };
+      opened=true;waiting_logged=false;adapter->send("{\"type\":\"deviceReady\"}");
+      int silent_waits=0;auto next_log=std::chrono::steady_clock::now();
+      while(run){
+        if(snd_pcm_state(output.pcm())==SND_PCM_STATE_RUNNING){
+          const int ready=snd_pcm_wait(output.pcm(),250);
+          if(ready<0){recover(ready,"wait");continue;}
+          if(ready==0){if(++silent_waits>=8)throw std::runtime_error("ALSA output stalled for 2 s");
+            commands(nexus::usable(net.snapshot(),nexus::steady_ns()));continue;}
+        }
+        silent_waits=0;snd_pcm_sframes_t room=0,delay=0;
+        const int read=snd_pcm_avail_delay(output.pcm(),&room,&delay);
+        if(read<0){recover(read,"delay");continue;}
+        const int64_t now=nexus::steady_ns();const auto snap=net.snapshot();
+        const bool valid=nexus::usable(snap,now);commands(valid);session.set_gain(adapter->gain());
+        if(room<static_cast<snd_pcm_sframes_t>(period)){std::this_thread::sleep_for(std::chrono::milliseconds(1));continue;}
+        const size_t fill=std::min(static_cast<size_t>(room),static_cast<size_t>(buffer));
+        if(delay<0)delay=0;
+        const double local=static_cast<double>(now)+static_cast<double>(delay)*1e9/rate;
+        const double home=valid?snap.map.to_home_ns(static_cast<int64_t>(local)):0.0;
+        session.render(block.data(),fill,channels,home,valid,now,static_cast<uint64_t>(delay),detail);
+        size_t written=0;
+        while(written<fill && run){
+          const auto wrote=snd_pcm_writei(output.pcm(),block.data()+written*channels,fill-written);
+          if(wrote<0){recover(static_cast<int>(wrote),"write");break;}
+          written+=static_cast<size_t>(wrote);
+        }
+        submitted+=written;
+        if(std::chrono::steady_clock::now()>=next_log){
+          if(auto* playback=session.playback()){
+            auto* track=session.current_track();
+            if(track){const auto stats=playback->stats();
+              detail << std::fixed << std::setprecision(3) << "TELEMETRY submitted=" << submitted << " delayFrames=" << delay
+                     << " underruns=" << underruns << " clockReady=" << valid << " songPhaseErrorMs=" << stats.phase_error_ms
+                     << " songPeakErrorMs=" << stats.peak_error_ms << " gateMutes=" << stats.gate_mutes << "\n";detail.flush();
+              adapter->send(playback->telemetry(submitted,valid,track->decoder->received_samples(),track->decoder->done(),
+                track->decoder->yt_exit(),track->decoder->ff_exit()),true);
+            }
+          }
+          next_log=std::chrono::steady_clock::now()+std::chrono::seconds(1);
+        }
+      }
+      break;
+    }catch(const std::runtime_error& lost){
+      if(!opened)throw;
+      if(!waiting_logged){nexus::keep_failure(std::string("audio output lost, reopening: ")+lost.what());
+        detail << "AUDIO_REOPEN reason=\"" << lost.what() << "\"\n";detail.flush();waiting_logged=true;}
+      commands(nexus::usable(net.snapshot(),nexus::steady_ns()));adapter->send("{\"type\":\"waitingForDevice\"}",true);
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));session.rejoin();
+    }
+  }
+  net.stop();detail << "STOPPED CLEANLY submitted=" << submitted << " underruns=" << underruns << "\n";detail.flush();adapter->flush();return 0;
+}
+
 int render(const nexus::RendererArgs& a) {
   adapter = new PipeLink(run);
   char machine[256]{};
   gethostname(machine, sizeof(machine) - 1);
   nexus::use_failure_log_beside(a.log);
   nexus::keep_failure("loading track=" + a.stream_track);
-  std::ofstream detail(a.log, std::ios::out | std::ios::trunc);
+  nexus::StampedLog detail(a.log);
   if (!detail) throw std::runtime_error("Cannot open diagnostic log: " + a.log);
   detail.exceptions(std::ios::badbit);
   detail << "NEXUS LIVE ALSA machine=" << machine << " device=\"" << a.device << "\" host=" << a.host << ":" << a.port << "\n";
@@ -50,7 +137,7 @@ int render(const nexus::RendererArgs& a) {
   net.start();
   nexus::StreamingPcm pcm;
   const auto make = [&](bool visionos) {
-    return std::make_unique<StreamDecoder>(pcm, a.stream_track, visionos, nexus::failure_log);
+    return std::make_unique<StreamDecoder>(pcm, nexus::decoder_source(a.stream_track,visionos), visionos, nexus::failure_log);
   };
   auto decoder = make(true);
   auto started = nexus::start_playback(decoder, pcm, make, *adapter, net, run, a, detail);
@@ -199,7 +286,7 @@ int main(int argc, char** argv) {
     }
     std::signal(SIGINT, on_stop);
     std::signal(SIGTERM, on_stop);
-    return render(a);
+    return a.persistent ? render_persistent(a) : render(a);
   } catch (const std::exception& e) {
     nexus::keep_failure(std::string("ERROR ") + e.what());
     std::cerr << "ERROR " << e.what() << "\n";

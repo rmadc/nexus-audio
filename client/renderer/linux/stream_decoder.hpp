@@ -1,7 +1,7 @@
 // The Linux side of the audio source, with the same behaviour as
-// windows/stream_decoder.hpp: yt-dlp owns all YouTube network I/O and writes
-// compressed audio to FFmpeg, which only decodes it to mono 48 kHz float PCM.
-// No shell, temporary audio files, or HTTP requests from FFmpeg.
+// windows/stream_decoder.hpp: yt-dlp fetches YouTube into FFmpeg's stdin;
+// explicitly marked local store URLs go straight to FFmpeg over HTTP. Both
+// paths produce interleaved stereo 48 kHz float PCM without a shell.
 #pragma once
 #include <fcntl.h>
 #include <poll.h>
@@ -20,6 +20,7 @@
 #include <thread>
 #include <vector>
 #include "nexus/continuous_song_renderer.hpp"
+#include "nexus/store_source.hpp"
 
 class StreamDecoder {
  public:
@@ -34,9 +35,10 @@ class StreamDecoder {
     if (track.find('"') != std::string::npos || track.find('\n') != std::string::npos ||
         track.find('\r') != std::string::npos)
       throw std::runtime_error("Invalid track argument");
+    const auto store=nexus::parse_store_source(track);direct_=!store.url.empty();
     const bool is_id = track.size() == 11 && track.find_first_not_of(
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-") == std::string::npos;
-    const std::string url = is_id ? "https://www.youtube.com/watch?v=" + track : track;
+    const std::string url = direct_ ? store.url : is_id ? "https://www.youtube.com/watch?v=" + track : track;
     // A URL that begins with a dash would be read as an option.
     if (url.empty() || url.front() == '-') throw std::runtime_error("Invalid track argument");
 
@@ -45,22 +47,23 @@ class StreamDecoder {
     std::vector<std::string> yt{"yt-dlp", "--no-playlist", "--no-warnings", "--quiet"};
     if (visionos) yt.insert(yt.end(), {"--extractor-args", "youtube:player_client=visionos"});
     yt.insert(yt.end(), {"-f", "bestaudio", "-o", "-", url});
-    // Never pass signed media URLs to FFmpeg: input is solely pipe:0.
-    const std::vector<std::string> ff{"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
-        "-i", "pipe:0", "-vn", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "1", "-ar", "48000", "pipe:1"};
+    // Signed YouTube media URLs still pass through yt-dlp; only a marked store
+    // URL is passed to FFmpeg, with the protocols it may open restricted.
+    std::vector<std::string> ff{"ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin"};
+    if(direct_)ff.insert(ff.end(),{"-protocol_whitelist","http,tcp"});
+    ff.insert(ff.end(),{"-i",direct_?url:"pipe:0", "-vn", "-f", "f32le", "-acodec", "pcm_f32le", "-ac", "2", "-ar", "48000", "pipe:1"});
 
     // Every descriptor closes on exec; a child keeps only what it is given.
     Descriptor download_read, download_write, pcm_read, pcm_write;
-    make_pipe(download_read, download_write, "yt-dlp pipe creation failed");
+    if(!direct_)make_pipe(download_read, download_write, "yt-dlp pipe creation failed");
     make_pipe(pcm_read, pcm_write, "FFmpeg pipe creation failed");
     Descriptor no_input{open("/dev/null", O_RDONLY | O_CLOEXEC)};
     Descriptor errors{error_log.empty() ? -1
         : open(error_log.c_str(), O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC, 0644)};
 
-    yt_.start(yt, no_input.fd, download_write.fd, errors.fd, "yt-dlp process launch failed");
-    download_write.close();
+    if(!direct_){yt_.start(yt, no_input.fd, download_write.fd, errors.fd, "yt-dlp process launch failed");download_write.close();}
     try {
-      ff_.start(ff, download_read.fd, pcm_write.fd, errors.fd, "FFmpeg process launch failed");
+      ff_.start(ff, direct_?no_input.fd:download_read.fd, pcm_write.fd, errors.fd, "FFmpeg process launch failed");
     } catch (...) {
       yt_.stop();
       throw;
@@ -82,9 +85,9 @@ class StreamDecoder {
   }
 
   bool done() const { return done_.load(); }
-  uint64_t received_samples() const { return received_.load(); }
+  uint64_t received_samples() const { return received_.load()/2; } // complete stereo frames
   bool failed_early() const { return done() && received_samples() == 0; }
-  unsigned long yt_exit() const { return yt_.exit_code(); }
+  unsigned long yt_exit() const { return direct_?0:yt_.exit_code(); }
   unsigned long ff_exit() const { return ff_.exit_code(); }
 
  private:
@@ -218,6 +221,7 @@ class StreamDecoder {
 
   nexus::StreamingPcm& buffer_;
   Child yt_, ff_;
+  bool direct_=false;
   int reader_ = -1;
   std::thread worker_;
   std::atomic<bool> stopping_{false}, done_{false};

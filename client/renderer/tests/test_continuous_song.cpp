@@ -11,12 +11,17 @@ static void require(bool ok, const char* what) {
  if (!ok) { std::cerr << "FAIL: " << what << '\n'; std::exit(1); }
 }
 static bool near(double a,double b,double tolerance=1e-5) {return std::abs(a-b)<=tolerance;}
+static void append_mono(nexus::StreamingPcm& stream,const float* input,size_t count){
+ std::vector<float> stereo;stereo.reserve(count*2);
+ for(size_t i=0;i<count;++i){stereo.push_back(input[i]);stereo.push_back(input[i]);}
+ stream.append(stereo.data(),stereo.size());
+}
 int main() {
  const double start=50e9;
  const int64_t start_id=50000000000;
  float b[480*2]{};
  nexus::StreamingPcm constant;
- {const std::vector<float> samples(48000*180,.4f);constant.append(samples.data(),samples.size());}
+ {const std::vector<float> samples(48000*180,.4f);append_mono(constant,samples.data(),samples.size());}
  // Startup halfway through a 10 ms callback: exact silence, then fade-in.
  nexus::ContinuousSongRenderer crossing(constant,start_id,1.0);
  crossing.render(b,480,2,start-5e6,true);
@@ -29,7 +34,7 @@ int main() {
  {
   std::vector<float> ramp(48000*3);
   for(size_t i=0;i<ramp.size();++i)ramp[i]=static_cast<float>(i)/static_cast<float>(ramp.size());
-  nexus::StreamingPcm ramp_stream;ramp_stream.append(ramp.data(),ramp.size());
+  nexus::StreamingPcm ramp_stream;append_mono(ramp_stream,ramp.data(),ramp.size());
   nexus::ContinuousSongRenderer mid(ramp_stream,start_id,1.0);
   mid.set_start_position(48000);
   mid.render(b,480,2,start-20e6,true);
@@ -118,7 +123,7 @@ int main() {
  // not repeated blocks/large jumps; correction disabled in ideal clock conditions.
  std::vector<float> ramp(48000*4);
  for(size_t i=0;i<ramp.size();++i)ramp[i]=static_cast<float>(i)/static_cast<float>(ramp.size());
- nexus::StreamingPcm ramp_stream;ramp_stream.append(ramp.data(),ramp.size());
+ nexus::StreamingPcm ramp_stream;append_mono(ramp_stream,ramp.data(),ramp.size());
  nexus::ContinuousSongRenderer ideal(ramp_stream,start_id,1.0);
  for(int block=0;block<200;++block){
   ideal.render(b,480,2,start+block*10e6,true);
@@ -127,6 +132,34 @@ int main() {
    require(near(b[0],(frame0/ramp.size()),.00005),"ideal clock PCM position must match source");
    require(near(b[0],b[1],1e-7),"stereo duplication matches");
   }
+ }
+ // Distinct channels must retain their identity under fractional correction,
+ // a mid-song start and a timing jump; both use the same frame cursor.
+ {
+  std::vector<float> stereo(48000*4*2);
+  for(size_t frame=0;frame<stereo.size()/2;++frame){
+   stereo[2*frame]=0.2f+static_cast<float>(frame)/1000000.0f;
+   stereo[2*frame+1]=-stereo[2*frame];
+  }
+  nexus::StreamingPcm pcm;pcm.append(stereo.data(),stereo.size());
+  require(pcm.size()==48000*4,"stereo sample count is measured in frames");
+  nexus::ContinuousSongRenderer stereo_song(pcm,start_id,1.0);
+  stereo_song.set_start_position(48000);
+  for(int block=0;block<90;++block){
+   const double jitter=(block>4&&block<20)?2e6:0;
+   stereo_song.render(b,480,2,start+block*10e6+jitter,true);
+   for(int f=0;f<480;++f)require(near(b[2*f],-b[2*f+1],1e-6),"stereo channels follow same frame and envelope");
+  }
+  require(b[0]>.25f && b[1]<-.25f,"left and right remain distinct after correction");
+  stereo_song.retime(start_id+100000000);
+  for(int block=90;block<140;++block){
+   stereo_song.render(b,480,2,start+block*10e6,true);
+   for(int f=0;f<480;++f)require(near(b[2*f],-b[2*f+1],1e-6),"stereo channels stay aligned through mute and recovery");
+  }
+  require(stereo_song.stats().gate_mutes>0 && !stereo_song.stats().muted,"stereo timing jump recovers");
+  float mono[480]{};nexus::ContinuousSongRenderer mono_output(pcm,start_id,1.0);
+  mono_output.render(mono,480,1,start,true);
+  require(near(mono[479],0,1e-6),"mono output mixes left and right");
  }
  // Fault detection must run even when compiled with -DNDEBUG.
  require(ideal.stats().corrections==0,"perfect clock should require zero correction");

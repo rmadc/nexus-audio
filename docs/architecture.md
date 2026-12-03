@@ -32,7 +32,27 @@ dashboard. HOME sends no audio.
 
 **Each client** fetches and buffers the audio itself, estimates the clock
 server's monotonic time, and corrects its own playback with a local
-phase-locked loop (PLL).
+phase-locked loop (PLL). Any selected speaker can confirm playback; HOME uses one fresh observation at
+a time for its group position and switches when reports go stale. All speakers
+remain independent clock-synchronized peers. The decoder produces 48 kHz stereo float
+PCM; the renderer preserves left and right with one shared timing cursor. For a
+mono output device it averages the channels; for outputs with more than two
+channels it writes front left and right and leaves other channels silent.
+
+For an available HTTP song-store file, the adapter marks the store URL and the
+renderer lets FFmpeg read it directly, restricted to HTTP and TCP. YouTube
+tracks retain the yt-dlp -> FFmpeg pipeline. If a direct store read fails
+before producing PCM, the renderer retries using that track's YouTube ID.
+Other store URL schemes continue to use the original yt-dlp path.
+
+The deployed client launchers enable `NEXUS_PERSISTENT_RENDERER=1`, which
+keeps one renderer and output device open across tracks. It loads the next
+track on a worker while the current track plays, and sends silence during
+gaps. After a pause or stop it closes the renderer after five minutes idle.
+On Linux this holds the exclusive ALSA device during that period. The older
+per-track path remains available when the variable is unset; real playback and
+cross-speaker synchronization must be checked after deployment.
+
 
 ## Rules
 
@@ -51,13 +71,16 @@ phase-locked loop (PLL).
 
 ## Playback start today
 
-1. HOME sends `prepare` to every selected client. Each one prebuffers.
-2. HOME reads the clock server's time, adds 0.5 s and sends that one value,
-   plus each speaker's delay, in `startAt`. No client converts it.
-3. The renderer treats it as the moment of the song's first sample. A renderer
-   that gets it late starts at the point the song should have reached.
-4. A speaker that fails a step is stopped; the others start. HOME then tries to
-   bring it into the running song.
+1. HOME prepares selected clients in parallel. Each prebuffers and sets its own
+   volume; a slow or unreachable speaker does not hold the others back.
+2. The first ready speaker establishes the shared HOME clock time, with no
+   added lead. HOME sends its `startAt` immediately, including its fixed delay.
+3. Each remaining speaker gets that same timeline as soon as it is ready. A
+   late speaker starts at the point the song should have reached, so it may
+   miss the beginning rather than delay the group.
+4. A speaker that fails a step is stopped; the others keep playing. HOME then
+   tries to bring it into the running song. A newer playback cancels pending
+   starts so an obsolete song cannot be started afterwards.
 
 **In sync or silent.** Each renderer compares its position with that schedule.
 After about 30 ms beyond 5 ms it fades out, jumps while silent and fades in
@@ -70,6 +93,11 @@ Plain text over UDP. The client sends `NCLK1 <id> <t1>`. The server replies to
 the sender with `NCLK1 <id> <t1> <t2> <t3>`, all times in nanoseconds. The
 renderer accepts a reply only from the IPv4 address and port it sent to. The
 protocol has no authentication; use it on a trusted LAN only.
+On a cold start the renderer collects ten accepted exchanges back-to-back,
+briefly backing off after failures, then returns to its normal 200 ms cadence.
+The initial burst estimates offset only; it waits for at least one second of
+selected observations before estimating clock drift, avoiding a noisy slope
+from a very short sample span. The usual freshness and uncertainty gates apply.
 
 ## Removed Chromium backend
 
@@ -110,6 +138,9 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
 | `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
+| `home/group-reporting.mjs` | Chooses a fresh speaker observation for the group position |
+| `home/listening-tracker.mjs` | Tracks group listening time across pauses and seeks |
+| `home/play-outbox.mjs` | Persists completed listening events and retries delivery to the store |
 | `home/ui/index.html` | Dashboard page |
 | `home/ui/app.js` | Dashboard behavior |
 | `home/ui/style.css` | Dashboard styles |
@@ -136,10 +167,15 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/pipe_link.hpp` | Moves protocol lines on separate read and write threads |
 | `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
 | `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
+| `client/renderer/include/nexus/persistent_session.hpp` | Track switching and silence for the experimental persistent output |
+| `client/renderer/include/nexus/store_source.hpp` | Identifies direct store reads and their YouTube fallback |
+| `client/renderer/include/nexus/async_track_loader.hpp` | Persistent-renderer track loading on an owning worker |
 | `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
 | `client/renderer/include/nexus/sync.hpp` | Clock math: estimates the offset and rate between local and clock server time, and converts to it |
 | `client/renderer/include/nexus/failure_log.hpp` | Failure file that survives a restart |
+| `client/renderer/include/nexus/utc_stamp.hpp` | UTC time as ISO 8601 with milliseconds and `Z`, the stamp every log line uses |
+| `client/renderer/include/nexus/stamped_log.hpp` | The renderer's own log file: an output stream that stamps each line in UTC |
 | `client/renderer/include/nexus/playback_timeline.hpp` | Used on Windows: compares consumed frames with the audio stream clock |
 | `client/renderer/include/nexus/timeline_confidence.hpp` | Used on Windows: decides whether that comparison can be trusted |
 | `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |

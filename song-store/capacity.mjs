@@ -1,0 +1,26 @@
+import fs from 'node:fs';
+import path from 'node:path';
+export const LIMIT_BYTES=1024**3;
+export function usedBytes(audioDir){return fs.readdirSync(audioDir,{withFileTypes:true}).filter(x=>x.isFile()).reduce((n,x)=>n+fs.statSync(path.join(audioDir,x.name)).size,0);}
+export function lockWriter(dir){
+ const file=path.join(dir,'.writer-lock');const fd=fs.openSync(file,'wx');fs.writeFileSync(fd,String(process.pid));fs.closeSync(fd);
+ return ()=>{try{fs.unlinkSync(file);}catch(e){if(e.code!=='ENOENT')throw e;}};
+}
+// Prefer recently played and frequently played songs. Never delete metadata or
+// history; a missing file is a cache miss and may be downloaded again later.
+export function makeRoom({db,audioDir,protectedIds,needed,used,limit=LIMIT_BYTES,now=Date.now()}){
+ if(used+needed<=limit)return used;
+ const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
+ FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id GROUP BY s.video_id`).all();
+ const candidates=rows.filter(row=>!protectedIds.has(row.video_id)).map(row=>{
+  const age=Math.max(0,now-(Date.parse(row.last_played||row.added_at)||now));
+  return {...row,score:age/(1+Math.log2(1+row.plays))};
+ }).sort((a,b)=>b.score-a.score||a.video_id.localeCompare(b.video_id));
+ for(const row of candidates){
+  if(used+needed<=limit)break;
+  const file=path.join(audioDir,row.filename);
+  try{const size=fs.statSync(file).size;fs.unlinkSync(file);used=Math.max(0,used-size);}catch(e){if(e.code!=='ENOENT')throw e;}
+ }
+ if(used+needed>limit)throw Error('Song store is full; remaining files are protected or untracked');
+ return used;
+}
