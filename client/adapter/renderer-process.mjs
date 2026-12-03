@@ -61,7 +61,8 @@ export class RendererProcess {
    this.listeners.add(look);look();
   });
  }
- kill(){this.requested=true;if(this.alive)this.child.kill();}
+ // Forced on every system: a renderer that hangs must not keep playing.
+ kill(){this.requested=true;if(this.alive)this.child.kill('SIGKILL');}
  // Ends it: asked first, killed if it does not go. Its job object ends yt-dlp and ffmpeg.
  async quit(timeoutMs=1000){
   this.requested=true;if(!this.alive)return;

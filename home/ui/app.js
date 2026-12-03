@@ -154,9 +154,8 @@ function renderClients(data){
  }
 }
 
-// NEXUS_METADATA_V4_2: the artwork URL needs only the ID, whereas title and
-// artist often arrive later from the player. Use one bounded independent
-// oEmbed lookup for public tracks if HOME has no metadata.
+// NEXUS_METADATA_V4_2: the artwork URL needs only the ID. Title and artist come
+// from one bounded oEmbed lookup for public tracks.
 const trackMetaCache=new Map();
 const trackMetaInFlight=new Set();
 let currentTrackId='';
@@ -183,12 +182,10 @@ function requestTrackMetadata(id){
 }
 function renderTrackInfo(playback){
  const id=playback?.videoId||'';currentTrackId=id;
- const name=typeof playback?.title==='string'?playback.title.trim():'';
- const nativeArtist=typeof playback?.artist==='string'?playback.artist.trim():'';
- if(id&&!name)requestTrackMetadata(id);
+ if(id)requestTrackMetadata(id);
  const fallback=trackMetaCache.get(id);
- const title=name||fallback?.title||(id?(fallback?'Track details unavailable':'Loading track details…'):'No track');
- const artist=nativeArtist||fallback?.artist||'';
+ const title=fallback?.title||(id?(fallback?'Track details unavailable':'Loading track details…'):'No track');
+ const artist=fallback?.artist||'';
  const titleNode=$('track');
  if(titleNode.textContent!==title)titleNode.textContent=title;
  titleNode.title=id||'';
@@ -342,7 +339,8 @@ setInterval(async()=>{if(document.hidden||scopePolling||!$('scope-show').checked
  try{const r=await fetch('/api/state',{cache:'no-store',signal:AbortSignal.timeout(2200)});if(r.ok)render(await r.json());}catch{}finally{scopePolling=false;}
 },1000);
 
-// Events from HOME, the clock and the speakers: one column each, newest on top.
+// Events from HOME, the clock and the speakers, newest on top. HOME and each speaker
+// have a column. The clock logs little, so it is the last part of the HOME column.
 const logEvents=[],logColumns=new Map(),LOG_ROWS=200;
 let logAfter=0,logBoot=null,logProblemsOnly=false,logPolling=false,logLoaded=false;
 const logTime=at=>{const d=new Date(at),p=(n,w=2)=>String(n).padStart(w,'0');return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}.${Math.floor(d.getMilliseconds()/100)}`;};
@@ -350,11 +348,11 @@ const logShows=e=>!logProblemsOnly||e.level!=='info';
 function logElement(tag,className,text=''){const node=document.createElement(tag);node.className=className;node.textContent=text;return node;}
 function logColumn(source){
  let column=logColumns.get(source);if(column)return column;
- const box=logElement('div','log-column'),list=logElement('div','log-list');
+ const box=source==='CLOCK'?logColumn('HOME').box:logElement('div','log-column'),list=logElement('div','log-list');
  list.tabIndex=0;list.setAttribute('aria-label',`${source} events`);
  box.append(logElement('h3','log-source',source),list);
- $('log-columns').append(box);
- column={list};logColumns.set(source,column);
+ if(source!=='CLOCK')$('log-columns').append(box);
+ column={box,list};logColumns.set(source,column);
  for(const e of logEvents)if(e.source===source&&logShows(e))logPrepend(column,e);
  return column;
 }
@@ -368,7 +366,7 @@ function logPrepend(column,e,isNew=false){
  if(!following)list.scrollTop+=list.scrollHeight-height;
 }
 function addLogEvents(events,isNew=false){
- for(const source of ['CLOCK','HOME',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
+ for(const source of ['HOME','CLOCK',...(latestDiagnostics?.clients||[]).map(c=>c.id)])logColumn(source);
  for(const e of events){
   const column=logColumn(e.source);
   logEvents.push(e);

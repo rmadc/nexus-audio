@@ -174,12 +174,4 @@ public:
  LiveClockSnapshot snapshot() const {std::lock_guard<std::mutex> guard(mu_);return snap_;}
 };
 inline bool usable(const LiveClockSnapshot &s,int64_t now,int64_t max_age_ns=3'000'000'000LL){return s.ready && now>=s.updated_ns && now-s.updated_ns<max_age_ns && s.map.uncertainty_ns<10'000'000;}
-inline double pulse_at_home_ns(double home_ns,double sample_rate=48000,double amplitude=0.02){
- if(!std::isfinite(home_ns)||!std::isfinite(sample_rate)||sample_rate<=0)return 0;
- // HOME-monotonic epoch provides a common one-second pulse grid for all receivers.
- double t=std::fmod(home_ns,1e9);if(t<0)t+=1e9;
- if(t>=40e6)return 0;
- double phase=t*1e-9;
- return amplitude*std::sin(3.141592653589793*t/40e6)*std::sin(6.283185307179586*880.0*phase);
-}
 }

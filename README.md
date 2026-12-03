@@ -19,7 +19,7 @@ Limits of this release:
   pinned). The PC that deploys needs PowerShell 7, CMake and the MSVC build
   tools.
 - **One network is built in.** Addresses and client IDs are in
-  `client/windows/client-config.json` and `home/home-config.example.json`.
+  `client/client-config.json` and `home/home-config.example.json`.
 - **Rollback** was not run on a speaker, and not across the current adapter and
   renderer design. A reboot of the Linux host is untested.
 - **Not confirmed on speakers:** automatic next song, speakers stopping after
@@ -27,8 +27,7 @@ Limits of this release:
   speaker from the dashboard.
 - Source only: no built files are attached.
 
-Read [known issues](docs/known-issues.md) for details. Its older entries describe
-earlier states.
+Read [known issues](docs/known-issues.md) for details and historical evidence.
 
 ## Components
 
@@ -36,8 +35,10 @@ earlier states.
 |---|---|---|---|
 | HOME | [`home/`](home/) | Linux host, Docker | Phone pairing, queue, playback state, dashboard, tells speakers what to play and when |
 | Clock server | [`clock/`](clock/) | Linux host, Docker | Gives all speakers one time reference (`NCLK1` over UDP) |
-| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | `agent/`: receives commands and controls playback. Installs and configures the speaker |
-| Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. Output today: WASAPI |
+| Windows client | [`client/windows/`](client/windows/) | Each speaker PC, natively | Windows launcher and install scripts. Shared settings are in [`client/client-config.json`](client/client-config.json) |
+| Adapter | [`client/adapter/`](client/adapter/) | Each speaker PC, natively | Receives commands from HOME and controls the renderer. Windows and Linux |
+| Renderer | [`client/renderer/`](client/renderer/) | Each speaker PC, natively | Plays audio and keeps it in sync. WASAPI on Windows, ALSA on Linux |
+| Linux client | [`client/linux/`](client/linux/) | A NixOS speaker, natively | Package, start script and installer. Installed on one laptop from branch `linux-client`; judged in sync by ear, not measured ([operations](docs/operations.md#linux-speaker), [settings](docs/raptop-nixos.md)) |
 
 ## Check the code
 
@@ -56,6 +57,7 @@ pwsh scripts/check.ps1 -Only node,renderer
 
 | Check | What it covers |
 |---|---|
+| `docs` | Each source file in `home/` and the shared renderer headers has a row in [Code layout](docs/architecture.md#code-layout), and each row has a file |
 | `node` | HOME syntax check; Node tests with mocked clients |
 | `renderer` | Windows build of the renderer and its C++ tests |
 | `clock` | Docker build of the clock server |

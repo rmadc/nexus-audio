@@ -12,14 +12,14 @@
       | HTTP commands (TCP 32129)    | NCLK1 over UDP 48790
       | observations (TCP 32127) ^   |
       v                          |   |
- +------------- each Windows speaker PC ------------+
+ +------------- each speaker, Windows or Linux -----+
  |  adapter (Node) <-> renderer over its pipes      |
- |        -> renderer (C++, WASAPI) ----------------+
+ |        -> renderer (C++, WASAPI or ALSA) --------+
  |             <- yt-dlp + ffmpeg (audio source)    |
  +--------------------------------------------------+
 ```
 
-HOME and the clock server run on the Linux host. The speaker PCs run the client
+HOME and the clock server run on the Linux host. The speakers run the client
 scripts and the renderer from this repository. See [operations](operations.md).
 
 ## Who is responsible for what
@@ -43,9 +43,9 @@ phase-locked loop (PLL).
 3. **Monotonic time is local to the clock server's machine.** Clients learn the
    mapping over `NCLK1`. A host restart invalidates old values.
 4. **Unsupported commands fail.** They never report success.
-5. **The native client core stays platform independent.** WASAPI is the current
-   output. An ALSA output is [planned](roadmap.md). The Linux host is not a
-   speaker.
+5. **The native client core stays platform independent.** The outputs are WASAPI
+   on Windows and [ALSA](roadmap.md) on Linux. `octopi`, the HOME and clock
+   host, is not a speaker; `raptop` is a separate Linux speaker.
 6. **Every speaker is a native client.** HOME refuses one that does not declare
    itself so.
 
@@ -60,9 +60,9 @@ phase-locked loop (PLL).
    bring it into the running song.
 
 **In sync or silent.** Each renderer compares its position with that schedule.
-Beyond 5 ms it fades out, jumps while silent and fades in after 200 ms within
-the limit. It also mutes after 2 s without a usable clock. This covers what the
-software can measure, not fixed delays in sound devices.
+After about 30 ms beyond 5 ms it fades out, jumps while silent and fades in
+after 200 ms within the limit. It also mutes after 2 s without a usable clock.
+This covers what the software can measure, not fixed delays in sound devices.
 
 ## Clock protocol
 
@@ -77,8 +77,73 @@ The first version played through a Chromium player, with HOME correcting
 playback rate and position. The user found its sync loose, inconsistent and
 sometimes drifting. The cause was not measured. The native client replaced it.
 Its code was removed from HOME after v0.1.0; Git has it. Chromium could return
-later as an optional backend. The adapter still answers `/clock`, which only that
-code used.
+later as an optional backend.
+
+## Client layout
+
+| Folder | Contents |
+|---|---|
+| `client/adapter/` | The adapter, the same on every system. One table holds what differs |
+| `client/renderer/include/nexus/` | Everything the renderers share: command line, clock, sync, commands, stream start, telemetry, failure log |
+| `client/renderer/windows/`, `client/renderer/linux/` | Per system: the main program, its audio output (`wasapi_output.hpp`, `alsa_output.hpp`), `stream_decoder.hpp` (runs `yt-dlp` and `ffmpeg`) and `pipe_io.hpp` (moves the protocol's bytes). Windows also has `queue_estimate.hpp`, which says when a queued block is heard; ALSA reports that itself |
+| `client/windows/`, `client/linux/` | Per system: the launcher and the installer that runs on the speaker. Linux also has `runtime.nix`, which builds the renderer and collects what it runs with |
+| `client/client-config.json` | Addresses, client IDs and the pinned `yt-dlp` for each system |
+
+Code that behaves the same on both systems goes in the shared folders.
+
+## Code layout
+
+One row for each source file in `home/` and `client/renderer/include/nexus/`.
+`pwsh scripts/check.ps1 -Only docs` fails when a file has no row or a row has no
+file. It does not check descriptions, so update a row when a file's job changes.
+
+### HOME
+
+| File | Owns |
+|---|---|
+| `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
+| `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
+| `home/home-backends.mjs` | Checks what a speaker adapter can do before a command is sent |
+| `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
+| `home/dispatch-queue.mjs` | Runs playback commands one at a time |
+| `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
+| `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
+| `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
+| `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
+| `home/ui/index.html` | Dashboard page |
+| `home/ui/app.js` | Dashboard behavior |
+| `home/ui/style.css` | Dashboard styles |
+
+Main parts of `home/server.mjs`, by name, to search for:
+
+| Part | Names |
+|---|---|
+| Pairing storage and speaker configuration | `Store`, `validate`, `selectedClients`, `leaderClient` |
+| Per-speaker volume, delay changes, next-song loading | `clientVolume`, `sendVolume`, `scheduleRetime`, `schedulePreload` |
+| Commands to speakers and their failures | `apiClient`, `queueDispatch`, `partial`, `groupFailure`, `retryStop` |
+| Playback state and start | `playback`, `currentPosition`, `state`, `emit`, `startPlayback`, `restartAt` |
+| Phone side (`yt-cast-receiver`) | `HomePlayer`, `HomePlaylistRequestHandler`, `receiver`, `pairing` |
+| Automatic next song | `naturalAdvance` |
+| HTTP routes, including speaker reports (`/api/observation`) and settings (`/api/clients`) | `server` |
+| Bringing a missing speaker into the running song | `keepGroupComplete` |
+
+### Shared renderer headers
+
+| File | Owns |
+|---|---|
+| `client/renderer/include/nexus/renderer_args.hpp` | The renderer's command line |
+| `client/renderer/include/nexus/pipe_protocol.hpp` | Format of the control protocol: parses commands, builds replies |
+| `client/renderer/include/nexus/pipe_link.hpp` | Moves protocol lines on separate read and write threads |
+| `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
+| `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
+| `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
+| `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
+| `client/renderer/include/nexus/sync.hpp` | Clock math: estimates the offset and rate between local and clock server time, and converts to it |
+| `client/renderer/include/nexus/failure_log.hpp` | Failure file that survives a restart |
+| `client/renderer/include/nexus/playback_timeline.hpp` | Used on Windows: compares consumed frames with the audio stream clock |
+| `client/renderer/include/nexus/timeline_confidence.hpp` | Used on Windows: decides whether that comparison can be trusted |
+| `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |
+| `client/renderer/include/nexus/timestamp_alignment.hpp` | Used on Windows: measures how old each stream clock reading is. The queue scheduler needs this to use the finer estimate |
 
 ## Adapter and renderer
 
@@ -92,9 +157,10 @@ seek. Each line on the pipes is one JSON object. Large times travel as strings.
   `error`. Only telemetry may be dropped. Its own threads read and write, so
   the audio thread never waits for the adapter.
 - The renderer ends when its input closes, so audio stops if the adapter dies.
-  `yt-dlp` and `ffmpeg` are in a job object that ends with the renderer.
+  On Windows, `yt-dlp` and `ffmpeg` run in a job object; on Linux, child
+  processes use parent-death signals and process groups for cleanup.
 - The adapter kills a renderer that does not answer a command, or whose audio
-  frames stop advancing for 5 s. It stops audio itself after 15 s of playing
-  without hearing from HOME.
+  frames stop advancing for 5 s. With observation forwarding configured, it
+  stops audio after 15 s of playing without hearing from HOME.
 - `stop` does not wait behind a running prepare; it ends it.
 

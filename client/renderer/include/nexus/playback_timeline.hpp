@@ -6,11 +6,6 @@
 #include <vector>
 
 namespace nexus {
-// Signed distance to the nearest periodic HOME-grid boundary. Diagnostic only.
-inline double signed_phase_ms(double home_ns, double period_ns) {
- if (!std::isfinite(home_ns) || !std::isfinite(period_ns) || period_ns<=0) return NAN;
- return std::remainder(home_ns,period_ns)/1e6;
-}
 struct TimelineStats {
  bool ready=false;
  double offset_frames=0, jitter_rms_frames=0;
@@ -58,7 +53,7 @@ public:
     ++outliers_;
     // A coherent new offset is different from isolated timing spikes. Gather
     // only consecutive observations around one candidate center; never blend
-    // these into the trusted model while the experimental scheduler is running.
+    // these into the trusted model while the queue scheduler is running.
     if(!shift_candidates_.empty()) {
      std::vector<double> candidates(shift_candidates_.begin(),shift_candidates_.end());
      const double candidate_center=median(candidates);

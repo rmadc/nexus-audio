@@ -1,6 +1,7 @@
 import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
+import {createReceiverStatus} from './receiver-status.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -47,8 +48,7 @@ function validate(body){
 let config;
 try{const previous=JSON.parse(await readFile(configFile,'utf8'));
   config=validate(previous);}catch(e){if(e.code!=='ENOENT')throw e;config={clients:[]};}
-let code=null,err=null,connected=0,seq=0;
-const clientHealth={};
+let connected=0,seq=0;
 const clientTiming={};
 // Keep a stable reference during joins. Choosing the first checkbox afresh on each
 // registration would reinterpret offsets when a previously disabled client rejoins.
@@ -141,7 +141,7 @@ async function apiClient(c,action,args={}) {
 }
 function apiClientRaw(c,action,args={}) {
   const started=Date.now();
-  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);clientHealth[c.id]={ok:true,at:Date.now()};eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;}).catch(e=>{eventLog.add(c.id,`${action} failed after ${Date.now()-started} ms: ${e.message}`,'error');clientHealth[c.id]={ok:false,error:String(e.message),at:Date.now()};throw e;});
+  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;}).catch(e=>{eventLog.add(c.id,`${action} failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;});
 }
 const dispatchQueue=createDispatchQueue();
 function queueDispatch(action,args={}) {
@@ -196,14 +196,14 @@ function queueDispatch(action,args={}) {
   });
 }
 
-let playback={videoId:null,title:'',artist:'',queuePosition:null,position:0,duration:0,paused:true,volume:{level:100,muted:false},updatedAt:Date.now(),observedAt:Date.now(),epoch:Date.now()};
+let playback={videoId:null,queuePosition:null,position:0,duration:0,paused:true,volume:{level:100,muted:false},updatedAt:Date.now(),observedAt:Date.now(),epoch:Date.now()};
 function currentPosition(){
   let position=playback.position;
   // While a start is pending nothing is audible yet, so the position stands still.
   if(!playback.paused&&!playback.starting&&playback.observedAt)position+=Math.max(0,(Date.now()-playback.observedAt)/1000);
   return playback.duration>0?Math.min(playback.duration,position):Math.max(0,position);
 }
-const recent=[],subscribers=new Set();
+const subscribers=new Set();
 // Lightweight diagnostic snapshot. No intervals, disk writes or chart history on HOME.
 function syncSnapshot(now=Date.now()){
  const measurements={};
@@ -219,9 +219,9 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,leader:leaderClient()?.id,measurements};
 }
-function state(){return {ok:true,kind:'HOME v2 standalone Windows playback trial',pairingCode:code,phoneCount:connected,error:err,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,recent,clientHealth,clientTiming,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
-  ++seq;recent.unshift({type,at:new Date().toISOString(),...data});recent.length=Math.min(recent.length,25);
+  ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
   for(const res of subscribers)try{res.write(payload);}catch{subscribers.delete(res);}
   if(type!=='pairing-ready'){
@@ -273,7 +273,7 @@ class HomePlayer extends Player {
   pendingSong(){const next=this.requested;return next&&this.queue.current?.id===next.id&&playback.videoId!==next.id?next:null;}
   async doPlay(video,position){
     const callbackAt=Date.now();
-    playback={...playback,videoId:video.id,title:'',artist:'',queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
+    playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestLeaderPlaying=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
     eventLog.add('HOME','phone asked to play');
@@ -356,20 +356,13 @@ async function naturalAdvance(sourceVideoId,eventName){
   }
   finally{naturalAdvanceInFlight=false;}
 }
-receiver.on('error',e=>{err=e.message;emit('error',{error:err});});
-receiver.on('terminate',e=>{err=e.message;emit('terminated',{error:err});});
 receiver.on('senderConnect',()=>{connected=receiver.connectedSenders.length;emit('sender-connect',{connected});});
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
-pairing.on('response',v=>{code=String(v).replace(/\D/g,'').replace(/(.{3})/g,'$1 ').trim();err=null;emit('pairing-ready');});
-pairing.on('error',e=>{err=e.message;emit('pairing-error',{error:err});});
+const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level)});
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const json=(res,status,obj)=>res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
 async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}return JSON.parse(text);}
-const html=await readFile(new URL('./ui/index.html',root));
-const css=await readFile(new URL('./ui/style.css',root));
-const js=await readFile(new URL('./ui/app.js',root));
-const nexusFavicon=await readFile(new URL('./ui/favicon-heart-32.png',root));
 // NEXUS_TRACK_METADATA_V4_2: independent public metadata lookup; not in playback loop.
 const trackInfoCache=new Map();
 async function getPublicTrackInfo(videoId){
@@ -416,12 +409,7 @@ const server=http.createServer(async(req,res)=>{
       'content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'"}).end(bytes);return;
   }
 
- if(req.method==='GET'&&req.url==='/favicon-heart-32.png'){res.writeHead(200,{'content-type':'image/png','cache-control':'public, max-age=3600'});res.end(nexusFavicon);return;}
-
  try{
-  if(req.method==='GET'&&req.url==='/'){res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'"}).end(html);return;}
-  if(req.method==='GET'&&req.url==='/style.css'){res.writeHead(200,{...headers,'content-type':'text/css'}).end(css);return;}
-  if(req.method==='GET'&&req.url==='/app.js'){res.writeHead(200,{...headers,'content-type':'text/javascript'}).end(js);return;}
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
   if(req.method==='GET'&&/^\/api\/log(\?after=\d+)?$/.test(req.url)){json(res,200,eventLog.since(Number(req.url.split('=')[1]||0)));return;}
   if(req.method==='GET'&&req.url==='/api/events'){
@@ -569,6 +557,6 @@ const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null});
 eventLog.add('HOME','HOME started');
 let closing=false;
-async function shutdown(){if(closing)return;closing=true;pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
+async function shutdown(){if(closing)return;closing=true;receiverStatus.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});
-try{await receiver.start();pairing.start();}catch(e){err=e.message;emit('startup-error',{error:err});}
+await receiverStatus.start();pairing.start();

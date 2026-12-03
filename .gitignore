@@ -17,3 +17,6 @@ home-config.json.tmp
 *.log
 *.bak
 *.before-*
+
+# Editor settings, with paths specific to one PC
+.vscode/

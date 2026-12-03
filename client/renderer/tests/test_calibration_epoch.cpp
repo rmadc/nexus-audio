@@ -3,7 +3,7 @@
 #define NEXUS_CHECK(condition) do { if(!(condition)) { std::cerr << "CHECK FAIL: " << __FILE__ << ":" << __LINE__ << " " << #condition << "\n"; std::exit(1); } } while(0)
 #include "nexus/playback_timeline.hpp"
 #include "nexus/timeline_confidence.hpp"
-#include "nexus/experimental_scheduler.hpp"
+#include "nexus/queue_scheduler.hpp"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -13,7 +13,7 @@ static void sample(nexus::PlaybackTimeline& t,int i,int offset){
 }
 int main(){
  nexus::PlaybackTimeline t;
- nexus::ExperimentalScheduler scheduler(true);
+ nexus::QueueScheduler scheduler;
  for(int i=0;i<140;i++)sample(t,i,1049);
  auto s=t.stats();NEXUS_CHECK(s.ready&&s.calibration_epoch==0);
  auto confidence=nexus::assess_timeline(s,t.predict_consumed(48000+139*480,48000,48000),48000+139*480+1049+576,576);

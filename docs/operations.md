@@ -11,6 +11,7 @@ machines before relying on this document.
 | `octopi` | Linux host: NixOS, Docker. Runs HOME and the clock | Wired, `192.168.1.81` |
 | INTEL | Speaker, development PC, Jenkins lab. Windows 11 Home | Wired, `192.168.1.37` |
 | THINKPAD | Speaker. Windows 11 Pro | Wi-Fi, `192.168.1.38` |
+| `raptop` | Speaker laptop, NixOS. In HOME as `RAPTOP` | Wi-Fi, `192.168.1.43` on 2026-11-30 |
 
 Nexus shares `octopi` with unrelated Docker services. Do not disturb them.
 The old `octopi-buster` nspawn container holds the earlier HOME and clock
@@ -58,7 +59,7 @@ server. It is kept for now.
   then reported ready; no playback was tried after the removal.
 - `ffmpeg` comes from WinGet and must be on the task's `PATH`. `yt-dlp` is the
   unpacked official build pinned by version and checksum in
-  `client/windows/client-config.json`. The install unpacks it under `tools\`
+  `client/client-config.json`. The install unpacks it under `tools\`
   and the adapter puts it first on the renderer's `PATH`. A WinGet `yt-dlp` is
   only the fallback. To update, change the version and checksum, then deploy.
   A newer version can add delays: measure a start after updating.
@@ -67,9 +68,23 @@ server. It is kept for now.
 - Renderer log: `logs\m28-stream-<computername>.log`, overwritten at each new
   song. Failures are kept in `logs\renderer-errors.log`. Adapter output and
   exits are in `logs\m43-adapter.log`.
+- Windows diagnostics deployed to INTEL and THINKPAD at `d620674` on
+  2026-12-03: after a synchronization
+  mute, `logs\audio-incidents.log` retains up to 32 recent loop iterations,
+  including wait, device, rendering and telemetry timings. The background
+  writer appends incidents across songs and truncates old records when the file
+  reaches 1 MiB. `INCIDENT_WRITER active` and `incidentWriteFailures` in the
+  renderer log indicate writer startup and write failures;
+  `incidentDroppedPending` counts snapshots dropped since the last successful
+  queue submission. A wait duration
+  includes time waiting for the audio event and any scheduling delay: it
+  cannot distinguish those causes. Render time includes decoded-buffer lock
+  contention. Both adapters reported ready after installation, and the user
+  reported normal playback on 2026-12-03. No captured incident has yet been
+  checked, and diagnostic overhead has not been measured.
 
 The HOME address, clock host and known client IDs are in
-`client/windows/client-config.json`. Install the current commit, on INTEL:
+`client/client-config.json`. Install the current commit, on INTEL:
 
 ```powershell
 pwsh scripts/deploy-client.ps1 -ClientId INTEL
@@ -91,35 +106,50 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It stops the adapter and any
 running renderer, then restarts the adapter task.
 
-HOME `4a454bd`, without the browser code, was deployed on 2026-11-30. The
-previous release on the host is `cb2ccef`. HOME was healthy and both adapters
-were idle afterwards. The user then reported that all works.
-Later that day HOME `5075afa`, which allows a start with one speaker, was
-deployed; `4a454bd` is now the previous release. The user then reported that
-all works.
+Last recorded Windows install: both speakers at `d620674` on 2026-12-03.
+This is historical, not a current inventory. See the [deployment notes](history-deployments-2026-11-30.md)
+for earlier releases and test limits.
 
-Installed on 2026-11-30: both speakers at `bc3b817`; both adapters reported
-ready. No playback or device change was tried afterwards. The first try, at
-`61400ac`, failed after copying the files and left both adapters stopped.
+## Linux speaker
 
-Installed on 2026-11-29: both speakers at `23987f9` and HOME at `61ecb4b`, with the renderer (silent
-prepares only, no cast; see known issues 4 and 4a). Run the deploy script from
-PowerShell: from Git Bash its `tar` step fails. Earlier at `17e183b`, a muted
-test on each then played, paused and restarted at 100, 30 and 200 s without a
-relaunch: pause took about 0.45 s, a reusing prepare about 0.33 s and `startAt`
-about 0.5 s; INTEL's phase error stayed within 1.1 ms over 26 telemetry lines.
-A first prepare took about 5 s. HOME was not part of this test, and nothing was
-heard. Install and
-rollback were tested earlier on a copy of INTEL's client folder; no rollback was
-run on a speaker, and rollback of the renderer is untested. Observations from both speakers
-reach the new HOME during playback, but its sync monitor cannot use them (known
-issue 3b).
+The last recorded `raptop` install was `f55c0fb`, on 2026-11-30. After the install,
+`nexus-adapter` was active, and `/preflight` from INTEL reported the renderer,
+`yt-dlp`, FFmpeg and the audio device as ready. Rollback of this install has not
+been run.
+
+It was added to HOME on 2026-11-30 while music was playing. It joined that song
+and followed a later song change. The user accepted the volume with `Master` at
+75%; `Master` is the first thing to check if `raptop` is very quiet. Its renderer
+logs showed no underrun and no gate mute in 37 telemetry lines. The user judged
+it in sync by ear with `RAPTOP` at delay 0, `INTEL` at 20 ms and `THINKPAD` at 0.
+That was a short listen; it was not measured.
+
+```powershell
+pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
+```
+
+The script builds a release from the commit, with the pinned `yt-dlp`. On the
+speaker, `apply-client.sh` checks the hashes, builds and tests the renderer with
+Nix from that machine's nixpkgs, installs into `~/nexus-client` and restarts the
+`nexus-adapter` service. `installed.json` records the commit, hashes, Nix store
+path and nixpkgs version. Add `-Rollback` to restore the previous install. The
+service and other system settings come from [NixOS settings](raptop-nixos.md).
+Without the service, an install only copies files. The adapter logs to the
+journal (`journalctl -u nexus-adapter`); renderer logs are in
+`~/nexus-client/logs/`. Old releases and backups are not removed.
 
 ## HOME
 
 Deployed from this repository to `octopi` as the container `nexus-audio-home-1`:
 host networking, restarts unless stopped. The dashboard, with the TV code for
 phone pairing, is at `http://192.168.1.81:32127/`.
+
+On 2026-12-03 HOME `a147739` deployed healthy. `/`, `/app.js` and `/style.css`
+returned HTTP 200; `/api/state` reported a pairing code present, no error and
+the three configured clients. Playback and outage recovery were not tested.
+The previous HOME release retained by the deployment was `351cdb4`. Its event
+log was saved on the host under `~/nexus-audio/event-log-backups/` before the
+restart; keep those logs out of the repository.
 
 ```powershell
 pwsh scripts/deploy.ps1 -Service home -Target octoprint
@@ -128,7 +158,8 @@ pwsh scripts/deploy.ps1 -Service home -Target octoprint
 The volume `nexus-audio_home-data` (`/data`) holds the pairing state and
 `home-config.json`. The first deploy copies
 `home/home-config.example.json` into an empty volume. Later deploys leave the
-file alone, so change clients in the dashboard. Removing the volume unpairs HOME.
+file alone. The dashboard can change settings of existing clients, but cannot add,
+remove or re-address them in the checked source. Removing the volume unpairs HOME.
 Pairing state from older installations was not copied.
 
 HOME's saved screen and device IDs stayed the same across a container restart
@@ -145,8 +176,8 @@ Checked on 2026-11-29: clean build, healthy with a pairing code, no error,
 both adapters answered the container on 32129. About 75 MiB of memory when idle.
 The other containers kept their IDs and start times. The phone then paired with
 a TV code. The [first cast](measurements/2026-11-29-first-cast-home-container.md)
-started on both speakers with bad sync. Good playback and a host reboot are not
-verified.
+started on both speakers with bad sync. Later playback was accepted by ear (see
+the deployment notes); host reboot recovery was not verified.
 
 Stop, on `octopi`: `docker stop nexus-audio-home-1`.
 
@@ -158,10 +189,12 @@ it together with the container:
 node "$HOME\Code\multiroom_cleanup\nexus-native-sync-m51\start-isolated-home.mjs" "$HOME\Code\multiroom_cleanup\nexus-home-isolated-m51" --native
 ```
 
-The dashboard's **Events** list shows what HOME saw, one column per source, newest on top: phone
+The dashboard's **Events** list shows what HOME saw, newest on top, with one column for HOME and
+one per speaker. The clock entries are the last part of the HOME column. It shows phone
 actions, each command to a speaker with its duration, speaker state changes,
 slow or missing replies, and whether the clock server answers. HOME asks each
-selected speaker for `/status` and sends the clock server one request every 3 s.
+selected speaker for `/status` every 3 s. When `NEXUS_CLOCK_PROBE` is set, it
+also sends a clock request at that interval; slow rounds do not overlap.
 That adds a little load on the speakers, also during playback. The clock entries
 are HOME's view; the clock server logs no requests. The list is kept in memory
 (200 events per source), so a HOME restart clears it. It is also at `/api/log`.
@@ -185,14 +218,14 @@ and copies it to `~/nexus-audio/releases/<service>/<commit>/` with `COMMIT` and
 `FILES.sha256`. It checks the hashes on the host, restarts only that service and
 adds a line to `~/nexus-audio/deployments.log`. It then deletes that service's
 older release folders and images, keeping the two newest commits in that log
-(`scripts/prune-releases.sh`). Volumes and other containers are not touched. The
-clock still runs from the older layout `releases/<commit>/`, which this does not
-remove. Do not edit files on the host.
+(`scripts/prune-releases.sh`). Volumes and other containers are not touched.
+The older clock release layout `releases/<commit>/` is not removed by this
+cleanup. Do not edit files on the host.
 To roll back, check out an earlier commit that contains the script and run it
 again.
 
-The running clock was deployed by the earlier `deploy-clock.ps1`, so its release
-is in `~/nexus-audio/releases/<commit>/`.
+At the last recorded check the clock had been deployed by the earlier
+`deploy-clock.ps1`, with its release in `~/nexus-audio/releases/<commit>/`.
 
 Status and stop, on `octopi`:
 

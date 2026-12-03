@@ -15,7 +15,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = 'client/windows/agent', 'client/renderer', 'client/windows/apply-client.ps1', 'client/windows/client-config.json'
+$paths = 'client/adapter', 'client/renderer', 'client/windows', 'client/client-config.json'
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -37,14 +37,18 @@ foreach ($old in $release, $source) { if (Test-Path $old) { Remove-Item -Literal
 New-Item -ItemType Directory -Path $release, $source -Force | Out-Null
 git -C $root archive --format=tar --output=$archive $commit -- $paths
 Assert-Success 'git archive'
-tar -xf $archive -C $source
+# Under Git Bash, tar is GNU tar. It reads "C:" as a host and "\" as an escape,
+# so unpack from inside the folder and name the archive with a relative path.
+Push-Location $source
+tar -xf (Resolve-Path -Relative $archive).Replace('\', '/')
+Pop-Location
 Assert-Success 'tar'
 $windows = Join-Path $source 'client/windows'
-$config = Get-Content (Join-Path $windows 'client-config.json') -Raw | ConvertFrom-Json
-if ($ClientId -cnotin $config.clientIds) { throw "Unknown client ID. Known: $($config.clientIds -join ', ')" }
-Get-ChildItem (Join-Path $windows 'agent') -File | Where-Object Name -notlike '*install*' |
+$config = Get-Content (Join-Path $source 'client/client-config.json') -Raw | ConvertFrom-Json
+if ($ClientId -cnotin $config.clients.windows) { throw "Unknown Windows client ID. Known: $($config.clients.windows -join ', ')" }
+Get-ChildItem $windows -File | Where-Object Name -notlike '*install*' |
   Copy-Item -Destination $release
-Copy-Item (Join-Path $windows 'apply-client.ps1') $release
+Get-ChildItem (Join-Path $source 'client/adapter') -File | Copy-Item -Destination $release
 # Build the renderer from the committed source, outside the working tree.
 $build = Join-Path $source 'renderer-build'
 cmake -S (Join-Path $source 'client/renderer') -B $build -A x64 | Out-Null
@@ -56,15 +60,15 @@ Remove-Item -LiteralPath $archive, $source -Recurse -Force
 
 # The pinned yt-dlp, from its official release. The unpacked build starts faster
 # than the single-file one. Its checksum is committed, and checked on every use.
-$ytName = "yt-dlp_win-$($config.ytDlp.version).zip"
+$ytName = "yt-dlp_win-$($config.ytDlp.windows.version).zip"
 $cached = Join-Path $root "release/cache/$ytName"
 if (!(Test-Path -LiteralPath $cached)) {
   New-Item -ItemType Directory -Path (Split-Path $cached) -Force | Out-Null
-  Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($config.ytDlp.version)/yt-dlp_win.zip" -OutFile $cached
+  Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($config.ytDlp.windows.version)/yt-dlp_win.zip" -OutFile $cached
 }
-if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $config.ytDlp.sha256) {
+if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $config.ytDlp.windows.sha256) {
   Remove-Item -LiteralPath $cached
-  throw "yt-dlp $($config.ytDlp.version) does not match its committed checksum"
+  throw "yt-dlp $($config.ytDlp.windows.version) does not match its committed checksum"
 }
 Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp_win.zip')
 

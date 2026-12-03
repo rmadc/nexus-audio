@@ -13,9 +13,10 @@ static void require(bool ok, const char* what) {
 static bool near(double a,double b,double tolerance=1e-5) {return std::abs(a-b)<=tolerance;}
 int main() {
  const double start=50e9;
- const int64_t start_id=10;
+ const int64_t start_id=50000000000;
  float b[480*2]{};
- std::vector<float> constant(48000*180,.4f);
+ nexus::StreamingPcm constant;
+ {const std::vector<float> samples(48000*180,.4f);constant.append(samples.data(),samples.size());}
  // Startup halfway through a 10 ms callback: exact silence, then fade-in.
  nexus::ContinuousSongRenderer crossing(constant,start_id,1.0);
  crossing.render(b,480,2,start-5e6,true);
@@ -28,7 +29,8 @@ int main() {
  {
   std::vector<float> ramp(48000*3);
   for(size_t i=0;i<ramp.size();++i)ramp[i]=static_cast<float>(i)/static_cast<float>(ramp.size());
-  nexus::ContinuousSongRenderer mid(ramp,start_id,1.0);
+  nexus::StreamingPcm ramp_stream;ramp_stream.append(ramp.data(),ramp.size());
+  nexus::ContinuousSongRenderer mid(ramp_stream,start_id,1.0);
   mid.set_start_position(48000);
   mid.render(b,480,2,start-20e6,true);
   require(!mid.stats().started&&b[2*479]==0.0f,"mid-song start must wait for the HOME time");
@@ -116,7 +118,8 @@ int main() {
  // not repeated blocks/large jumps; correction disabled in ideal clock conditions.
  std::vector<float> ramp(48000*4);
  for(size_t i=0;i<ramp.size();++i)ramp[i]=static_cast<float>(i)/static_cast<float>(ramp.size());
- nexus::ContinuousSongRenderer ideal(ramp,start_id,1.0);
+ nexus::StreamingPcm ramp_stream;ramp_stream.append(ramp.data(),ramp.size());
+ nexus::ContinuousSongRenderer ideal(ramp_stream,start_id,1.0);
  for(int block=0;block<200;++block){
   ideal.render(b,480,2,start+block*10e6,true);
   if(block>1){

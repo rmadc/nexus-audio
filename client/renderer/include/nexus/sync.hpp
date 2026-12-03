@@ -18,10 +18,6 @@ struct ClockMapping {
         return static_cast<double>(local_ns) + offset_ns +
             (static_cast<double>(local_ns-anchor_local_ns))*rate_ppm*1e-6;
     }
-    double from_home_ns(double home_ns) const {
-        const double slope=1.0+rate_ppm*1e-6;
-        return (home_ns-offset_ns+static_cast<double>(anchor_local_ns)*rate_ppm*1e-6)/slope;
-    }
 };
 struct Exchange {
     int64_t t1_local_ns{}, t2_home_ns{}, t3_home_ns{}, t4_local_ns{};
@@ -77,40 +73,5 @@ public:
         double warning_floor=v.front().rtt_ns/2;
         return {anchor,intercept,ppm,std::max(median_residual,warning_floor)};
     }
-};
-struct PlaybackSchedule {
-    double home_start_ns{};
-    uint32_t sample_rate{48000};
-    double position_at_home(double home_ns) const {
-        return (home_ns-home_start_ns)*static_cast<double>(sample_rate)/1e9;
-    }
-    double frame_home_time(uint64_t frame) const {
-        return home_start_ns+static_cast<double>(frame)*1e9/static_cast<double>(sample_rate);
-    }
-};
-// A device backend must provide the actual played frame index AND the local
-// timestamp correlating with that position (NOT merely a submitted-buffer count).
-struct DeviceAnchor {uint64_t played_frame{};int64_t local_ns{};double uncertainty_ns{};};
-struct PhaseError {double frames{};double milliseconds{};double uncertainty_ms{};};
-inline PhaseError phase_error(const ClockMapping& clock,const PlaybackSchedule& schedule,const DeviceAnchor& device) {
-    double home=clock.to_home_ns(device.local_ns);
-    double expected=schedule.position_at_home(home);
-    double error=expected-static_cast<double>(device.played_frame);
-    double ms=error*1000.0/schedule.sample_rate;
-    return {error,ms,(clock.uncertainty_ns+device.uncertainty_ns)/1e6};
-}
-// Bounded proportional drift regulator. Applied outside render callback, with
-// rate-limited update; not a guarantee of acoustic synchronization.
-class DriftController {
-    double correction_ppm_=0;
-public:
-    double update(double error_ms, double interval_seconds) {
-        if(!(interval_seconds>0) || !std::isfinite(error_ms)) throw std::invalid_argument("Invalid control sample");
-        const double desired=std::clamp(error_ms*30.0,-200.0,200.0);
-        const double step=std::min(50.0,20.0*interval_seconds);
-        correction_ppm_+=std::clamp(desired-correction_ppm_,-step,step);
-        return correction_ppm_;
-    }
-    void reset(){correction_ppm_=0;}
 };
 }

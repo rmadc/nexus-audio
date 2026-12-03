@@ -12,7 +12,7 @@ int main(){
  std::vector<float> a(48000,0.5f);
  stream.append(a.data(),a.size());
  require(stream.size()==48000,"first chunk");
- nexus::ContinuousSongRenderer r(stream,100,1.0);
+ nexus::ContinuousSongRenderer r(stream,500000000000,1.0);
  std::vector<float> out(960);
  const double start=100.0*5e9;
  r.render(out.data(),480,2,start,true);

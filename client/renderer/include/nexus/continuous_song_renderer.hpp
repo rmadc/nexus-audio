@@ -8,7 +8,6 @@
 #include <mutex>
 #include <sstream>
 #include <string>
-#include "nexus/song_grid.hpp"
 
 namespace nexus {
 // Continuous, sample-indexed renderer. Clock observations steer its resampling
@@ -38,20 +37,13 @@ class ContinuousSongRenderer {
     // The error as measured, before the gate jumps the cursor: for the last
     // block, and the largest (signed) since reset_peak().
     double block_error_ms=0, peak_error_ms=0;
-    uint64_t resets=0, corrections=0, clock_missing=0, holdover_blocks=0,
-             recovery_blocks=0, large_error_blocks=0, gate_mutes=0;
-    bool locked=false, started=false, clock_holdover=false, muted=false;
+    uint64_t corrections=0, gate_mutes=0;
+    bool started=false, muted=false;
     const char* mute_reason="";
   };
-  explicit ContinuousSongRenderer(const std::vector<float>& pcm,int64_t grid_id,double gain)
-      : pcm_(pcm),start_ns_(static_cast<long double>(grid_id)*song_grid_period_ns),gain_(gain){}
-  explicit ContinuousSongRenderer(StreamingPcm& stream,int64_t grid_id,double gain)
-      : pcm_(empty_pcm_),stream_(&stream),start_ns_(static_cast<long double>(grid_id)*song_grid_period_ns),gain_(gain){}
-
-  // M28: explicitly tagged absolute HOME nanoseconds; legacy grid-ID constructors unchanged.
-  struct AbsoluteHomeStart {};
-  explicit ContinuousSongRenderer(StreamingPcm& stream,int64_t start_home_ns,double gain,AbsoluteHomeStart)
-      : pcm_(empty_pcm_),stream_(&stream),start_ns_(static_cast<long double>(start_home_ns)),gain_(gain){}
+  // Sample 0 is heard at `start_home_ns` on the HOME clock.
+  ContinuousSongRenderer(StreamingPcm& stream,int64_t start_home_ns,double gain)
+      : stream_(stream),start_ns_(static_cast<long double>(start_home_ns)),gain_(gain){}
 
   // Starts partway through the song: sample `frames` is heard at the HOME start
   // time given to the constructor. Call before the first render.
@@ -73,13 +65,12 @@ class ContinuousSongRenderer {
     const bool valid=clock_valid&&std::isfinite(home_ns)&&home_ns>=0;
     const long double target=valid?(static_cast<long double>(home_ns)-start_ns_)*48000.L/1000000000.L:0.L;
     if(!stats_.started){
-      if(!valid){++stats_.clock_missing;silence(dst,frames,channels);return;}
+      if(!valid){silence(dst,frames,channels);return;}
       if(target+static_cast<long double>(frames)<=offset_){silence(dst,frames,channels);return;}
       // Negative initial position represents precisely the silent frames before
       // the shared HOME grid crossing, including a crossing within this buffer.
       position_=target;
       stats_.started=true;
-      stats_.locked=true;
     }
     // In sync or silent. Past the limit the output fades out, the cursor jumps
     // to the right place while silent, and it fades in once the error has stayed
@@ -98,37 +89,30 @@ class ContinuousSongRenderer {
       if(lost_frames_>clock_loss_limit_frames)close_gate("clock");
     }
     if(!valid){
-      ++stats_.clock_missing;
-      ++stats_.holdover_blocks;
-      stats_.clock_holdover=true;
       // Keep the output running through transient network clock loss.
       // Decay rate correction gently; do NOT mute or freeze the audio cursor.
       correction_*=.95L;
       stats_.phase_error_ms=0;
     }else{
-      stats_.clock_holdover=false;
       const long double error=target-position_;
       stats_.phase_error_ms=static_cast<double>(error/48.L);
       // Small phase errors use the gentle 1000 ppm tracking loop.
       // Errors exceeding 10 ms can recover with bounded 2% resampling.
       // Never seek, drop or repeat entire PCM blocks.
       const bool large=std::abs(error)>480.L;
-      if(large)++stats_.large_error_blocks;
       const long double cap=large?.02L:.001L;
       const long double desired=std::clamp(error/24000.L,-cap,cap);
       const long double slew=large?.0005L:.00025L;
       correction_=std::clamp(desired,correction_-slew,correction_+slew);
       correction_=std::clamp(correction_,-.02L,.02L);
-      if(large)++stats_.recovery_blocks;
     }
     stats_.correction_ppm=static_cast<double>(correction_*1'000'000.L);
     if(std::abs(correction_)>1e-9L)++stats_.corrections;
     const long double step=1.L+correction_;
     // One shared lock per WASAPI block, not per sample. The decoder only
     // contends while appending, never does network I/O under this lock.
-    std::shared_lock<std::shared_mutex> stream_lock;
-    if(stream_)stream_lock=std::shared_lock<std::shared_mutex>(stream_->mutex_);
-    const auto& samples=stream_?stream_->pcm_:pcm_;
+    const std::shared_lock<std::shared_mutex> stream_lock(stream_.mutex_);
+    const auto& samples=stream_.pcm_;
     for(size_t i=0;i<frames;++i){
       float v=0;
       envelope_=std::clamp(envelope_+(hold_frames_>0?-1.L:1.L)/480.L,0.L,1.L);
@@ -164,9 +148,7 @@ class ContinuousSongRenderer {
   int over_blocks_=0;
   long double envelope_=1;
   static void silence(float* dst,size_t frames,unsigned channels){std::fill_n(dst,frames*channels,0.0f);}
-  const std::vector<float> empty_pcm_{};
-  const std::vector<float>& pcm_;
-  StreamingPcm* stream_=nullptr;
+  StreamingPcm& stream_;
   long double start_ns_,position_=0,correction_=0,offset_=0;
   double gain_;
   Stats stats_{};

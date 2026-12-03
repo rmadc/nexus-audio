@@ -1,0 +1,30 @@
+NEXUS AUDIO: NEXT STEP
+Updated: 2026-12-03
+
+Verify deployed HOME
+--------------------
+HOME a147739 is deployed on octopi and reported healthy. Its dashboard assets
+returned HTTP 200 and its state showed a pairing code present, no error, and
+INTEL, THINKPAD and RAPTOP. This is not a playback or outage-recovery test.
+
+1. Normal playback after the HOME deploy worked (user report). Plan a real
+   receiver outage and recovery test with the user. Choose a method
+   that does not disrupt unrelated octopi services or the household network;
+   do not reboot the router just to test Nexus. Save HOME's event log before
+   any restart and never print pairing codes.
+2. Record what was actually observed, remaining uncertainties and the result
+   in docs/known-issues.md and docs/operations.md. Commit documentation changes.
+
+Deployment rollback: the previously deployed HOME release was 351cdb4; the
+deployment script retained it. The pre-deployment event log is on octopi under
+~/nexus-audio/event-log-backups/; do not commit logs or pairing state.
+
+INTEL audio timing diagnostics
+------------------------------
+Instrumentation d620674 is installed on INTEL and THINKPAD; both adapters
+reported ready. Windows renderer tests passed; the user reported normal playback
+on 2026-12-03. Real playback overhead is not measured. After a later mute during
+ordinary high load, inspect the incident
+log on the affected speaker. See docs/operations.md for the log location and
+interpretation limits. Record findings without claiming a cause the data cannot
+establish.

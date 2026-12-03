@@ -1,86 +1,41 @@
 # Roadmap
 
-## First release: basic playback, organized and documented
+Basic playback is working on the documented home setup, as judged by ear. The
+remaining release checks and limits are in [known issues](known-issues.md).
+Detailed earlier plans, ALSA tests and cache research are in the
+[historical roadmap](history-roadmap-2026-12-02.md).
 
-Scope: cast from the phone, synchronized start on both speakers, stop, switch
-songs, play the next queued song automatically, control volume, pause and
-resume. The dashboard only needs speaker status, selection and volume.
-Per-speaker delay is a configuration value that is verified to work. No general
-seeking. Pause and resume were first left out and added on 2026-11-29 after real
-use.
+## Basic playback and reliability
 
-| # | Step | Done when |
-|---|---|---|
-| 1 | Baseline import | The code is in Git and `scripts/check.ps1` passes |
-| 2 | Clock server on the Linux host | Done 2026-11-29: both PCs got every reply; [figures](measurements/2026-11-29-clock-on-octopi.md). Lab playback [worked](measurements/2026-11-29-first-playback-new-clock.md) |
-| 3 | HOME container | Starts from a clean build, keeps pairing state in a volume, pairs with the phone. Done 2026-11-29 |
-| 3a | Remove Chromium-era code from HOME | Native playback still works on real hardware afterwards. Done 2026-11-30: playback worked on real hardware (user) |
-| 4 | Client configuration and packaging | Clock host, HOME address and client ID come from configuration; one command installs and rolls back a client. Scripts and configuration done 2026-11-29; the renderer is built and installed too since 2026-11-29; the scheduled tasks are not packaged |
-| 5 | One start value | Both clients log the same start value; phase error measured before and after |
-| 6 | Fixed delay | A nonzero delay shifts that speaker once, confirmed by measurement |
-| 6a | Speakers stop without a controller (proposed) | Stopping HOME or an adapter during playback silences the speakers within a stated time |
-| 6b | Start partway through a song | Both speakers start in sync at a nonzero position, including a cast of a song already in progress |
-| 6c | Pause and resume | Phone pause silences both speakers; resume continues from that position in sync |
-| 7 | Deploy script (clock, HOME, client scripts and renderer done) | Refuses uncommitted changes, restarts only Nexus, records the commit and file hashes |
-| 8 | Acceptance test | The scope above works on real hardware |
+- Verify a fresh Windows speaker installation and real rollback; the existing
+  deploy script expects an installed folder and task.
+- Verify a single shared start value and fixed delay with suitable measurement;
+  renderer phase error alone is not acoustic sync.
+- Test speaker shutdown on HOME loss, automatic next song, phone position on
+  song changes, and per-speaker mute on real hardware.
+- Complete real-hardware acceptance of the original scope: casting, group start,
+  stop, song changes, volume, pause and resume, including starting partway
+  through a song. Record what was actually heard and what was measured.
+- Verify host reboot recovery and the receiver restart after an internet outage.
+- Keep builds and deployments repeatable; the existing scripts record commits
+  and hashes. Jenkins checks and automated deployment remain later work unless
+  current CI inspection shows otherwise.
 
-Import first, then change one thing at a time and measure it.
+## Wanted next
 
-## After basic playback works
-
-- Jenkins checks for this repository, with a native Windows agent. Do not build
-  pull requests from forks.
-- Automated deployment, with the manual script as fallback.
-- A Windows container build agent, as a Jenkins exercise.
-- Investigate the INTEL phase error spikes (may move earlier).
-- Song cache (wanted by the user, 2026-11-30): play a song heard before from a
-  stored file instead of `yt-dlp`, so a new song that is not the preloaded next
-  one starts sooner. First measure how much sooner a local file prepares.
-  Undecided: one cache on each speaker, or one shared cache on the Pi. A Pi
-  cache must not make HOME send audio.
-  - Proposed policy: first, with no account access, cache every played song
-    under a size limit, delete the least recently played first, and keep songs
-    played at least twice longer.
-  - Wanted: keep liked and playlist songs cached. In five casts on 2026-11-30
-    from different places, `listId` was the same `RQ…` value, so it does not
-    name the source playlist. In a second run,
-    `videoEntry.sourceContainerPlaylistId` held a `PL…` playlist ID for the cast
-    from the user's own playlist (taken to be the first, by the requested order).
-    The three other casts, including the one asked for from Liked music, had no
-    such value. No like status was seen in `params`, `playerParams`,
-    `videoEntry` or `eventDetails`; some of their values are opaque. One cast of
-    each kind. So a cast can name a source playlist, but likes need another
-    source. Options for them,
-    later: links to public or unlisted playlists, then read-only sign-in through
-    the YouTube Data API (its token stays out of the repository). Not browser
-    cookies: they give broad account access. Downloading these before a first
-    play would need a background job.
+- **Song cache:** first measure how much a local file reduces preparation time.
+  Decide between per-speaker and shared Pi storage; HOME must not send audio.
+  The historical roadmap records proposed eviction and the limited evidence
+  about identifying playlist and liked songs.
+- **Speaker management:** add, remove and re-address clients in the dashboard,
+  validating a new URL against `/capabilities`; then consider discovery. Host
+  names or DHCP reservations are alternatives to fixed IPs where supported.
+- **Acoustic calibration:** use a laptop microphone to estimate actual speaker
+  delay. The delay remains a HOME setting applied once, outside the sync loop;
+  measurement depends on listening position.
 
 ## Later, if wanted
 
-Sync graphs and calibration in the dashboard; seeking; Chromium as an optional
-backend.
-
-- Acoustic delay calibration (wanted by the user, 2026-11-30): use the built-in
-  microphone of one of the laptops to measure the real delay between speakers,
-  as heard, and use it to set each per-speaker delay. The delay stays a manual
-  HOME setting applied once and is never fed into the sync loop. The listening
-  position affects the result, because sound takes about 3 ms per metre.
-  Undecided: the test signal, which laptop listens, and whether HOME applies
-  the result or only suggests it.
-
-## ALSA client (started 2026-11-30)
-
-A native speaker on the NixOS laptop `raptop`, on branch `linux-client`. Plain
-ALSA on the `default` device, without a sound server.
-
-1. Move the shared renderer code to `client/renderer/`.
-2. Linux process pipes and adapter link; build and test on `raptop` with Nix.
-3. ALSA output with the same sync rules; start muted, measure phase error and
-   Wi-Fi jitter.
-4. Make the adapter work on both systems.
-5. A deploy script that records the commit and hashes, and a systemd service.
-6. Add `raptop` to HOME, then listen.
-
-NixOS settings (the `audio` group, TCP 32129, packages, the service, no sleep)
-belong to the `nixos-config` repository.
+More sync graphs and calibration, general seeking, or an optional Chromium
+backend. Linux ALSA playback was installed and heard on `raptop` on 2026-11-30;
+see [operations](operations.md) and the historical roadmap for test limits.

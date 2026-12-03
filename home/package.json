@@ -8,7 +8,6 @@
     "test": "node --test"
   },
   "dependencies": {
-    "ws": "8.22.0",
     "yt-cast-receiver": "2.1.0"
   }
 }

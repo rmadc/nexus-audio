@@ -9,8 +9,8 @@ compared by hash. Sources are relative to the lab PC's code folder, except
 |---|---|
 | `home/` (code, UI, packages) | `nexus-home-isolated-m51`, the HOME that was running on 2026-11-29 |
 | `home/tests/` | `nexus-native-sync-m51` |
-| `client/windows/agent/` (scripts) | `nexus-wasapi-lab` on INTEL, as installed |
-| `client/windows/agent/tests/` | `nexus-native-sync-m51` |
+| `client/windows/agent/` (scripts), now `client/adapter/` and `client/windows/` | `nexus-wasapi-lab` on INTEL, as installed |
+| `client/windows/agent/tests/`, now `client/adapter/tests/` | `nexus-native-sync-m51` |
 | `client/windows/renderer/`, now `client/renderer/` | `nexus-native-sync-m51` |
 | `clock/` (source, CMake) | `octopi-buster:nexus-clock-lab` |
 
