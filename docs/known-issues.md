@@ -17,12 +17,14 @@ issue numbers and detailed investigations are preserved in the
   logging had not captured a recurrence (historical item 5).
 - **Per-speaker mute:** the dashboard mute failed in one 2026-11-30 test; the
   cause was not established. Whether the current design fixes it is unverified.
-- **Controller loss:** the client has a 15-second HOME-loss timeout, and the
-  renderer exits when its adapter's input closes. HOME-loss behavior has not
+- **Controller loss:** when observation forwarding is configured, the client has
+  a 15-second HOME-loss timeout, and the renderer exits when its adapter's input
+  closes. HOME-loss behavior has not
   been tested on the speakers; a stuck adapter is a separate case.
 - **Adapter restart:** HOME ignored a restarted adapter's observation sequence
-  during one song, delaying a speaker's rejoin (historical item 6f). A retest
-  or current source inspection is needed before declaring it fixed.
+  during one song, delaying a speaker's rejoin (historical item 6f). The current
+  source still rejects lower sequence numbers in the same epoch; a real restart
+  retest is needed to establish the behavior on the installed version.
 - **Phone progress:** the ReVanced progress bar was reported to move beyond the
   screen; it was not reproduced or diagnosed.
 - **Other unconfirmed scenarios:** automatic next song, phone position after a

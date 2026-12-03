@@ -4,7 +4,7 @@ These belong to the `nixos-config` repository, not to this one. This page record
 what the Nexus client needs and the module that provides it. The module is in
 `nixos-config` as `hosts/raptop/nexus-speaker.nix` (pull request 17, merge
 `8da1072`) and `raptop` was switched to it on 2026-11-30. That repository is the
-source; the copy below may fall behind.
+source; this summary may fall behind.
 
 ## Module
 
@@ -16,7 +16,7 @@ in this repository. Read the module before changing the host.
 
 Checked right after the switch: `alsa-store` and zram swap were active, TCP
 32129 was open, the four sleep targets were masked and `wlo1` power saving was
-off. `nexus-adapter` was skipped because the client is not installed. Before
+off. `nexus-adapter` was skipped because the client was not yet installed. Before
 that, the service was tried as a temporary `systemd-run` unit with the same user,
 group and priority limit: muted playback ran with real-time priority and no
 underrun.

@@ -13,6 +13,9 @@ Detailed earlier plans, ALSA tests and cache research are in the
   renderer phase error alone is not acoustic sync.
 - Test speaker shutdown on HOME loss, automatic next song, phone position on
   song changes, and per-speaker mute on real hardware.
+- Complete real-hardware acceptance of the original scope: casting, group start,
+  stop, song changes, volume, pause and resume, including starting partway
+  through a song. Record what was actually heard and what was measured.
 - Verify host reboot recovery and the receiver restart after an internet outage.
 - Keep builds and deployments repeatable; the existing scripts record commits
   and hashes. Jenkins checks and automated deployment remain later work unless

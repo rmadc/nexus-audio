@@ -44,7 +44,8 @@ phase-locked loop (PLL).
    mapping over `NCLK1`. A host restart invalidates old values.
 4. **Unsupported commands fail.** They never report success.
 5. **The native client core stays platform independent.** The outputs are WASAPI
-   on Windows and [ALSA](roadmap.md) on Linux. The Linux host is not a speaker.
+   on Windows and [ALSA](roadmap.md) on Linux. `octopi`, the HOME and clock
+   host, is not a speaker; `raptop` is a separate Linux speaker.
 6. **Every speaker is a native client.** HOME refuses one that does not declare
    itself so.
 
@@ -59,9 +60,9 @@ phase-locked loop (PLL).
    bring it into the running song.
 
 **In sync or silent.** Each renderer compares its position with that schedule.
-Beyond 5 ms it fades out, jumps while silent and fades in after 200 ms within
-the limit. It also mutes after 2 s without a usable clock. This covers what the
-software can measure, not fixed delays in sound devices.
+After about 30 ms beyond 5 ms it fades out, jumps while silent and fades in
+after 200 ms within the limit. It also mutes after 2 s without a usable clock.
+This covers what the software can measure, not fixed delays in sound devices.
 
 ## Clock protocol
 
@@ -155,9 +156,10 @@ seek. Each line on the pipes is one JSON object. Large times travel as strings.
   `error`. Only telemetry may be dropped. Its own threads read and write, so
   the audio thread never waits for the adapter.
 - The renderer ends when its input closes, so audio stops if the adapter dies.
-  `yt-dlp` and `ffmpeg` are in a job object that ends with the renderer.
+  On Windows, `yt-dlp` and `ffmpeg` run in a job object; on Linux, child
+  processes use parent-death signals and process groups for cleanup.
 - The adapter kills a renderer that does not answer a command, or whose audio
-  frames stop advancing for 5 s. It stops audio itself after 15 s of playing
-  without hearing from HOME.
+  frames stop advancing for 5 s. With observation forwarding configured, it
+  stops audio after 15 s of playing without hearing from HOME.
 - `stop` does not wait behind a running prepare; it ends it.
 

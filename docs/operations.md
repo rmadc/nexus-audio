@@ -98,7 +98,7 @@ for earlier releases and test limits.
 
 ## Linux speaker
 
-`raptop` runs `f55c0fb`, first installed on 2026-11-30. After the install,
+The last recorded `raptop` install was `f55c0fb`, on 2026-11-30. After the install,
 `nexus-adapter` was active, and `/preflight` from INTEL reported the renderer,
 `yt-dlp`, FFmpeg and the audio device as ready. Rollback of this install has not
 been run.
@@ -202,8 +202,8 @@ remove. Do not edit files on the host.
 To roll back, check out an earlier commit that contains the script and run it
 again.
 
-The running clock was deployed by the earlier `deploy-clock.ps1`, so its release
-is in `~/nexus-audio/releases/<commit>/`.
+At the last recorded check the clock had been deployed by the earlier
+`deploy-clock.ps1`, with its release in `~/nexus-audio/releases/<commit>/`.
 
 Status and stop, on `octopi`:
 
