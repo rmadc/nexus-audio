@@ -34,6 +34,14 @@ std::string hostname() {
   return GetComputerNameA(name, &size) ? std::string(name, size) : "UNKNOWN";
 }
 
+// CPU time is coarse and excludes waits and preemption. -1 means unavailable.
+double thread_cpu_ms() {
+  FILETIME created{}, exited{}, kernel{}, user{};
+  if (!GetThreadTimes(GetCurrentThread(), &created, &exited, &kernel, &user)) return -1;
+  const auto ticks=[](const FILETIME& t) { return (static_cast<uint64_t>(t.dwHighDateTime)<<32) | t.dwLowDateTime; };
+  return static_cast<double>(ticks(kernel)+ticks(user))/10000.0;
+}
+
 // Set once the pipe exists, so a fatal error also reaches the adapter.
 PipeLink* adapter = nullptr;
 
@@ -146,6 +154,7 @@ int render(const nexus::RendererArgs& a) {
           submitted += fill;
         }
         if (std::chrono::steady_clock::now() >= next_log) {
+          const double cpu_start=thread_cpu_ms();
           const auto s = playback.stats();
           const auto timeline = estimate.timeline();
           detail << std::fixed << std::setprecision(3) << "TELEMETRY submitted=" << submitted << " padding=" << padding
@@ -159,10 +168,15 @@ int render(const nexus::RendererArgs& a) {
                  << " songPhaseErrorMs=" << s.phase_error_ms << " songPeakErrorMs=" << s.peak_error_ms
                  << " gateMutes=" << s.gate_mutes << " incidentWriteFailures=" << incidents.failures()
                  << " incidentDroppedPending=" << incidents.pending_drops() << "\n";
+          next=std::chrono::steady_clock::now();timing.log_format_ms=elapsed_ms(mark,next);mark=next;
           detail.flush();
+          next=std::chrono::steady_clock::now();timing.log_flush_ms=elapsed_ms(mark,next);mark=next;
           adapter->send(playback.telemetry(submitted_before + submitted, valid, decoder->received_samples(),
                                            decoder->done(), decoder->yt_exit(), decoder->ff_exit()), true);
-          next=std::chrono::steady_clock::now();timing.log_ms=elapsed_ms(mark,next);mark=next;
+          next=std::chrono::steady_clock::now();timing.telemetry_ms=elapsed_ms(mark,next);mark=next;
+          const double cpu_end=thread_cpu_ms();
+          if(cpu_start>=0 && cpu_end>=cpu_start) timing.log_cpu_ms=cpu_end-cpu_start;
+          timing.log_ms=timing.log_format_ms+timing.log_flush_ms+timing.telemetry_ms;
           // Headphones or remote desktop can change the default device while the
           // old one still works. Playback follows the default.
           const auto current = devices.default_id();

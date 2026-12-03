@@ -20,6 +20,7 @@ namespace nexus {
 struct AudioLoopTiming {
   double wait_ms=0, padding_ms=0, estimate_ms=0, clock_ms=0, acquire_ms=0;
   double command_ms=0, render_ms=0, release_ms=0, log_ms=0, device_ms=0;
+  double log_format_ms=0, log_flush_ms=0, telemetry_ms=0, log_cpu_ms=-1;
   double total_ms=0, phase_error_ms=0;
   uint32_t queued_frames=0, filled_frames=0;
   bool wait_ok=false, clock_ok=false;
@@ -110,12 +111,13 @@ class AudioIncidentWriter {
       out << std::put_time(&local,"%Y-%m-%dT%H:%M:%S") << '.' << std::setfill('0') << std::setw(3)
           << item.unix_ms%1000 << std::setfill(' ') << " mute=" << item.mute << " startHomeNs=" << item.home_ns
           << " dropped=" << item.dropped << " samples=" << item.count << '\n';
-      out << "ms: wait padding estimate clock acquire command render release log device total phase_error; queued filled wait_ok clock_ok\n";
+      out << "ms: wait padding estimate clock acquire command render release log device total phase_error log_format log_flush telemetry log_cpu; queued filled wait_ok clock_ok\n";
       out << std::fixed << std::setprecision(3);
       for(size_t i=0;i<item.count;++i){const auto& s=item.samples[i];
         out << s.wait_ms << ' ' << s.padding_ms << ' ' << s.estimate_ms << ' ' << s.clock_ms << ' '
             << s.acquire_ms << ' ' << s.command_ms << ' ' << s.render_ms << ' ' << s.release_ms << ' '
-            << s.log_ms << ' ' << s.device_ms << ' ' << s.total_ms << ' ' << s.phase_error_ms << "; " << s.queued_frames << ' '
+            << s.log_ms << ' ' << s.device_ms << ' ' << s.total_ms << ' ' << s.phase_error_ms << ' '
+            << s.log_format_ms << ' ' << s.log_flush_ms << ' ' << s.telemetry_ms << ' ' << s.log_cpu_ms << "; " << s.queued_frames << ' '
             << s.filled_frames << ' ' << s.wait_ok << ' ' << s.clock_ok << '\n';
       }
       out.flush();if(!out)++failures_;
