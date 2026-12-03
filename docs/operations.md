@@ -152,6 +152,13 @@ journal (`journalctl -u nexus-adapter`); renderer logs are in
 
 ## HOME
 
+On 2026-12-03 HOME commit 4234818 was deployed healthy with first-ready
+speaker starts. Live logs showed INTEL receiving start before RAPTOP finished
+preparing, followed by all three joining; the user reported playback was fine.
+Late speakers join the shared timeline and can miss the beginning. Clock
+calibration still requires ten accepted exchanges.
+
+
 On 2026-12-03 HOME commit e0c137f was deployed healthy with its group
 start lead set to zero for a listening experiment. HOME still waits for all
 selected speakers to prepare and uses a shared timeline, so late commands may
