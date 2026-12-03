@@ -25,6 +25,46 @@ server. It is kept for now.
 | 32129 | TCP | Client adapter |
 | 48790 | UDP | Clock server |
 
+## Logs
+
+Where each log is, how to read it and which clock stamps it. Times in the
+table are as read on 2026-12-03; local time was UTC+1.
+
+| Machine | Source | Read it with | Timestamps |
+|---|---|---|---|
+| octopi | HOME container | `docker logs -t nexus-audio-home-1` | Epoch ms inside the traces, UTC from `-t` |
+| octopi | HOME dashboard events (in memory, 200 per source, cleared by a HOME restart) | `http://192.168.1.81:32127/api/log` | Epoch ms in `at`, HOME's clock |
+| octopi | Saved event logs, copied before a HOME update | `~/nexus-audio/event-log-backups/` | As the dashboard events |
+| octopi | Song store container. It writes only `cached <id>` lines and no per-request log | `docker logs -t nexus-audio-song-store-1` | UTC from `-t` |
+| octopi | Clock server container. It logs no requests | `docker logs -t nexus-audio-clock-1` | UTC from `-t` |
+| INTEL, THINKPAD | Adapter output, audio source choice, exits, `TIMING` lines | `logs\m43-adapter.log` | Local ISO with offset. `TIMING` lines carry epoch ms in `at` |
+| INTEL, THINKPAD | Renderer: telemetry, `GATE` mutes | `logs\m28-stream-<computername>.log` | None. Only the frame counter `submitted` |
+| INTEL, THINKPAD | Loop iterations after a synchronization mute | `logs\audio-incidents.log` | Local, no zone, ms |
+| INTEL, THINKPAD | Kept failures | `logs\renderer-errors.log` | Local, no zone, ms |
+| RAPTOP | Adapter output, same lines as `m43-adapter.log` | `journalctl -u nexus-adapter` | Journal, local |
+| RAPTOP | Renderer and kept failures | `~/nexus-client/logs/` | As on Windows |
+
+The Windows logs are in `logs\` under the client folder
+(`C:\Users\Ra\Code\nexus-wasapi-lab` on INTEL). The `m28` and `m43` prefixes
+are old milestone numbers that are still in the file names.
+
+- `TIMING` lines come from the adapter. Each has an event name, `at` in epoch
+  ms (the clock HOME's traces use) and, for some, a duration in `ms`. They show
+  where the time between play and sound goes: `cmd` and `cmd-start`
+  (`queueMs`), `source` (store or YouTube, and the check time), `load-sent`,
+  `track-ready` (`sincePrepareMs`), `start-acked` and `cmd-done` or
+  `cmd-fail`. They were first installed on INTEL at `2030079`. A song that is
+  already loaded and held logs no `track-ready`, and a preloaded song logs its
+  `source` and `load-sent` under the earlier `preload` command.
+- `startHomeNs` in `GATE` lines and incident entries is the clock server's own
+  time reference, not wall-clock time. It only identifies the same song start
+  across speakers.
+- The old `m20`, `m23`, `m24`, `m27` and `m29` files in INTEL's `logs` folder
+  are not written by any current code.
+- HOME's slow start for a song that is not in the song store is the speakers'
+  YouTube path, not the store's own download. The store caches the song in the
+  background and does not delay the start.
+
 ## Speaker PCs
 
 - Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
