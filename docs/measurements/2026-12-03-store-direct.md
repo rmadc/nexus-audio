@@ -31,3 +31,10 @@ chose YouTube, and the store reported its download complete at 14:32:13.
 Another group start immediately after client restarts needed about 3 s of
 preparation while the new renderer clocks synchronized. These are HOME's
 command timings, not measurements of audible sound.
+
+On a later backwards jump to that now-cached song at 14:34:04, the speakers
+prepared in 91 ms (INTEL), 122 ms (THINKPAD) and 164 ms (RAPTOP). HOME's
+play callback was at 14:34:04.077 and its scheduled start at 14:34:04.785,
+708 ms later, including a deliberate 500 ms lead. The user judged it better
+but was unsure whether it was fast enough. The first periodic playing reports
+arrived later and cannot be treated as the exact audible start time.
