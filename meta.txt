@@ -40,7 +40,8 @@ Plan disk budget, backups, automatic collection and eviction separately.
 
 Stereo playback
 ---------------
-Deploy the stereo renderer to INTEL and THINKPAD after checks. Verify that
-both prepare the stored track and ask the user to check channel separation,
-playback controls and group synchronization. Rollback uses the previously
-installed Windows client release; record only the tests actually performed.
+Stereo renderer 742dceb is deployed on INTEL and THINKPAD; both adapters
+reported ready. Passive telemetry showed playback on both, unmuted, with the
+same 147.5 s decoded duration. Await the user's check of channel separation,
+playback controls and group synchronization. Linux decoder tests remain unrun.
+Rollback uses the previously installed Windows client release.
