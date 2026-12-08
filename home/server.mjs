@@ -627,6 +627,8 @@ async function keepGroupComplete(justSelected=new Set()){
   const tried=(!now&&session.attempts.get(c.id))||{count:0,at:0};
   if(tried.count>=3||Date.now()-tried.at<15000)continue;
   session.attempts.set(c.id,{count:tried.count+1,at:Date.now()});session.joining.add(c.id);stopRetries.delete(c.id);
+  // A restarted adapter numbers its reports from 1 again.
+  lastObservationSequence.delete(c.id);
   eventLog.add(c.id,`joining the running playback, attempt ${tried.count+1} of 3`);
   nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:()=>current()&&selectedClients().some(x=>x.id===c.id)})
    .then(()=>eventLog.add(c.id,'joined the running playback'),e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))

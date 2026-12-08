@@ -22,9 +22,9 @@ issue numbers and detailed investigations are preserved in the
   closes. HOME-loss behavior has not
   been tested on the speakers; a stuck adapter is a separate case.
 - **Adapter restart:** HOME ignored a restarted adapter's observation sequence
-  during one song, delaying a speaker's rejoin (historical item 6f-restart). The current
-  source still rejects lower sequence numbers in the same epoch; a real restart
-  retest is needed to establish the behavior on the installed version.
+  during one song, delaying a speaker's rejoin (historical item 6f-restart).
+  HOME now forgets the old sequence number when it rejoins a speaker. A real
+  restart retest is still needed.
 - **Phone progress:** the ReVanced progress bar was reported to move beyond the
   screen; it was not reproduced or diagnosed.
 - **Other unconfirmed scenarios:** automatic next song, phone position after a
