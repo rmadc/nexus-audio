@@ -6,6 +6,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
 COPY *.mjs ./
 RUN node --input-type=module -e "import {readFile,writeFile} from 'node:fs/promises';import {patchReceiverLibrary} from './receiver-library-patch.mjs';const p='node_modules/yt-cast-receiver/dist/lib/app/Session.js';await writeFile(p,patchReceiverLibrary(await readFile(p,'utf8')))"
+RUN node --input-type=module -e "import {readFile,writeFile} from 'node:fs/promises';import {patchReceiverCommands} from './receiver-library-patch.mjs';const p='node_modules/yt-cast-receiver/dist/lib/app/YouTubeApp.js';await writeFile(p,patchReceiverCommands(await readFile(p,'utf8')))"
 COPY ui ./ui
 # A new volume copies this folder's owner, so HOME can write to it.
 RUN mkdir /data && chown node:node /data

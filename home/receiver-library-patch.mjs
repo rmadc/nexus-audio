@@ -20,3 +20,11 @@ export function patchReceiverLibrary(source) {
  }
  return source;
 }
+
+// Trace only the command name and active-session decision, never its payload.
+export function patchReceiverCommands(source) {
+ const before='    const isSessionActive = session === __classPrivateFieldGet(this, _YouTubeApp_activeSession, "f");\n    const client = session.client;';
+ const after='    const isSessionActive = session === __classPrivateFieldGet(this, _YouTubeApp_activeSession, "f");\n    if ([\'play\', \'pause\', \'setPlaylist\', \'next\', \'previous\'].includes(name)) console.log(`receiver-command ${name} active=${isSessionActive}`);\n    const client = session.client;';
+ if(source.split(before).length!==2)throw Error('Unsupported yt-cast-receiver command code; refusing to build');
+ return source.replace(before,after);
+}

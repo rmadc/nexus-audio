@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {patchReceiverLibrary} from '../receiver-library-patch.mjs';
+import {patchReceiverLibrary,patchReceiverCommands} from '../receiver-library-patch.mjs';
 
 test('rejects unknown library source',()=>{
  assert.throws(()=>patchReceiverLibrary('unexpected dependency version'),/refusing to build/);
+ assert.throws(()=>patchReceiverCommands('unexpected dependency version'),/refusing to build/);
+});
+
+test('command trace is limited to command name and active-session flag',async(t)=>{
+ let path=process.env.NEXUS_RECEIVER_APP_SOURCE;
+ if(!path){try{path=new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver'));}catch{t.skip('pinned dependency is not installed');return;}}
+ const patched=patchReceiverCommands(await readFile(path,'utf8'));
+ assert.match(patched,/receiver-command \$\{name\} active=\$\{isSessionActive\}/);
+ assert.throws(()=>patchReceiverCommands(patched),/refusing to build/);
 });
 
 test('patches the real library refresh failure and connection order',async(t)=>{

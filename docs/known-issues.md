@@ -52,6 +52,9 @@ issue numbers and detailed investigations are preserved in the
   The receiver can restore senders during startup without emitting a connect
   event; HOME reconciles the phone count after startup. After one outage test,
   Play did not start audio but Next did; the cause remains unconfirmed.
+  The phone later displayed a different track and HOME jumped from queue
+  position 16 to 18. Receiver command traces record command names and whether
+  the receiving session is active, without recording message payloads.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
