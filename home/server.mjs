@@ -8,7 +8,6 @@ import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createReceiverStatus} from './receiver-status.mjs';
 import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
 import {tracePlayerState} from './player-state-trace.mjs';
-import {coalesceReceiverState} from './receiver-state-coalescer.mjs';
 import {pendingSong} from './player-state.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
@@ -39,7 +38,6 @@ class Store extends DataStore {
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
 const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',import.meta.resolve('yt-cast-receiver')));
 traceSessionLifecycle(ReceiverSession, text=>console.log(text));
-coalesceReceiverState(ReceiverSession);
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
 const eventLog=createEventLog();
 let playOutbox=null;

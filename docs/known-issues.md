@@ -60,10 +60,9 @@ issue numbers and detailed investigations are preserved in the
   speaker starts.
   On 2026-12-08, position updates generated about once a second took up to
   2.7 seconds to send through the library's serial queue; later track-state
-  batches waited up to 11 seconds. HOME now keeps the newest waiting
-  unsolicited track or position state while preserving pending track metadata;
-  pauses and explicit replies use the normal ordered path. Live verification
-  of phone display behavior after this change is still needed.
+  batches waited up to 11 seconds. A queue that kept only the newest waiting
+  state was removed again: it could drop the only update saying that Next was
+  available, which the library does not resend.
   A controlled skip also showed HOME emitting the new queue entry with the
   previous track's position before `play()` began. HOME now reports zero for
   that transitional state, or the requested start position when available;
@@ -73,8 +72,8 @@ issue numbers and detailed investigations are preserved in the
   the time between updates. A short ADB test on 2026-12-08 with two track
   changes showed the right titles, no backward position jump and the phone 0 to
   2 seconds behind HOME. Artwork was not inspected. Single sends still took up
-  to 2.7 seconds, for an unknown reason. After more listening,
-  `receiver-state-coalescer.mjs` can probably go. At the last queue entry with
+  to 2.7 seconds, for an unknown reason.
+  At the last queue entry with
   autoplay off, the phone disables Next; that is expected.
   Still open: the skipped queue entry, Play after an outage, and age-restricted
   songs, which fail on every speaker and in the song store (not signed in).
