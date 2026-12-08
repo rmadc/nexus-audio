@@ -37,9 +37,8 @@ issue numbers and detailed investigations are preserved in the
   Stopping its scheduled task alone does not end the adapter process.
 - **Phone progress:** the ReVanced progress bar was reported to move beyond the
   screen; it was not reproduced or diagnosed.
-- **Other unconfirmed scenarios:** automatic next song, phone position after a
-  song change, Windows standby, fresh-PC installation, speaker rollback and a
-  Linux host reboot. See [operations](operations.md) and [README](../README.md).
+- **Other unconfirmed scenarios:** Windows standby, fresh-PC installation,
+  speaker rollback and a Linux host reboot. See [operations](operations.md) and [README](../README.md).
 
 ## Network and services
 
@@ -108,8 +107,8 @@ issue numbers and detailed investigations are preserved in the
   failed refresh. A fresh session now switches the queue on again. In a third
   outage the phone reconnected about 2.5 minutes after the receiver and then
   followed Next, Pause and Play within 2 seconds of HOME. The paused music
-  started again on that reconnect too; this is still open, and it is not known
-  whether the phone was tapped to reconnect.
+  started again on that reconnect too, without anyone touching the phone. The
+  user accepted this on 2026-12-08, so it stays.
   Still open: the skipped queue entry and the lag after resume.
   HOME's image build applies targeted fixes to the pinned library. In one outage
   test on 2026-12-08 with those fixes the receiver returned within seconds of
