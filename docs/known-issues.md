@@ -42,7 +42,9 @@ issue numbers and detailed investigations are preserved in the
   interruption did not terminate the receiver and recovered without a restart.
   The cause of the failed recovery is not yet proven: asynchronous session
   cleanup overlapping retries is one candidate. Mock-receiver tests do not
-  reproduce the real library's behavior.
+  reproduce the real library's behavior. HOME logs `receiver-session` begin
+  and end calls, their overlap and completion to container stdout; these lines
+  contain no receiver identity, pairing code, session token or request URL.
 - **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
   lost until a router reboot. Evidence points to router forwarding state, but
   the underlying cause is unknown; historical item 11d has the observations.

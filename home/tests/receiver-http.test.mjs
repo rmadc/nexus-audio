@@ -31,6 +31,7 @@ test('real HOME state keeps receiver and pairing failures independent',async(t)=
  export class DefaultPlaylistRequestHandler {}
  export const AUTOPLAY_MODES={ENABLED:1}, PLAYER_STATUSES={PLAYING:1,PAUSED:2};
  `);
+ await writeFile(join(pkg,'lib','app','Session.js'),`export default class Session { async begin(){} async end(){} }`);
  await writeFile(join(pkg,'lib','app','YouTubeApp.js'),`
  import {EventEmitter} from 'node:events';
  export default class YouTubeApp extends EventEmitter {

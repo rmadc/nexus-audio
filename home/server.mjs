@@ -6,6 +6,7 @@ import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createReceiverStatus} from './receiver-status.mjs';
+import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -33,6 +34,8 @@ class Store extends DataStore {
   async clear(){throw Error('Delete pairing state manually with HOME stopped');}
 }
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
+const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',import.meta.resolve('yt-cast-receiver')));
+traceSessionLifecycle(ReceiverSession, text=>console.log(text));
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
 const eventLog=createEventLog();
 let playOutbox=null;
