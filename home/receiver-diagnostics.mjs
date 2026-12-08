@@ -19,4 +19,16 @@ export function traceSessionLifecycle(Session, log, now=Date.now) {
    catch(error){finish('failed');throw error;}
   };
  }
+ const send=Session.prototype.sendMessage;
+ if(typeof send==='function')Session.prototype.sendMessage=function(messages,...args){
+  const names=(Array.isArray(messages)?messages:[messages]).map(message=>message?.name).filter(name=>name==='nowPlaying'||name==='onStateChange');
+  if(!names.length)return send.call(this,messages,...args);
+  const started=now();
+  return Promise.resolve(send.call(this,messages,...args)).then(value=>{
+   const elapsed=now()-started;if(elapsed>=500)record(`receiver-state-send ${names.join('+')} elapsedMs=${elapsed} sent=${value===true}`);
+   return value;
+  },error=>{
+   const elapsed=now()-started;record(`receiver-state-send ${names.join('+')} elapsedMs=${elapsed} failed`);throw error;
+  });
+ };
 }

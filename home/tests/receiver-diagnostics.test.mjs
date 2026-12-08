@@ -24,3 +24,13 @@ test('bounds log volume during a session storm',async()=>{
  assert.match(lines[20],/suppressed 40 lines/);
  assert.equal(lines.length,23);
 });
+
+test('records slow state sends without logging message payloads',async()=>{
+ let time=0,resolveSend;const lines=[];
+ class Session { async begin(){} async end(){} sendMessage(){return new Promise(resolve=>{resolveSend=resolve;});} }
+ traceSessionLifecycle(Session,line=>lines.push(line),()=>time);
+ const pending=new Session().sendMessage({name:'nowPlaying',payload:{secret:'private'}});
+ time=1200;resolveSend(true);assert.equal(await pending,true);
+ assert.match(lines[0],/receiver-state-send nowPlaying elapsedMs=1200 sent=true/);
+ assert.doesNotMatch(lines[0],/private/);
+});

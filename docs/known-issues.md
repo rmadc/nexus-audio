@@ -55,6 +55,9 @@ issue numbers and detailed investigations are preserved in the
   The phone later displayed a different track and HOME jumped from queue
   position 16 to 18. Receiver command traces record command names and whether
   the receiving session is active, without recording message payloads.
+  Slow outgoing playback-state sends are logged with their elapsed time and
+  message names, so delayed phone updates can be distinguished from delayed
+  speaker starts.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
