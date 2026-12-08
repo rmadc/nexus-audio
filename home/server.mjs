@@ -408,7 +408,9 @@ async function naturalAdvance(sourceVideoId,eventName){
 receiver.on('senderConnect',()=>{connected=receiver.connectedSenders.length;emit('sender-connect',{connected});});
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
-const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level),networkProbe:async()=>{
+const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level),onStarted:()=>{
+ const count=receiver.connectedSenders.length;if(count!==connected){connected=count;emit('sender-connect',{connected});}
+},networkProbe:async()=>{
  const response=await fetch('https://www.youtube.com/generate_204',{signal:AbortSignal.timeout(3000)});
  if(!response.ok)throw Error(`Network probe returned ${response.status}`);
 }});

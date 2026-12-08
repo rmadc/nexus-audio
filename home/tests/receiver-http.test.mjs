@@ -39,7 +39,8 @@ test('real HOME state keeps receiver and pairing failures independent',async(t)=
    this.pairing.start=()=>this.pairing.emit('response','123456789');this.pairing.stop=()=>{};
    process.on('message',m=>{if(m==='terminate')this.emit('terminate',Error('receiver down'));
     if(m==='pairing-response')this.pairing.emit('response','123456789');
-    if(m==='pairing-error')this.pairing.emit('error',Error('pairing down'));});
+    if(m==='pairing-error')this.pairing.emit('error',Error('pairing down'));
+    if(m==='restore-sender')this.connectedSenders=[{}];});
   }
   getPairingCodeRequestService(){return this.pairing;}
   async start(){} async stop(){}
@@ -62,6 +63,9 @@ test('real HOME state keeps receiver and pairing failures independent',async(t)=
  // A successful retry starts pairing again; the mock immediately returns a
  // fresh code, clearing the earlier pairing error.
  await until(s=>s.error===null&&s.pairingCode,7000);
+ child.send('restore-sender');child.send('terminate');
+ await until(s=>s.error==='receiver down');
+ await until(s=>s.error===null&&s.phoneCount===1,7000);
  const invalid=await fetch(`http://127.0.0.1:${port}/api/clients`,{method:'PUT',body:'secret-body is not JSON'});
  assert.equal(invalid.status,400);assert.equal((await invalid.json()).error,'Invalid JSON body');
  const missing=await fetch(`http://127.0.0.1:${port}/missing?token=secret-query`);

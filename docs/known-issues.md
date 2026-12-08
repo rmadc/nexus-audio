@@ -49,6 +49,9 @@ issue numbers and detailed investigations are preserved in the
   During receiver backoff HOME also probes YouTube every five seconds; an
   observed offline-to-online transition triggers an immediate retry. Unrelated
   failures retain the normal backoff.
+  The receiver can restore senders during startup without emitting a connect
+  event; HOME reconciles the phone count after startup. After one outage test,
+  Play did not start audio but Next did; the cause remains unconfirmed.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines

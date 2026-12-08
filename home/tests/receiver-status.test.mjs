@@ -57,3 +57,10 @@ test('termination during an in-flight start is not mistaken for recovery',async(
  f.receiver.start=async()=>{};await f.retry();
  assert.equal(f.status.error,null);
 });
+
+test('successful restart reports sender state restored without a connect event',async()=>{
+ const receiver=new EventEmitter(),pairing=new EventEmitter();let connected=0;
+ receiver.connectedSenders=[];receiver.start=async()=>{receiver.connectedSenders=[{}];};pairing.start=()=>{};
+ const status=createReceiverStatus({receiver,pairing,emit:()=>{},log:()=>{},onStarted:()=>{connected=receiver.connectedSenders.length;}});
+ await status.start();assert.equal(connected,1);
+});
