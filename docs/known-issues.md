@@ -33,10 +33,16 @@ issue numbers and detailed investigations are preserved in the
 
 ## Network and services
 
-- **Receiver after an outage:** HOME `a147739`, including retry logic and
-  independent receiver and pairing errors, was deployed healthy on 2026-12-03.
-  Mock-receiver HTTP and unit tests pass; recovery with the real cast library
-  after an actual outage has not been tested.
+- **Receiver after an outage:** on 2026-12-08, unplugging Octopi's network
+  cable caused receiver session failures. HOME reported the receiver running
+  again, but the phone appeared connected while HOME saw no sender or play
+  request. The receiver library continued logging missing session parameters
+  after that readiness report. Restarting the HOME container with pairing
+  state intact restored playback using the existing phone link. A shorter
+  interruption did not terminate the receiver and recovered without a restart.
+  The cause of the failed recovery is not yet proven: asynchronous session
+  cleanup overlapping retries is one candidate. Mock-receiver tests do not
+  reproduce the real library's behavior.
 - **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
   lost until a router reboot. Evidence points to router forwarding state, but
   the underlying cause is unknown; historical item 11d has the observations.
