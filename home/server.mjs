@@ -10,6 +10,7 @@ import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
 import {tracePlayerState} from './player-state-trace.mjs';
 import {pendingSong} from './player-state.mjs';
 import {createUnplayableSkipper} from './skip-unplayable.mjs';
+import {pauseWhileStarting} from './pause-while-starting.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -318,7 +319,7 @@ function restartAt(position){
   latestSpeakerPlaying=null;referenceId=null;
   return startPlayback(playback.videoId,target,Date.now());
 }
-class HomePlayer extends Player {
+class HomePlayer extends pauseWhileStarting(Player,{statuses:PLAYER_STATUSES,isStarting:()=>playback.starting}) {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
   play(video,position,AID){playerStateTrace.begin();this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
