@@ -13,6 +13,7 @@ test('command trace is limited to command name and active-session flag',async(t)
  if(!path){try{path=new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver'));}catch{t.skip('pinned dependency is not installed');return;}}
  const patched=patchReceiverCommands(await readFile(path,'utf8'));
  assert.match(patched,/receiver-command \$\{name\} active=\$\{isSessionActive\}/);
+ assert.match(patched,/'updatePlaylist'/);
  assert.throws(()=>patchReceiverCommands(patched),/refusing to build/);
 });
 
