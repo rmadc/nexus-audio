@@ -70,8 +70,12 @@ issue numbers and detailed investigations are preserved in the
   the phone's behavior with this fix remains to be verified.
   HOME was itself the source of the backlog: it pushed the position to YouTube
   every 900 ms. It now pushes it at most every 10 seconds, and the phone counts
-  the time between updates. Why one send can take seconds is unknown. If the
-  phone behaves with this, `receiver-state-coalescer.mjs` can probably go.
+  the time between updates. A short ADB test on 2026-12-08 with two track
+  changes showed the right titles, no backward position jump and the phone 0 to
+  2 seconds behind HOME. Artwork was not inspected. Single sends still took up
+  to 2.7 seconds, for an unknown reason. After more listening,
+  `receiver-state-coalescer.mjs` can probably go. At the last queue entry with
+  autoplay off, the phone disables Next; that is expected.
   Still open: the skipped queue entry, Play after an outage, and age-restricted
   songs, which fail on every speaker and in the song store (not signed in).
   HOME's image build applies targeted fixes to the pinned library. In one outage
