@@ -17,8 +17,9 @@ issue numbers and detailed investigations are preserved in the
   lid closed and dropped off the network. Each `stop` to it waited 30 seconds and
   held every later command, so a song change took a minute. HOME now gives
   `stop` 4 seconds. THINKPAD still sleeps when its lid is closed and nothing
-  plays. A TCP connection to its RDP port (3389) woke it; a Wake-on-LAN magic
-  packet did not (one attempt each, 2026-12-08).
+  plays. A TCP connection to its RDP port (3389) woke it only for a few seconds,
+  too short for HOME to rejoin it; a Wake-on-LAN magic packet did nothing. With
+  it asleep, the other speakers' commands waited 1.5 to 2.5 seconds (tested).
   The phone showed 0:00 during this and ignored later updates that HOME
   reported as sent; why is unknown.
 - **START failure:** one start failed at commit for an unknown reason; later
@@ -31,8 +32,9 @@ issue numbers and detailed investigations are preserved in the
   been tested on the speakers; a stuck adapter is a separate case.
 - **Adapter restart:** HOME ignored a restarted adapter's observation sequence
   during one song, delaying a speaker's rejoin (historical item 6f-restart).
-  HOME now forgets the old sequence number when it rejoins a speaker. A real
-  restart retest is still needed.
+  HOME now forgets the old sequence number when it rejoins a speaker. On
+  2026-12-08 INTEL's adapter was killed mid-song and rejoined in about 8 seconds.
+  Stopping its scheduled task alone does not end the adapter process.
 - **Phone progress:** the ReVanced progress bar was reported to move beyond the
   screen; it was not reproduced or diagnosed.
 - **Other unconfirmed scenarios:** automatic next song, phone position after a
@@ -91,7 +93,7 @@ issue numbers and detailed investigations are preserved in the
   contain no receiver identity, pairing code, session token or request URL.
 - **Age-restricted songs** fail on every speaker and in the song store, which
   are not signed in to YouTube. HOME now skips a song that no speaker can start,
-  at most twice in a row. Not yet seen with a real restricted song.
+  at most twice in a row. Seen working with a real restricted song on 2026-12-08.
 - **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
   lost until a router reboot. Evidence points to router forwarding state, but
   the underlying cause is unknown; historical item 11d has the observations.
