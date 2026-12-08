@@ -63,6 +63,10 @@ issue numbers and detailed investigations are preserved in the
   the newest waiting unsolicited playing-position update; track changes,
   pauses and explicit replies use the normal ordered path. Live verification
   of phone display behavior after this change is still needed.
+  A controlled skip also showed HOME emitting the new queue entry with the
+  previous track's position before `play()` began. HOME now reports zero for
+  that transitional state, or the requested start position when available;
+  the phone's behavior with this fix remains to be verified.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines

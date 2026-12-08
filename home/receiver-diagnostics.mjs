@@ -21,11 +21,12 @@ export function traceSessionLifecycle(Session, log, now=Date.now) {
  }
  const send=Session.prototype.sendMessage;
  if(typeof send==='function')Session.prototype.sendMessage=function(messages,...args){
-  const names=(Array.isArray(messages)?messages:[messages]).map(message=>message?.name).filter(name=>name==='nowPlaying'||name==='onStateChange');
+  const relevant=(Array.isArray(messages)?messages:[messages]).filter(message=>message?.name==='nowPlaying'||message?.name==='onStateChange');
+  const names=relevant.map(message=>message.name),response=relevant.some(message=>message.AID!=null);
   if(!names.length)return send.call(this,messages,...args);
   const started=now();
   return Promise.resolve(send.call(this,messages,...args)).then(value=>{
-   const elapsed=now()-started;if(elapsed>=500)record(`receiver-state-send ${names.join('+')} elapsedMs=${elapsed} sent=${value===true}`);
+   const elapsed=now()-started;if(elapsed>=500)record(`receiver-state-send ${names.join('+')} elapsedMs=${elapsed} sent=${value===true} response=${response}`);
    return value;
   },error=>{
    const elapsed=now()-started;record(`receiver-state-send ${names.join('+')} elapsedMs=${elapsed} failed`);throw error;

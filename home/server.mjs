@@ -9,6 +9,7 @@ import {createReceiverStatus} from './receiver-status.mjs';
 import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
 import {tracePlayerState} from './player-state-trace.mjs';
 import {coalesceReceiverState} from './receiver-state-coalescer.mjs';
+import {pendingSong} from './player-state.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -320,7 +321,7 @@ class HomePlayer extends Player {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
   play(video,position,AID){playerStateTrace.begin();this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
-  pendingSong(){const next=this.requested;return next&&this.queue.current?.id===next.id&&playback.videoId!==next.id?next:null;}
+  pendingSong(){return pendingSong(this.queue.current,this.requested,playback.videoId);}
   async doPlay(video,position){
     const callbackAt=Date.now();
     listening.start(video.id);
