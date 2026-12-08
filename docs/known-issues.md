@@ -58,6 +58,11 @@ issue numbers and detailed investigations are preserved in the
   Slow outgoing playback-state sends are logged with their elapsed time and
   message names, so delayed phone updates can be distinguished from delayed
   speaker starts.
+  On 2026-12-08, position updates generated about once a second took up to
+  2.7 seconds to send through the library's serial queue. HOME now keeps only
+  the newest waiting unsolicited playing-position update; track changes,
+  pauses and explicit replies use the normal ordered path. Live verification
+  of phone display behavior after this change is still needed.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
