@@ -2,11 +2,11 @@
 // single error field. A pairing response cannot prove the receiver is running.
 import {keepReceiverRunning} from './receiver-restart.mjs';
 
-export function createReceiverStatus({receiver,pairing,emit,log,timers}){
+export function createReceiverStatus({receiver,pairing,emit,log,timers,networkProbe}){
  let code=null,receiverError=null,pairingError=null;
  receiver.on('error',e=>{receiverError=e.message;emit('error',{error:receiverError});});
  receiver.on('terminate',e=>{code=null;receiverError=e.message;emit('terminated',{error:receiverError});});
- const keeper=keepReceiverRunning({receiver,log,timers,
+ const keeper=keepReceiverRunning({receiver,log,timers,networkProbe,
   onError:e=>{code=null;receiverError=e.message;emit('startup-error',{error:receiverError});},
   onStarted:()=>{pairing.start();if(receiverError!==null){receiverError=null;emit('receiver-ready');}},
  });

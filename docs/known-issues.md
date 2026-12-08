@@ -46,6 +46,9 @@ issue numbers and detailed investigations are preserved in the
   shutdown and the dashboard retained a stale TV code. The patch avoids the
   disconnect message for failed or incompletely started sessions; HOME clears
   the old code on failure and restarts code refresh when the receiver starts.
+  During receiver backoff HOME also probes YouTube every five seconds; an
+  observed offline-to-online transition triggers an immediate retry. Unrelated
+  failures retain the normal backoff.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
