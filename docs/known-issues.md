@@ -90,7 +90,10 @@ issue numbers and detailed investigations are preserved in the
   nothing: the library acts on Pause only when already playing, and drops it
   while a song starts or resumes. HOME now keeps that Pause. Checked on the
   phone during two song changes and one resume.
-  After a pause and resume the phone was once 4 to 6 seconds behind HOME.
+  After a pause and resume the phone was once 4 to 6 seconds behind HOME. In
+  two more resumes it was at most 4 seconds behind, and the next position update
+  brought it within 1 second. The library never reads the response body of its
+  sends; whether that slows them is untested.
   Still open: the skipped queue entry, Play after an outage and the lag after
   resume.
   HOME's image build applies targeted fixes to the pinned library. In one outage
