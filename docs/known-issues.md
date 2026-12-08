@@ -94,8 +94,12 @@ issue numbers and detailed investigations are preserved in the
   two more resumes it was at most 4 seconds behind, and the next position update
   brought it within 1 second. The library never reads the response body of its
   sends; whether that slows them is untested.
-  Still open: the skipped queue entry, Play after an outage and the lag after
-  resume.
+  Play after an outage was reproduced on 2026-12-08: the receiver returned, but
+  its restart had emptied the library's queue, so Play and Next reached HOME and
+  did nothing. HOME now keeps the queue and puts it back; this is tested against
+  the library but not yet through a real outage. A restart of HOME itself still
+  loses the queue until the phone loads a song again.
+  Still open: the skipped queue entry and the lag after resume.
   HOME's image build applies targeted fixes to the pinned library. In one outage
   test on 2026-12-08 with those fixes the receiver returned within seconds of
   the network and Next played. HOME logs `receiver-session` begin
