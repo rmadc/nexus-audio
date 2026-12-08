@@ -59,8 +59,9 @@ test('real HOME state keeps receiver and pairing failures independent',async(t)=
  child.send('pairing-response');await delay(100);
  assert.equal((await state()).error,'receiver down');
  child.send('pairing-error');await delay(100);
- await until(s=>s.error==='pairing down',7000);
- child.send('pairing-response');await until(s=>s.error===null);
+ // A successful retry starts pairing again; the mock immediately returns a
+ // fresh code, clearing the earlier pairing error.
+ await until(s=>s.error===null&&s.pairingCode,7000);
  const invalid=await fetch(`http://127.0.0.1:${port}/api/clients`,{method:'PUT',body:'secret-body is not JSON'});
  assert.equal(invalid.status,400);assert.equal((await invalid.json()).error,'Invalid JSON body');
  const missing=await fetch(`http://127.0.0.1:${port}/missing?token=secret-query`);

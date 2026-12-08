@@ -627,4 +627,4 @@ eventLog.add('HOME','HOME started');
 let closing=false;
 async function shutdown(){if(closing)return;closing=true;receiverStatus.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});
-await receiverStatus.start();pairing.start();
+await receiverStatus.start();

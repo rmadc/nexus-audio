@@ -42,6 +42,10 @@ issue numbers and detailed investigations are preserved in the
   interruption did not terminate the receiver and recovered without a restart.
   The library allows failed token refreshes to return successfully and leaves
   the old RPC connection active while resetting shared session parameters.
+  In a subsequent outage test, both failed sessions also remained stuck in
+  shutdown and the dashboard retained a stale TV code. The patch avoids the
+  disconnect message for failed or incompletely started sessions; HOME clears
+  the old code on failure and restarts code refresh when the receiver starts.
   HOME's image build applies targeted fixes to the pinned library; recovery
   after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
