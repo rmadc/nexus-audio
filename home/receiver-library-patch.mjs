@@ -3,6 +3,10 @@
 // Exact matches intentionally make an upstream update fail at image build time.
 export function patchReceiverLibrary(source) {
  const replacements=[
+  // A failed token refresh leaves the send queue switched off, so a restarted
+  // session would receive commands and never answer. A fresh begin resets it.
+  ["        if (!isRefreshing) {\n            __classPrivateFieldSet(this, _Session_status, STATUSES.STARTING, \"f\");\n        }",
+   "        if (!isRefreshing) {\n            __classPrivateFieldSet(this, _Session_status, STATUSES.STARTING, \"f\");\n            __classPrivateFieldGet(this, _Session_taskQueue, \"f\").clear();\n            __classPrivateFieldGet(this, _Session_taskQueue, \"f\").setAutoStart(true);\n        }"],
   ["            // Refreshing happens internally, so we need to emit the error instead of\n            // Throwing it (i.e. don't pass it to `end()`).\n            if (isRefreshing) {\n                this.end(error).catch((error) => __classPrivateFieldGet(this, _Session_logger, \"f\").error('[yt-cast-receiver] Caught error ending session:', error));\n                ;\n            }",
    "            if (isRefreshing) {\n                this.end(error).catch((error) => __classPrivateFieldGet(this, _Session_logger, \"f\").error('[yt-cast-receiver] Caught error ending session:', error));\n                throw error;\n            }"],
   ["    const oldRPC = __classPrivateFieldGet(this, _Session_rpcConnection, \"f\");\n    __classPrivateFieldGet(this, _Session_taskQueue, \"f\").setAutoStart(false);",

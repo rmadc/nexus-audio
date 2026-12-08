@@ -58,3 +58,21 @@ test('patches the real library refresh failure and connection order',async(t)=>{
  assert.equal(ended,failure);
  assert.throws(()=>patchReceiverLibrary(patched),/refusing to build/);
 });
+
+test('a session started after a failed refresh sends again',async(t)=>{
+ let base;
+ try{base=new URL('./lib/app/',import.meta.resolve('yt-cast-receiver'));}catch{t.skip('pinned dependency is not installed');return;}
+ const patched=patchReceiverLibrary(await readFile(new URL('Session.js',base),'utf8'));
+ const start=patched.indexOf('        if (!isRefreshing) {',patched.indexOf('    async begin() {'));
+ const reset=patched.slice(start,patched.indexOf('\n        }',start)+10);
+ const files=await import('node:fs/promises'),{sep}=await import('node:path');
+ const queuePath=(await files.readdir(new URL('../',base),{recursive:true})).find(name=>name.endsWith('AsyncTaskQueue.js'));
+ const {default:AsyncTaskQueue}=await import(new URL(queuePath.split(sep).join('/'),new URL('../',base)));
+ const queue=new AsyncTaskQueue(),sent=[];
+ queue.setAutoStart(false);queue.stop(); // what a token refresh does first
+ new Function('isRefreshing','STATUSES','__classPrivateFieldSet','__classPrivateFieldGet','_Session_status','_Session_taskQueue',reset)(
+  false,{},()=>{},()=>queue,null,null);
+ queue.push({run:async()=>sent.push('state'),cancel(){}});
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.deepEqual(sent,['state']);
+});

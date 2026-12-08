@@ -96,9 +96,17 @@ issue numbers and detailed investigations are preserved in the
   sends; whether that slows them is untested.
   Play after an outage was reproduced on 2026-12-08: the receiver returned, but
   its restart had emptied the library's queue, so Play and Next reached HOME and
-  did nothing. HOME now keeps the queue and puts it back; this is tested against
-  the library but not yet through a real outage. A restart of HOME itself still
-  loses the queue until the phone loads a song again.
+  did nothing. HOME now keeps the queue and puts it back. This is tested against
+  the library only: in a second outage the phone reconnected and loaded the song
+  again by itself, so the saved queue was not needed. A restart of HOME itself
+  still loses the queue until the phone loads a song again.
+  In that second outage two more problems appeared. The reconnect started the
+  music although it had been paused. And the phone stayed paused at 0:00 on the
+  first song while HOME played the second: a failed token refresh had left the
+  library's send queue switched off, so the restarted session received commands
+  and never answered. HOME's library patch caused this by throwing from the
+  failed refresh. A fresh session now switches the queue on again; not yet
+  checked through a real outage.
   Still open: the skipped queue entry and the lag after resume.
   HOME's image build applies targeted fixes to the pinned library. In one outage
   test on 2026-12-08 with those fixes the receiver returned within seconds of
