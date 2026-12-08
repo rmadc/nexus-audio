@@ -138,6 +138,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
 | `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/player-state.mjs` | Selects the position for a queue entry pending playback |
+| `home/skip-unplayable.mjs` | Moves past a song no speaker can start, at most twice in a row |
 | `home/receiver-library-patch.mjs` | Applies checked fixes to the pinned receiver library during HOME image builds |
 | `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |

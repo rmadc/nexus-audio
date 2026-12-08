@@ -9,6 +9,7 @@ import {createReceiverStatus} from './receiver-status.mjs';
 import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
 import {tracePlayerState} from './player-state-trace.mjs';
 import {pendingSong} from './player-state.mjs';
+import {createUnplayableSkipper} from './skip-unplayable.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -329,7 +330,10 @@ class HomePlayer extends Player {
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
     eventLog.add('HOME','phone asked to play');
     // A newer command counts as success here: it reports the phone's state itself.
-    return (await startPlayback(video.id,position,callbackAt))!=='failed';
+    const outcome=await startPlayback(video.id,position,callbackAt);
+    if(outcome==='started')unplayable.started();
+    if(outcome==='failed')unplayable.failed();
+    return outcome!=='failed';
   }
   // The speakers hold the loaded song; resume starts it again at this position.
   // The new epoch makes late reports and a pending start from before stale.
@@ -378,6 +382,7 @@ class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   }
 }
 const homePlayer=new HomePlayer();
+const unplayable=createUnplayableSkipper({next:()=>homePlayer.next(),epoch:()=>playback.epoch,log:(text,level)=>eventLog.add('HOME',text,level)});
 const playerStateTrace=tracePlayerState(homePlayer);
 const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();

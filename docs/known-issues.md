@@ -75,13 +75,15 @@ issue numbers and detailed investigations are preserved in the
   to 2.7 seconds, for an unknown reason.
   At the last queue entry with
   autoplay off, the phone disables Next; that is expected.
-  Still open: the skipped queue entry, Play after an outage, and age-restricted
-  songs, which fail on every speaker and in the song store (not signed in).
+  Still open: the skipped queue entry and Play after an outage.
   HOME's image build applies targeted fixes to the pinned library. In one outage
   test on 2026-12-08 with those fixes the receiver returned within seconds of
   the network and Next played. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
   contain no receiver identity, pairing code, session token or request URL.
+- **Age-restricted songs** fail on every speaker and in the song store, which
+  are not signed in to YouTube. HOME now skips a song that no speaker can start,
+  at most twice in a row. Not yet seen with a real restricted song.
 - **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
   lost until a router reboot. Evidence points to router forwarding state, but
   the underlying cause is unknown; historical item 11d has the observations.
