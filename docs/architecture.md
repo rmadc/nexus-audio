@@ -136,6 +136,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
+| `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/receiver-library-patch.mjs` | Applies checked fixes to the pinned receiver library during HOME image builds |
 | `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
 | `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |

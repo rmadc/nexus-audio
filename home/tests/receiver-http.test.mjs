@@ -25,7 +25,8 @@ test('real HOME state keeps receiver and pairing failures independent',async(t)=
  await mkdir(join(pkg,'lib','app'),{recursive:true});
  await writeFile(join(pkg,'package.json'),JSON.stringify({name:'yt-cast-receiver',type:'module',main:'index.js'}));
  await writeFile(join(pkg,'index.js'),`
- export class Player { constructor(){this.queue={getState:()=>({})};} }
+ import {EventEmitter} from 'node:events';
+ export class Player extends EventEmitter { constructor(){super();this.queue={getState:()=>({})};} }
  export class DataStore { setLogger(){} }
  export class DefaultLogger { setLevel(){} }
  export class DefaultPlaylistRequestHandler {}

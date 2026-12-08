@@ -7,6 +7,7 @@ import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createReceiverStatus} from './receiver-status.mjs';
 import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
+import {tracePlayerState} from './player-state-trace.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
@@ -316,7 +317,7 @@ function restartAt(position){
 class HomePlayer extends Player {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
-  play(video,position,AID){this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
+  play(video,position,AID){playerStateTrace.begin();this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
   pendingSong(){const next=this.requested;return next&&this.queue.current?.id===next.id&&playback.videoId!==next.id?next:null;}
   async doPlay(video,position){
     const callbackAt=Date.now();
@@ -376,6 +377,7 @@ class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   }
 }
 const homePlayer=new HomePlayer();
+const playerStateTrace=tracePlayerState(homePlayer);
 const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
 let naturalAdvanceInFlight=false;
