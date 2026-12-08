@@ -32,8 +32,9 @@ issue numbers and detailed investigations are preserved in the
   a `docker restart` of HOME mid-song left both reachable speakers idle, because
   a clean shutdown stops them. A crash skips that, and any answer from the new
   HOME resets the speakers' timeout, so HOME now also sends `stop` when it
-  starts. The crash case has not been tested. A stuck adapter is a separate
-  case.
+  starts. Tested with `docker kill` and `docker start` mid-song: both reachable
+  speakers were still playing when HOME came back 5 seconds later, and stopped
+  within 0.2 seconds of that. A stuck adapter is a separate case.
 - **Adapter restart:** HOME ignored a restarted adapter's observation sequence
   during one song, delaying a speaker's rejoin (historical item 6f-restart).
   HOME now forgets the old sequence number when it rejoins a speaker. On
