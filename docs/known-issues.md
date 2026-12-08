@@ -59,8 +59,9 @@ issue numbers and detailed investigations are preserved in the
   message names, so delayed phone updates can be distinguished from delayed
   speaker starts.
   On 2026-12-08, position updates generated about once a second took up to
-  2.7 seconds to send through the library's serial queue. HOME now keeps only
-  the newest waiting unsolicited playing-position update; track changes,
+  2.7 seconds to send through the library's serial queue; later track-state
+  batches waited up to 11 seconds. HOME now keeps the newest waiting
+  unsolicited track or position state while preserving pending track metadata;
   pauses and explicit replies use the normal ordered path. Live verification
   of phone display behavior after this change is still needed.
   A controlled skip also showed HOME emitting the new queue entry with the
