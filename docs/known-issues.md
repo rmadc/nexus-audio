@@ -17,7 +17,9 @@ issue numbers and detailed investigations are preserved in the
   lid closed and dropped off the network. Each `stop` to it waited 30 seconds and
   held every later command, so a song change took a minute. HOME now gives
   `stop` 4 seconds. THINKPAD still sleeps when its lid is closed and nothing
-  plays. The phone showed 0:00 during this and ignored later updates that HOME
+  plays. A TCP connection to its RDP port (3389) woke it; a Wake-on-LAN magic
+  packet did not (one attempt each, 2026-12-08).
+  The phone showed 0:00 during this and ignored later updates that HOME
   reported as sent; why is unknown.
 - **START failure:** one start failed at commit for an unknown reason; later
   logging had not captured a recurrence (historical item 5).
