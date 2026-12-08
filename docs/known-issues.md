@@ -105,8 +105,11 @@ issue numbers and detailed investigations are preserved in the
   first song while HOME played the second: a failed token refresh had left the
   library's send queue switched off, so the restarted session received commands
   and never answered. HOME's library patch caused this by throwing from the
-  failed refresh. A fresh session now switches the queue on again; not yet
-  checked through a real outage.
+  failed refresh. A fresh session now switches the queue on again. In a third
+  outage the phone reconnected about 2.5 minutes after the receiver and then
+  followed Next, Pause and Play within 2 seconds of HOME. The paused music
+  started again on that reconnect too; this is still open, and it is not known
+  whether the phone was tapped to reconnect.
   Still open: the skipped queue entry and the lag after resume.
   HOME's image build applies targeted fixes to the pinned library. In one outage
   test on 2026-12-08 with those fixes the receiver returned within seconds of
