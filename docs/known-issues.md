@@ -13,6 +13,10 @@ issue numbers and detailed investigations are preserved in the
   spikes; its cause was not proven. See the [cast record](measurements/2026-11-29-first-cast-home-container.md).
 - **Slow starts:** preparing a new song has taken several seconds. The figures
   depend on the song, network and `yt-dlp`; see historical item 4.
+- **Sleeping speaker:** on 2026-12-08 THINKPAD entered Modern Standby with its
+  lid closed and dropped off the network. Each `stop` to it waited 30 seconds and
+  held every later command, so a song change took a minute and the phone stayed
+  at 0:00. HOME now gives `stop` 4 seconds. THINKPAD still sleeps when idle.
 - **START failure:** one start failed at commit for an unknown reason; later
   logging had not captured a recurrence (historical item 5).
 - **Per-speaker mute:** the dashboard mute failed in one 2026-11-30 test; the

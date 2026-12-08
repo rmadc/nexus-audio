@@ -165,9 +165,11 @@ function partial(action,phase,epoch,selected,done){
 async function apiClient(c,action,args={}) {
   return backendRouter.dispatch(c,action,args);
 }
+// Commands wait their turn behind a stop, so a sleeping speaker must not hold
+// them for long. A missed stop is retried (retryStop).
 function apiClientRaw(c,action,args={}) {
   const started=Date.now();
-  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{
+  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(action==='stop'?4000:30000)}).then(async r=>{
     let x;try{x=await r.json();}catch{throw Error(`Invalid JSON response (HTTP ${r.status})`);}
     if(!r.ok||!x.ok)throw Error(`HTTP ${r.status}: ${x.error||'command not acknowledged'}`);
     eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;
