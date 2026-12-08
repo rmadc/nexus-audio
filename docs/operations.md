@@ -380,6 +380,10 @@ are retried with an idempotent event ID. The store records events even for songs
 not yet in its audio library. Query `GET /songs/<video-id>/plays` on port 32130
 for the count and timestamps. Do not commit the outbox or listening history.
 
+The dashboard shows the number of stored songs and the space used out of the
+limit. HOME reads them from `GET /stats` on port 32130 and serves them as
+`/api/store`.
+
 Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
 octoprint`. Import a downloaded audio file and its yt-dlp info JSON with
 `pwsh scripts/import-song.ps1 -Target octoprint -AudioFile <audio> -MetadataFile

@@ -2,6 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 export const LIMIT_BYTES=1024**3;
 export function usedBytes(audioDir){return fs.readdirSync(audioDir,{withFileTypes:true}).filter(x=>x.isFile()).reduce((n,x)=>n+fs.statSync(path.join(audioDir,x.name)).size,0);}
+// Eviction keeps a song's row, so only rows that still have a file count.
+export function storeStats(db,audioDir,limit=LIMIT_BYTES){
+ const songs=db.prepare('SELECT filename FROM songs').all().filter(row=>fs.existsSync(path.join(audioDir,row.filename))).length;
+ return {songs,usedBytes:usedBytes(audioDir),limitBytes:limit};
+}
 export function lockWriter(dir){
  const file=path.join(dir,'.writer-lock');const fd=fs.openSync(file,'wx');fs.writeFileSync(fd,String(process.pid));fs.closeSync(fd);
  return ()=>{try{fs.unlinkSync(file);}catch(e){if(e.code!=='ENOENT')throw e;}};

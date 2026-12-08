@@ -3,11 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {dataDir,openStore,validId} from './store.mjs';
 import {createCacheManager} from './cache-manager.mjs';
+import {storeStats} from './capacity.mjs';
 const db=openStore();
 const cache=createCacheManager({db,dataDir});
 const server=http.createServer((req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/health' && req.method==='GET'){res.writeHead(200);return res.end('ok');}
+ if(pathname==='/stats' && req.method==='GET'){
+  let body;try{body=JSON.stringify(storeStats(db,path.join(dataDir,'audio')));}catch(e){console.error(`stats: ${e.message}`);res.writeHead(500);return res.end();}
+  res.writeHead(200,{'content-type':'application/json'});return res.end(body);
+ }
  if(pathname==='/cache' && req.method==='POST'){
   let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy();});
   req.on('end',()=>{let request;try{request=JSON.parse(body);}catch{res.writeHead(400);return res.end();}

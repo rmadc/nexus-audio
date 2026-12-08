@@ -32,6 +32,8 @@ test('imports a single song and serves its bytes and metadata',async()=>{
   const post=()=>fetch('http://127.0.0.1:32139/plays',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(event)});
   assert.equal((await post()).status,200);assert.equal((await post()).status,200);
   const history=await (await fetch('http://127.0.0.1:32139/songs/abcdefghijk/plays')).json();
+  const stats=await (await fetch('http://127.0.0.1:32139/stats')).json();
+  assert.deepEqual(stats,{songs:1,usedBytes:10,limitBytes:1024**3});
   assert.equal(history.count,1);assert.equal(history.plays[0].listened_seconds,90);
   const bad=await fetch('http://127.0.0.1:32139/plays',{method:'POST',body:'{}'});assert.equal(bad.status,400);
 

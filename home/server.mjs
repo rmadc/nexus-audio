@@ -497,6 +497,15 @@ const server=http.createServer(async(req,res)=>{
  try{
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
   if(req.method==='GET'&&/^\/api\/log(\?after=\d+)?$/.test(req.url)){json(res,200,eventLog.since(Number(req.url.split('=')[1]||0)));return;}
+  if(req.method==='GET'&&req.url==='/api/store'){
+    if(!process.env.NEXUS_STORE_URL){json(res,200,{configured:false});return;}
+    try{
+      const reply=await fetch(new URL('/stats',process.env.NEXUS_STORE_URL),{signal:AbortSignal.timeout(2000)});
+      if(!reply.ok)throw Error(`HTTP ${reply.status}`);
+      json(res,200,{configured:true,...await reply.json()});
+    }catch(e){json(res,200,{configured:true,error:e.message});}
+    return;
+  }
   if(req.method==='GET'&&req.url==='/api/events'){
     res.writeHead(200,{...headers,'content-type':'text/event-stream','connection':'keep-alive'});subscribers.add(res);res.write(`data: ${JSON.stringify(state())}\n\n`);req.on('close',()=>subscribers.delete(res));return;
   }
