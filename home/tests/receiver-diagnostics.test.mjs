@@ -13,3 +13,14 @@ test('reports overlapping session calls while preserving results and errors',asy
  assert.match(lines[2],/begin #2 failed/);
  assert.ok(lines.every(line=>!line.includes('private data')));
 });
+
+test('bounds log volume during a session storm',async()=>{
+ let now=0;const lines=[];
+ class Session { client={name:'YouTube'}; async begin(){} async end(){} }
+ traceSessionLifecycle(Session,line=>lines.push(line),()=>now);
+ const session=new Session();for(let i=0;i<30;i++)await session.begin();
+ assert.equal(lines.length,20);
+ now=1000;await session.begin();
+ assert.match(lines[20],/suppressed 40 lines/);
+ assert.equal(lines.length,23);
+});
