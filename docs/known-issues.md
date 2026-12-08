@@ -87,11 +87,12 @@ issue numbers and detailed investigations are preserved in the
   autoplay off, the phone disables Next; that is expected.
   In a later ADB test the song advanced on its own and the phone stayed within
   3 seconds of HOME. A Pause sent in the same second as that song change did
-  nothing: the phone kept playing and HOME logged no pause. A second Pause
-  worked. Seen once; unknown whether the phone or the receiver dropped it.
-  After a pause and resume the phone was 4 to 6 seconds behind HOME.
-  Still open: the skipped queue entry, Play after an outage, the lost Pause and
-  the lag after resume.
+  nothing: the library acts on Pause only when already playing, and drops it
+  while a song starts or resumes. HOME now keeps that Pause. Checked on the
+  phone during two song changes and one resume.
+  After a pause and resume the phone was once 4 to 6 seconds behind HOME.
+  Still open: the skipped queue entry, Play after an outage and the lag after
+  resume.
   HOME's image build applies targeted fixes to the pinned library. In one outage
   test on 2026-12-08 with those fixes the receiver returned within seconds of
   the network and Next played. HOME logs `receiver-session` begin

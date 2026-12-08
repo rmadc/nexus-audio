@@ -13,6 +13,7 @@ audio.
 | Scope and next step | `docs/roadmap.md` |
 | Bugs and traps | `docs/known-issues.md` |
 | What is installed and running | `docs/operations.md` |
+| Testing with the phone over ADB | `docs/phone-testing.md` |
 | Why it is this way | `docs/adr/`, `docs/history.md` |
 
 `docs/handoffs/` is history. When it disagrees with the other documents, the
