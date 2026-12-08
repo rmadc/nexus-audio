@@ -643,6 +643,9 @@ setInterval(()=>void keepGroupComplete().catch(e=>eventLog.add('HOME',`join chec
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null});
 eventLog.add('HOME','HOME started');
+// A crash skips the shutdown that stops the speakers, and a restarted HOME does
+// not know what they are playing.
+void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
 let closing=false;
 async function shutdown(){if(closing)return;closing=true;receiverStatus.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});

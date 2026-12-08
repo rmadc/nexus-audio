@@ -28,8 +28,12 @@ issue numbers and detailed investigations are preserved in the
   cause was not established. Whether the current design fixes it is unverified.
 - **Controller loss:** when observation forwarding is configured, the client has
   a 15-second HOME-loss timeout, and the renderer exits when its adapter's input
-  closes. HOME-loss behavior has not
-  been tested on the speakers; a stuck adapter is a separate case.
+  closes. The user saw the music stop when HOME lost the network. On 2026-12-08
+  a `docker restart` of HOME mid-song left both reachable speakers idle, because
+  a clean shutdown stops them. A crash skips that, and any answer from the new
+  HOME resets the speakers' timeout, so HOME now also sends `stop` when it
+  starts. The crash case has not been tested. A stuck adapter is a separate
+  case.
 - **Adapter restart:** HOME ignored a restarted adapter's observation sequence
   during one song, delaying a speaker's rejoin (historical item 6f-restart).
   HOME now forgets the old sequence number when it rejoins a speaker. On
