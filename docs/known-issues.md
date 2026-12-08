@@ -68,8 +68,15 @@ issue numbers and detailed investigations are preserved in the
   previous track's position before `play()` began. HOME now reports zero for
   that transitional state, or the requested start position when available;
   the phone's behavior with this fix remains to be verified.
-  HOME's image build applies targeted fixes to the pinned library; recovery
-  after an actual outage with those fixes remains unverified. HOME logs `receiver-session` begin
+  HOME was itself the source of the backlog: it pushed the position to YouTube
+  every 900 ms. It now pushes it at most every 10 seconds, and the phone counts
+  the time between updates. Why one send can take seconds is unknown. If the
+  phone behaves with this, `receiver-state-coalescer.mjs` can probably go.
+  Still open: the skipped queue entry, Play after an outage, and age-restricted
+  songs, which fail on every speaker and in the song store (not signed in).
+  HOME's image build applies targeted fixes to the pinned library. In one outage
+  test on 2026-12-08 with those fixes the receiver returned within seconds of
+  the network and Next played. HOME logs `receiver-session` begin
   and end calls, their overlap and completion to container stdout; these lines
   contain no receiver identity, pairing code, session token or request URL.
 - **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were

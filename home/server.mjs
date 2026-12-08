@@ -555,7 +555,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(incoming.event==='playing'){playback.paused=false;observedStatus=PLAYER_STATUSES.PLAYING;}
     if(incoming.event!=='timeupdate')await homePlayer.notifyExternalStateChange(observedStatus);
-    else if(now-(playback.lastSenderPositionAt||0)>=900){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
+    else if(now-(playback.lastSenderPositionAt||0)>=10000){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
     json(res,200,{ok:true});return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
