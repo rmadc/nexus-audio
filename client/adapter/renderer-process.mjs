@@ -38,7 +38,7 @@ export class RendererProcess {
    // The largest error since the last report that HOME accepted.
    if(this.telemetry?.startHomeNs!==message.startHomeNs)this.peakMs=0;
    if(Math.abs(message.peakErrorMs)>Math.abs(this.peakMs))this.peakMs=message.peakErrorMs;
-   this.telemetry=message;
+   this.telemetry=message;this.telemetryAt=this.now();
   }else if(message.type==='reply'){
    const waiter=this.waiting.get(message.id);if(!waiter)return;this.waiting.delete(message.id);
    message.ok?waiter.resolve():waiter.reject(Error(message.error||'Renderer refused the command'));

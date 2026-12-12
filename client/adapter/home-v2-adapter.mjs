@@ -255,17 +255,31 @@ export class Adapter {
   // decoded without errors: a cut-off download must not skip to the next song.
   if(this.endedStart===this.current.startHomeNs)return null;
   const position=Math.max(0,t.cursorFrames/48000),duration=t.streamDone?t.samples/48000:0;
-  const ended=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0&&position>=duration-0.05;
+  const complete=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0;
+  // Telemetry comes once a second and the audio has moved on since. A timer
+  // reports the end when it happens instead of at the next look.
+  const left=duration-position-(t.held?0:Math.min(ms()-renderer.telemetryAt,1500)/1000);
+  const ended=complete&&left<=0.05;
+  clearTimeout(this.endTimer);
+  if(complete&&!ended&&!t.held&&left<1.5){
+   this.endTimer=setTimeout(()=>void this.pollObservation().catch(e=>console.log('HOME observation:',e.message)),left*1000);
+   this.endTimer.unref?.();
+  }
+  // The timer and the once-a-second look must not both report the end.
+  if(ended&&this.endingStart===this.current.startHomeNs)return null;
+  if(ended)this.endingStart=this.current.startHomeNs;
   const event=ended?'ended':this.observedPlaying?'timeupdate':'playing';
   const peak=renderer.peakMs;
-  const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position,duration,paused:false,
+  const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:ended?duration:position,duration,paused:false,
     errorMs:t.errorMs,peakMs:peak,muted:t.muted,muteReason:t.muteReason,mutes:t.mutes,rendererGain:t.liveGain,traceMute:t.traceMute,trace:t.trace};
+  try{
   const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
   if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
   const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
   this.homeSeenAt=ms();
   if(!answer.ignored){this.observedPlaying=true;if(renderer.peakMs===peak)renderer.peakMs=0;if(ended)this.endedStart=this.current.startHomeNs;}
   return {payload,answer};
+  }finally{if(ended)this.endingStart=null;}
  }
  canReuse(videoId,positionMs){
   const renderer=this.renderer;

@@ -143,9 +143,10 @@ const stopRetries=new Map();
 function retryStop(c){
  const token={};stopRetries.set(c.id,token);
  void (async()=>{
-   for(let attempt=0;attempt<720&&stopRetries.get(c.id)===token;attempt++){
+   for(let attempt=0;attempt<126&&stopRetries.get(c.id)===token;attempt++){
      try{await apiClient(c,'stop',{epoch:playback.epoch});if(stopRetries.get(c.id)===token){stopRetries.delete(c.id);if(attempt)eventLog.add(c.id,'stop reached the speaker after retrying');}return;}
-     catch{await new Promise(done=>setTimeout(done,5000));}
+     // Quick at first, then once a minute, for about two hours.
+     catch{await new Promise(done=>setTimeout(done,attempt<6?5000:60000));}
    }
  })();
 }

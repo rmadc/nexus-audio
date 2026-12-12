@@ -152,3 +152,17 @@ test('an exclusive device is not probed while the renderer holds it',async()=>{
   assert.deepEqual(r.adapter.audioProbe(),{ok:true,detail:'in use by the renderer'});
  }finally{r.clean();}
 });
+
+test('the end of a song is reported when it happens, not at the next look',async()=>{
+ const sent=[];
+ const r=rig({},{observationUrl:'http://home/api/observation',post:async(_url,options)=>{sent.push(JSON.parse(options.body));return {ok:true,json:async()=>({ok:true})};}});try{
+  await r.adapter.command('prepare',{...prepare,position:0});
+  await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:0});
+  const say=async extra=>{r.children[0].say(telemetry(extra));await new Promise(done=>setTimeout(done,20));};
+  await say({});await r.adapter.pollObservation();
+  await say({cursorFrames:48000*99.8});await r.adapter.pollObservation();
+  assert.equal(sent.at(-1).event,'timeupdate');
+  await new Promise(done=>setTimeout(done,400));
+  assert.deepEqual(sent.map(x=>x.event),['playing','timeupdate','ended']);assert.equal(sent.at(-1).position,100);
+ }finally{r.clean();}
+});
