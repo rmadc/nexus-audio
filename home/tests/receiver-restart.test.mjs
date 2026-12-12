@@ -48,3 +48,23 @@ test('a second terminate does not start a second timer, and stop cancels it',asy
  receiver.emit('terminate',Error('x'));
  assert.equal(timers.pending.length,0);
 });
+
+test('network recovery wakes a backed-off retry without resetting the TV identity',async()=>{
+ const timers=fakeTimers(),receiver=fakeReceiver(0),log=[];let online=false;
+ const keeper=keepReceiverRunning({receiver,log:t=>log.push(t),onError:()=>{},timers,firstWaitMs:60000,
+  networkProbe:async()=>{if(!online)throw Error('offline');}});
+ await keeper.start();receiver.emit('terminate',Error('offline'));
+ const fireProbe=async()=>{const i=timers.pending.findIndex(t=>t.ms===5000);assert.notEqual(i,-1);const [task]=timers.pending.splice(i,1);task.fn();await new Promise(r=>setImmediate(r));};
+ await fireProbe();assert.equal(receiver.starts,1);
+ online=true;await fireProbe();assert.equal(receiver.starts,2);
+ assert.ok(log.some(line=>line.includes('Network returned')));
+ assert.equal(timers.pending.length,0);
+});
+
+test('a reachable network does not bypass backoff for unrelated receiver errors',async()=>{
+ const timers=fakeTimers(),receiver=fakeReceiver(0);
+ const keeper=keepReceiverRunning({receiver,log:()=>{},onError:()=>{},timers,firstWaitMs:60000,networkProbe:async()=>{}});
+ await keeper.start();receiver.emit('terminate',Error('unrelated'));
+ const i=timers.pending.findIndex(t=>t.ms===5000);const [probe]=timers.pending.splice(i,1);probe.fn();await new Promise(r=>setImmediate(r));
+ assert.equal(receiver.starts,1);keeper.stop();assert.equal(timers.pending.length,0);
+});

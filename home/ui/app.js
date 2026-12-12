@@ -397,3 +397,19 @@ $('log-copy').onclick=async()=>{
  setTimeout(()=>$('log-copy').textContent='Copy all',1400);
 };
 pollLog();setInterval(pollLog,500);
+
+const storeSize=bytes=>bytes>=1024**3?`${+(bytes/1024**3).toFixed(2)} GB`:`${Math.round(bytes/1024**2)} MB`;
+async function pollStore(){
+ try{
+  const r=await fetch('/api/store',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!r.ok)return;
+  const data=await r.json();
+  $('store').hidden=!data.configured;
+  $('store-used').hidden=!!data.error;
+  if(data.error){$('store-text').textContent='Unavailable';return;}
+  if(!data.configured)return;
+  $('store-text').textContent=`${data.songs} ${data.songs===1?'song':'songs'} · ${storeSize(data.usedBytes)} of ${storeSize(data.limitBytes)}`;
+  $('store-used').value=data.usedBytes/data.limitBytes;
+ }catch{}
+}
+pollStore();setInterval(pollStore,15000);

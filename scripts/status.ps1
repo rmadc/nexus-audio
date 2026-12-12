@@ -1,0 +1,40 @@
+# Read-only. Shows which commit each part runs and whether HEAD has changed it since.
+# Usage: pwsh scripts/status.ps1
+# Run it in PowerShell: Git Bash's ssh cannot reach the Windows ssh-agent.
+# It does not check health. A current commit does not prove that anything works.
+[CmdletBinding()]
+param([string]$ServiceHost = 'octoprint', [string]$Raptop = 'raptop', [string]$Thinkpad = 'thinkpad', [int]$Max = 8)
+$root = Split-Path $PSScriptRoot -Parent
+$head = (git -C $root rev-parse HEAD).Trim()
+$ssh = '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8'
+$paths = @{ home = 'home'; 'song-store' = 'song-store'; clock = 'clock'; client = 'client' }
+
+function Write-Part([string]$Name, [string]$Commit, [string]$Component) {
+  if (-not $Commit) { Write-Host ('{0,-11} unreachable or not recorded' -f $Name) -ForegroundColor Yellow; return }
+  git -C $root cat-file -e "$Commit^{commit}" 2>$null
+  if ($LASTEXITCODE -ne 0) { Write-Host ('{0,-11} {1}  not in this repo' -f $Name, $Commit.Substring(0, 7)) -ForegroundColor Yellow; return }
+  $what = git -C $root log -1 --format='%ad  %s' --date=format:'%m-%d %H:%M' $Commit
+  Write-Host ('{0,-11} {1}  {2}' -f $Name, $Commit.Substring(0, 7), $what)
+  # Commits since that touched this part's folder, oldest last.
+  $behind = @(git -C $root log --format='%h %s' "$Commit..$head" -- $paths[$Component])
+  if (-not $behind.Count) { return }
+  Write-Host ("            BEHIND by {0} commit(s):" -f $behind.Count) -ForegroundColor Yellow
+  $behind | Select-Object -First $Max | ForEach-Object { Write-Host "              $_" -ForegroundColor Yellow }
+  if ($behind.Count -gt $Max) { Write-Host ("              ... {0} more (git log {1}..HEAD -- {2})" -f ($behind.Count - $Max), $Commit.Substring(0, 7), $paths[$Component]) -ForegroundColor Yellow }
+}
+function Get-InstalledCommit([string[]]$Lines) {
+  try { (($Lines -join "`n") | ConvertFrom-Json).commit } catch { $null }
+}
+
+Write-Host "HEAD $($head.Substring(0, 7))" -ForegroundColor Cyan
+
+$log = ssh @ssh $ServiceHost 'cat ~/nexus-audio/deployments.log' 2>$null
+foreach ($svc in 'home', 'song-store', 'clock') {
+  $m = @($log) | ForEach-Object { [regex]::Match($_, "\s$svc\s+([0-9a-f]{40})") } | Where-Object Success | Select-Object -Last 1
+  Write-Part $svc $m.Groups[1].Value $svc
+}
+
+$intel = Join-Path $HOME 'Code/nexus-wasapi-lab/installed.json'
+Write-Part 'INTEL' $(if (Test-Path $intel) { Get-InstalledCommit (Get-Content $intel) }) 'client'
+Write-Part 'THINKPAD' (Get-InstalledCommit (ssh @ssh $Thinkpad 'powershell -NoProfile -Command "Get-Content $HOME\Code\nexus-wasapi-lab\installed.json"' 2>$null)) 'client'
+Write-Part 'RAPTOP' (Get-InstalledCommit (ssh @ssh $Raptop 'cat ~/nexus-client/installed.json' 2>$null)) 'client'

@@ -6,7 +6,7 @@ export const PROTOCOL=1;
 export class RendererProcess {
  constructor(child,{now=()=>Date.now()}={}){
   this.child=child;this.now=now;this.nextId=0;this.waiting=new Map();
-  this.state=null;this.telemetry=null;this.error='';this.peakMs=0;
+  this.state=null;this.telemetry=null;this.error='';this.peakMs=0;this.tracks=new Map();this.deviceReady=false;
   this.submitted=0;this.advancedAt=null;this.exitCode=undefined;this.requested=false;this.listeners=new Set();
   // Both pipes are always read: a full one would freeze the renderer. Its
   // console messages are not needed; failures are in logs/renderer-errors.log.
@@ -27,15 +27,18 @@ export class RendererProcess {
   let message;try{message=JSON.parse(line);}catch{return;}
   if(message.type==='hello'){if(message.protocol!==PROTOCOL){this.error=`Renderer protocol ${message.protocol}, expected ${PROTOCOL}`;this.kill();}}
   else if(message.type==='state')this.state=message;
+  else if(message.type==='deviceReady')this.deviceReady=true;
+  else if(message.type==='trackReady')this.tracks.set(message.trackId,{ready:true});
+  else if(message.type==='trackError')this.tracks.set(message.trackId,{ready:false,error:String(message.error||'Track failed')});
   // No output device for now: the renderer is reopening one, not stuck.
-  else if(message.type==='waitingForDevice'){if(this.advancedAt!==null)this.advancedAt=this.now();}
+  else if(message.type==='waitingForDevice'){this.deviceReady=false;if(this.advancedAt!==null)this.advancedAt=this.now();}
   else if(message.type==='error')this.error=String(message.message);
   else if(message.type==='telemetry'){
    if(message.submittedFrames>this.submitted){this.submitted=message.submittedFrames;this.advancedAt=this.now();}
    // The largest error since the last report that HOME accepted.
    if(this.telemetry?.startHomeNs!==message.startHomeNs)this.peakMs=0;
    if(Math.abs(message.peakErrorMs)>Math.abs(this.peakMs))this.peakMs=message.peakErrorMs;
-   this.telemetry=message;
+   this.telemetry=message;this.telemetryAt=this.now();
   }else if(message.type==='reply'){
    const waiter=this.waiting.get(message.id);if(!waiter)return;this.waiting.delete(message.id);
    message.ok?waiter.resolve():waiter.reject(Error(message.error||'Renderer refused the command'));

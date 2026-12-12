@@ -22,7 +22,7 @@ class PipePlayback {
   // `song` plays from `stream` and already has its start position.
   PipePlayback(StreamingPcm& stream, std::unique_ptr<ContinuousSongRenderer> song, double volume,
                int64_t home_ns, int64_t position_ms, double gain)
-      : stream_(stream), song_(std::move(song)), volume_(volume), home_ns_(home_ns),
+      : stream_(&stream), song_(std::move(song)), volume_(volume), home_ns_(home_ns),
         position_ms_(position_ms), live_gain_(gain) {}
 
   // The adapter sets the gain. It changes amplitude only, never the cursor.
@@ -44,6 +44,17 @@ class PipePlayback {
       held_ = false;
       new_cursor();
     }
+  }
+
+  // Switch to an independently buffered song without replacing the output
+  // device or clock. The owner must keep the new stream alive until replaced.
+  // Called on the playback thread at a command boundary.
+  void replace_song(StreamingPcm& stream, int64_t home_ns, int64_t position_ms) {
+    stream_ = &stream;
+    home_ns_ = home_ns;
+    position_ms_ = position_ms;
+    held_ = false;
+    new_cursor();
   }
 
   // A fresh cursor for the same start, after the output stream was replaced: it
@@ -113,7 +124,7 @@ class PipePlayback {
 
  private:
   void new_cursor() {
-    song_ = std::make_unique<ContinuousSongRenderer>(stream_, home_ns_, volume_);
+    song_ = std::make_unique<ContinuousSongRenderer>(*stream_, home_ns_, volume_);
     song_->set_start_position(static_cast<double>(position_ms_) * 48.0);
     fade_out_ = false;
     previous_wake_ns_ = 0;
@@ -156,7 +167,7 @@ class PipePlayback {
     if (recent_.size() > 3) recent_.pop_front();
   }
 
-  StreamingPcm& stream_;
+  StreamingPcm* stream_;
   std::unique_ptr<ContinuousSongRenderer> song_;
   double volume_;
   int64_t home_ns_, position_ms_;

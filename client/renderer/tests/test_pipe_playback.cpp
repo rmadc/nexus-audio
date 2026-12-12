@@ -13,10 +13,15 @@ using nexus::PipeCommand;
 
 static constexpr size_t frames = 480;
 
+static void append_mono(nexus::StreamingPcm& stream,const float* input,size_t count){
+ std::vector<float> stereo;stereo.reserve(count*2);
+ for(size_t i=0;i<count;++i){stereo.push_back(input[i]);stereo.push_back(input[i]);}
+ stream.append(stereo.data(),stereo.size());
+}
 int main() {
   nexus::StreamingPcm pcm;
   const std::vector<float> song(48000 * 4, 0.5f);
-  pcm.append(song.data(), song.size());
+  append_mono(pcm,song.data(),song.size());
   const int64_t start = 1000000000;
   auto cursor = std::make_unique<ContinuousSongRenderer>(pcm, start, 1.0);
   nexus::PipePlayback playback(pcm, std::move(cursor), 1.0, start, 0, 1.0);
@@ -83,5 +88,21 @@ int main() {
   CHECK(line.find("{\"type\":\"telemetry\",\"startHomeNs\":\"" + std::to_string(moved.home_ns) + "\",\"submittedFrames\":123,") == 0);
   CHECK(line.find("\"ytExit\":0,\"ffExit\":259") != std::string::npos);
   CHECK(line.find("\"trace\":\"none\"}") != std::string::npos);
+  // A different, already-buffered stereo song can take over without replacing
+  // the playback object. Both channels keep their identity and shared clock.
+  nexus::StreamingPcm next;
+  std::vector<float> next_pcm(48000 * 2 * 4);
+  for(size_t i=0;i<next_pcm.size()/2;++i){next_pcm[2*i]=0.2f;next_pcm[2*i+1]=-0.4f;}
+  next.append(next_pcm.data(),next_pcm.size());
+  const int64_t next_start=static_cast<int64_t>(heard+20000000);
+  playback.replace_song(next,next_start,0);
+  play();CHECK(block.front()==0.0f && block.back()==0.0f);
+  play();CHECK(block.front()==0.0f && block.back()==0.0f);
+  play();play();
+  CHECK(std::abs(block[0]-0.2f)<1e-4f);
+  CHECK(std::abs(block[1]+0.4f)<1e-4f);
+  CHECK(playback.home_ns()==next_start);
+  CHECK(playback.stats().position_frames>=960 && playback.stats().position_frames<962);
+
   std::cout << "pipe playback tests passed\n";
 }

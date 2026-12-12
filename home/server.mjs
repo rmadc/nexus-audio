@@ -1,20 +1,27 @@
-import {createHomeBackends} from './home-backends.mjs';
+import {selectReference} from './group-reporting.mjs';
+import {createListeningTracker,groupIsAudible} from './listening-tracker.mjs';
+import {createPlayOutbox} from './play-outbox.mjs';
+import {fileURLToPath} from 'node:url';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createReceiverStatus} from './receiver-status.mjs';
+import {traceSessionLifecycle} from './receiver-diagnostics.mjs';
+import {tracePlayerState} from './player-state-trace.mjs';
+import {pendingSong} from './player-state.mjs';
+import {createUnplayableSkipper} from './skip-unplayable.mjs';
+import {pauseWhileStarting} from './pause-while-starting.mjs';
+import {keepQueue} from './keep-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
+import {createSpeakerWait} from './speaker-wait.mjs';
+import {waitForStore} from './store-wait.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
-const backendRouter=createHomeBackends({send:(c,action,args)=>apiClientRaw(c,action,args),fetchCapabilities:async c=>{
- const started=Date.now();
- try{const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return await r.json();}
- catch(e){eventLog.add(c.id,`capability check failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;}
-}});
-const nativeGroup=createNativeGroup({backends:backendRouter,clockNs:()=>{
+const speakerWait=createSpeakerWait();
+const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,args),clockNs:()=>{
   const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
   return readClockNs(host,Number(port||48790));
-},startLeadMs:500});
+},startLeadMs:0});
 import http from 'node:http';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
@@ -28,8 +35,18 @@ class Store extends DataStore {
   async clear(){throw Error('Delete pairing state manually with HOME stopped');}
 }
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
+const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',import.meta.resolve('yt-cast-receiver')));
+traceSessionLifecycle(ReceiverSession, text=>console.log(text));
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
 const eventLog=createEventLog();
+let playOutbox=null;
+if(process.env.NEXUS_STORE_URL){
+ try{playOutbox=await createPlayOutbox({dir:fileURLToPath(new URL('./play-history/',configFile)),url:new URL('/plays',process.env.NEXUS_STORE_URL).href});}
+ catch(e){console.error(`Play history disabled: ${e.message}`);}
+}
+const listening=createListeningTracker({completed:event=>{
+ if(playOutbox)void playOutbox.add(event).catch(e=>console.error(`Play history: ${e.message}`));
+}});
 function validate(body){
   if(!body || !Array.isArray(body.clients)||body.clients.length>24)throw Error('Invalid clients');
   const ids=new Set();
@@ -50,15 +67,10 @@ try{const previous=JSON.parse(await readFile(configFile,'utf8'));
   config=validate(previous);}catch(e){if(e.code!=='ENOENT')throw e;config={clients:[]};}
 let connected=0,seq=0;
 const clientTiming={};
-// Keep a stable reference during joins. Choosing the first checkbox afresh on each
-// registration would reinterpret offsets when a previously disabled client rejoins.
-let leaderId=null;
+// HOME uses one fresh observation at a time for its single position display.
+// This reference does not direct any speaker and may change when reports stop.
+let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
-function leaderClient(){
- const active=selectedClients();
- if(!active.some(c=>c.id===leaderId))leaderId=active[0]?.id||null;
- return active.find(c=>c.id===leaderId)||null;
-}
 function clientVolume(c){
  // The phone's volume is the master. The offset is in the same percentage
  // points, so one step here sounds like one step on the phone.
@@ -91,18 +103,39 @@ function scheduleRetime(id){
     e=>eventLog.add(id,`delay change failed: ${e.message}; it applies at the next start`,'warn'));
  },300));
 }
+// Cache requests are asynchronous and ordered, so a slow request cannot replace
+// a newer current/next pair after the queue changes.
+let cachePosts=Promise.resolve();
+function requestCache(current,next=null){
+ if(!process.env.NEXUS_STORE_URL||!/^[A-Za-z0-9_-]{11}$/.test(current||''))return;
+ cachePosts=cachePosts.catch(()=>{}).then(async()=>{
+  const response=await fetch(new URL('/cache',process.env.NEXUS_STORE_URL),{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({current,next:next&&/^[A-Za-z0-9_-]{11}$/.test(next)?next:null}),signal:AbortSignal.timeout(3000)});
+  if(!response.ok)throw Error(`store HTTP ${response.status}`);
+ }).catch(e=>eventLog.change('cache-request','HOME',`song store unavailable: ${e.message}`,'warn'));
+}
 // A few seconds into a song, the speakers load the next one in the queue, so
-// that moving to it does not wait for the download.
+// that moving to it does not wait for the download. With a song store they load
+// it once the store has it; a skip before that loads it from YouTube.
+const nextVideoId=()=>{const queue=homePlayer.queue.getState();return (queue.next||queue.autoplay)?.id;};
+const storeHas=async videoId=>(await fetch(new URL(`/songs/${videoId}/audio`,process.env.NEXUS_STORE_URL),{method:'HEAD',signal:AbortSignal.timeout(3000)})).ok;
 function schedulePreload(epoch,ids){
- setTimeout(()=>{
-  if(playback.epoch!==epoch)return;
-  const queue=homePlayer.queue.getState();
-  const videoId=(queue.next||queue.autoplay)?.id;
-  if(!videoId||videoId===playback.videoId)return;
-  for(const c of selectedClients().filter(c=>ids.includes(c.id)))
-   apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
-    e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
- },4000).unref();
+ setTimeout(()=>void preloadNext(epoch,ids),4000).unref();
+}
+async function preloadNext(epoch,ids){
+ if(playback.epoch!==epoch)return;
+ const videoId=nextVideoId();
+ if(!videoId||videoId===playback.videoId)return;
+ requestCache(playback.videoId,videoId);
+ if(process.env.NEXUS_STORE_URL){
+  const found=await waitForStore({has:()=>storeHas(videoId),wanted:()=>playback.epoch===epoch&&nextVideoId()===videoId});
+  // The queue may have changed while waiting; then the new next song is loaded.
+  if(found==='stale')return preloadNext(epoch,ids);
+  if(found!=='stored')eventLog.add('HOME',`the next song is not in the song store (${found}); speakers load it from YouTube`,'warn');
+ }
+ for(const c of selectedClients().filter(c=>ids.includes(c.id)))
+  apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
+   e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
 }
 
 let groupHealth={ok:true,phase:'idle',failures:[],epoch:0};
@@ -120,9 +153,10 @@ const stopRetries=new Map();
 function retryStop(c){
  const token={};stopRetries.set(c.id,token);
  void (async()=>{
-   for(let attempt=0;attempt<720&&stopRetries.get(c.id)===token;attempt++){
+   for(let attempt=0;attempt<126&&stopRetries.get(c.id)===token;attempt++){
      try{await apiClient(c,'stop',{epoch:playback.epoch});if(stopRetries.get(c.id)===token){stopRetries.delete(c.id);if(attempt)eventLog.add(c.id,'stop reached the speaker after retrying');}return;}
-     catch{await new Promise(done=>setTimeout(done,5000));}
+     // Quick at first, then once a minute, for about two hours.
+     catch{await new Promise(done=>setTimeout(done,attempt<6?5000:60000));}
    }
  })();
 }
@@ -136,15 +170,28 @@ function partial(action,phase,epoch,selected,done){
  for(const c of missed)retryStop(c);
  return true;
 }
-async function apiClient(c,action,args={}) {
-  return backendRouter.dispatch(c,action,args);
-}
-function apiClientRaw(c,action,args={}) {
+// Commands wait their turn behind a stop, so a sleeping speaker must not hold
+// them for long. A missed stop is retried (retryStop).
+function apiClient(c,action,args={}) {
   const started=Date.now();
-  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(30000)}).then(async r=>{const x=await r.json();if(!r.ok||!x.ok)throw Error(x.error||`${r.status}`);eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;}).catch(e=>{eventLog.add(c.id,`${action} failed after ${Date.now()-started} ms: ${e.message}`,'error');throw e;});
+  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(action==='stop'?4000:30000)}).then(async r=>{
+    speakerWait.answered(c.id,true);
+    let x;try{x=await r.json();}catch{throw Error(`Invalid JSON response (HTTP ${r.status})`);}
+    if(!r.ok||!x.ok)throw Error(`HTTP ${r.status}: ${x.error||'command not acknowledged'}`);
+    eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;
+  }).catch(e=>{
+    // No HTTP reply at all: asleep, off or unplugged.
+    if(e.name==='TimeoutError'||e.name==='TypeError')speakerWait.answered(c.id,false);
+    const elapsedMs=Date.now()-started,causes=errorCauses(e);
+    console.error('HOME client request failure:',JSON.stringify({client:c.id,method:'POST',path:'/command',action,elapsedMs,causes}));
+    const cause=e.cause?.code||e.cause?.message;
+    eventLog.add(c.id,`${action} failed after ${elapsedMs} ms: ${e.message}${cause?` (${cause})`:''}`,'error');throw e;
+  });
 }
 const dispatchQueue=createDispatchQueue();
+let groupStartAbort=null;
 function queueDispatch(action,args={}) {
+  if(['play','pause','stop'].includes(action))groupStartAbort?.abort();
   const receivedAt=Date.now();
   return dispatchQueue(async()=>{
     const dispatchStartedAt=Date.now();
@@ -153,18 +200,17 @@ function queueDispatch(action,args={}) {
     console.log('HOME trace:',JSON.stringify({event:'dispatch-start',action,receivedAt,dispatchStartedAt,queueWaitMs:dispatchStartedAt-receivedAt}));
     eventLog.add('HOME',`sending ${action} to speakers (waited ${dispatchStartedAt-receivedAt} ms in queue)`);
     const selected=selectedClients();
-    leaderClient();
     if(!selected.length)return true;
     if(action==='stop'){
-      const results=await nativeGroup.stop(selected);
+      const results=await speakerWait.settle(selected,c=>apiClient(c,'stop'));
       return partial(action,'stopped',args.epoch,selected,results.map(r=>r.status==='fulfilled'&&r.value?.ok===true));
     }
     if(action==='pause'){
-      const results=await Promise.allSettled(selected.map(c=>apiClient(c,'pause',{epoch:args.epoch})));
+      const results=await speakerWait.settle(selected,c=>apiClient(c,'pause',{epoch:args.epoch}));
       return partial(action,'paused',args.epoch,selected,results.map(r=>r.status==='fulfilled'));
     }
     if(action==='volume'){
-      const results=await Promise.allSettled(selected.map(c=>sendVolume(c)));
+      const results=await speakerWait.settle(selected,sendVolume);
       // A missed volume change leaves that speaker playing; only report it.
       const missed=selected.filter((c,i)=>results[i].status==='rejected').map(c=>`${c.id} volume failed`);
       if(missed.length)emit('volume-failed',{failures:missed});
@@ -172,22 +218,37 @@ function queueDispatch(action,args={}) {
     }
     try{
       for(const c of selected)stopRetries.delete(c.id);
+      const controller=new AbortController();groupStartAbort=controller;
+      const pendingEvents=[];let session=null;
+      const onMember=event=>{
+        if(!session){pendingEvents.push(event);return;}
+        if(runningGroup!==session||playback.epoch!==args.epoch)return;
+        session.joining.delete(event.id);
+        if(event.cancelled)return;
+        if(event.ok){
+          session.started.add(event.id);
+          eventLog.add(event.id,'started as soon as ready');
+          schedulePreload(args.epoch,[event.id]);
+        }else{
+          const failure=`${event.id} ${event.error}`;
+          groupHealth={...groupHealth,ok:false,failures:[...groupHealth.failures,failure]};
+          emit('speaker-start-failed',{failures:[failure]});
+          const client=selectedClients().find(c=>c.id===event.id);if(client)retryStop(client);
+        }
+      };
       const nativeResult=await nativeGroup.start({
         clients:selected,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
         volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
-        fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0]))
+        fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0])),
+        stillCurrent:c=>args.epoch===playback.epoch&&(!c||selectedClients().some(x=>x.id===c.id)),onMember,signal:controller.signal
       });
-      const failures=nativeResult.failed.map(x=>`${x.id} ${x.error}`);
-      // HOME follows one speaker's reports, so it must be one that started.
-      if(!nativeResult.started.includes(leaderId))leaderId=nativeResult.started[0];
-      groupHealth={ok:!failures.length,phase:'starting',epoch:args.epoch,failures,at:nativeResult.at};
-      if(failures.length)emit('speaker-start-failed',{failures});
-      for(const c of selected)if(!nativeResult.started.includes(c.id))retryStop(c);
-      runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,since:Date.now(),attempts:new Map(),joining:new Set()};
-      schedulePreload(args.epoch,nativeResult.started);
+      if(args.epoch!==playback.epoch)return false;
+      groupHealth={ok:true,phase:'starting',epoch:args.epoch,failures:[],at:nativeResult.at};
+      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,since:Date.now(),attempts:new Map(),joining:new Set(selected.map(c=>c.id)),started:new Set()};
+      for(const event of pendingEvents)onMember(event);
       emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
       return true;
-    }catch(e){console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
+    }catch(e){if(args.epoch!==playback.epoch)return false;console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
   },e=>{
     // Without this, one unreachable speaker could end HOME. The group failure
     // also sends stop to each speaker on its own.
@@ -217,7 +278,7 @@ function syncSnapshot(now=Date.now()){
     driftMs:valid?Math.round((Number.isFinite(obs.peakMs)?obs.peakMs:obs.errorMs)*100)/100:null,valid,
     status:!reported?'waiting':!valid?'stale-telemetry':obs.muted?'muted':Math.abs(obs.errorMs)>=5?'drifting':'in-sync'};
  }
- return {at:now,leader:leaderClient()?.id,measurements};
+ return {at:now,reference:referenceId,measurements};
 }
 function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
@@ -231,24 +292,23 @@ function emit(type,data={}){
   const logData=type==='play'?Object.fromEntries(Object.entries(data).filter(([key])=>key!=='videoId')):data;
   console.log('HOME:',type,JSON.stringify(logData));
 }
-let latestLeaderPlaying=null;
-const leaderPlayWaiters=new Set();
-function waitForLeaderPlaying(epoch,videoId){
-  if(latestLeaderPlaying?.epoch===epoch&&latestLeaderPlaying.videoId===videoId)return Promise.resolve(true);
+let latestSpeakerPlaying=null;
+const speakerPlayWaiters=new Set();
+function waitForSpeakerPlaying(epoch,videoId){
+  if(latestSpeakerPlaying?.epoch===epoch&&latestSpeakerPlaying.videoId===videoId)return Promise.resolve(true);
   return new Promise(resolve=>{
-    const waiter={epoch,videoId,resolve,timer:setTimeout(()=>{leaderPlayWaiters.delete(waiter);resolve(false);},10000)};
-    leaderPlayWaiters.add(waiter);
+    const waiter={epoch,videoId,resolve,timer:setTimeout(()=>{speakerPlayWaiters.delete(waiter);resolve(false);},10000)};
+    speakerPlayWaiters.add(waiter);
   });
 }
-// Starts the speakers and waits for the lead speaker to report that it plays.
+// Starts the speakers and waits for any participating speaker to report playback.
 // Returns 'started', 'failed', or 'superseded' when a newer command took over.
 async function startPlayback(videoId,position,callbackAt){
   const epoch=playback.epoch;
   playback.starting=true;
   const dispatched=await queueDispatch('play',{videoId,position,epoch});
   if(playback.epoch!==epoch)return 'superseded';
-  const leader=leaderClient();
-  const confirmed=dispatched?(!leader||await waitForLeaderPlaying(epoch,videoId)):false;
+  const confirmed=dispatched?(!selectedClients().length||await waitForSpeakerPlaying(epoch,videoId)):false;
   if(playback.epoch!==epoch)return 'superseded';
   if(!dispatched||!confirmed){
     playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.epoch++;
@@ -263,26 +323,31 @@ function restartAt(position){
   // Stay 2 s short of the end, so the speakers still have audio to start with.
   const target=playback.duration>0?Math.max(0,Math.min(position,playback.duration-2)):Math.max(0,position);
   playback={...playback,position:target,paused:false,starting:true,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1};
-  latestLeaderPlaying=null;
+  latestSpeakerPlaying=null;referenceId=null;
   return startPlayback(playback.videoId,target,Date.now());
 }
-class HomePlayer extends Player {
+class HomePlayer extends keepQueue(pauseWhileStarting(Player,{statuses:PLAYER_STATUSES,isStarting:()=>playback.starting}),{position:()=>currentPosition()}) {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
-  play(video,position,AID){this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
-  pendingSong(){const next=this.requested;return next&&this.queue.current?.id===next.id&&playback.videoId!==next.id?next:null;}
+  play(video,position,AID){playerStateTrace.begin();this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
+  pendingSong(){return pendingSong(this.queue.current,this.requested,playback.videoId);}
   async doPlay(video,position){
     const callbackAt=Date.now();
+    listening.start(video.id);
+    requestCache(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
-    latestLeaderPlaying=null;
+    latestSpeakerPlaying=null;referenceId=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
     eventLog.add('HOME','phone asked to play');
     // A newer command counts as success here: it reports the phone's state itself.
-    return (await startPlayback(video.id,position,callbackAt))!=='failed';
+    const outcome=await startPlayback(video.id,position,callbackAt);
+    if(outcome==='started')unplayable.started();
+    if(outcome==='failed')unplayable.failed();
+    return outcome!=='failed';
   }
   // The speakers hold the loaded song; resume starts it again at this position.
   // The new epoch makes late reports and a pending start from before stale.
-  async doPause(){playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();playback.epoch++;
+  async doPause(){listening.break();playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();playback.epoch++;
     emit('pause',{position:Math.round(playback.position*10)/10});
     void queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
@@ -290,8 +355,8 @@ class HomePlayer extends Player {
     eventLog.add('HOME','phone asked to resume');
     return (await restartAt(playback.position))==='started';
   }
-  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
-  async doSeek(position){playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
+  async doStop(){listening.break();console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
+  async doSeek(position){listening.break();playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
     // While paused, only remember the spot: the library calls resume next.
     if(playback.paused)return true;
     return (await restartAt(playback.position))==='started';
@@ -327,7 +392,11 @@ class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   }
 }
 const homePlayer=new HomePlayer();
-const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
+const unplayable=createUnplayableSkipper({next:()=>homePlayer.next(),epoch:()=>playback.epoch,log:(text,level)=>eventLog.add('HOME',text,level)});
+const playerStateTrace=tracePlayerState(homePlayer);
+const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
+ // A phone with its screen off drops the link; only a tap on disconnect stops the music.
+ resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
 let naturalAdvanceInFlight=false;
 let lastNaturalAdvanceKey='';
@@ -359,10 +428,34 @@ async function naturalAdvance(sourceVideoId,eventName){
 receiver.on('senderConnect',()=>{connected=receiver.connectedSenders.length;emit('sender-connect',{connected});});
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
-const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level)});
+const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level),onStarted:()=>{
+ const count=receiver.connectedSenders.length;if(count!==connected){connected=count;emit('sender-connect',{connected});}
+},networkProbe:async()=>{
+ const response=await fetch('https://www.youtube.com/generate_204',{signal:AbortSignal.timeout(3000)});
+ if(!response.ok)throw Error(`Network probe returned ${response.status}`);
+}});
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
-const json=(res,status,obj)=>res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
-async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}return JSON.parse(text);}
+let requestFailureId=0;
+function errorCauses(error){
+  const causes=[];let current=error;
+  while(current&&causes.length<4){
+    causes.push({name:String(current.name||'Error'),message:String(current.message||current).slice(0,2000),
+      ...(current.code?{code:String(current.code)}:{}),...(current.stack?{stack:String(current.stack).slice(0,6000)}:{})});
+    current=current.cause;
+  }
+  return causes;
+}
+function logRequestFailure(req,status,message,error){
+  const id=++requestFailureId,method=req.method||'?',path=(req.url||'?').split('?')[0].slice(0,200),causes=errorCauses(error);
+  console.error('HOME request failure:',JSON.stringify({id,method,path,status,message,causes}));
+  eventLog.add('HOME',`request #${id} ${method} ${path} failed (${status}): ${message}`,'error');
+}
+const json=(res,status,obj,error)=>{
+  if(status>=400)logRequestFailure(res.req,status,obj?.error||'Request failed',error);
+  return res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
+};
+async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}
+  try{return JSON.parse(text);}catch{throw new SyntaxError('Invalid JSON body');}}
 // NEXUS_TRACK_METADATA_V4_2: independent public metadata lookup; not in playback loop.
 const trackInfoCache=new Map();
 async function getPublicTrackInfo(videoId){
@@ -412,6 +505,15 @@ const server=http.createServer(async(req,res)=>{
  try{
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
   if(req.method==='GET'&&/^\/api\/log(\?after=\d+)?$/.test(req.url)){json(res,200,eventLog.since(Number(req.url.split('=')[1]||0)));return;}
+  if(req.method==='GET'&&req.url==='/api/store'){
+    if(!process.env.NEXUS_STORE_URL){json(res,200,{configured:false});return;}
+    try{
+      const reply=await fetch(new URL('/stats',process.env.NEXUS_STORE_URL),{signal:AbortSignal.timeout(2000)});
+      if(!reply.ok)throw Error(`HTTP ${reply.status}`);
+      json(res,200,{configured:true,...await reply.json()});
+    }catch(e){json(res,200,{configured:true,error:e.message});}
+    return;
+  }
   if(req.method==='GET'&&req.url==='/api/events'){
     res.writeHead(200,{...headers,'content-type':'text/event-stream','connection':'keep-alive'});subscribers.add(res);res.write(`data: ${JSON.stringify(state())}\n\n`);req.on('close',()=>subscribers.delete(res));return;
   }
@@ -457,11 +559,14 @@ const server=http.createServer(async(req,res)=>{
       }
     }
     clientTiming[incoming.clientId]={...clientTiming[incoming.clientId],last:measured};
-    if(incoming.clientId!==leaderClient()?.id){json(res,200,{ok:true,ignored:'follower'});return;}
+    if(!selectedClients().some(c=>c.id===incoming.clientId)||incoming.videoId!==playback.videoId){json(res,200,{ok:true,ignored:'not-current'});return;}
     if(incoming.event==='playing'){
-      latestLeaderPlaying={epoch:incoming.epoch,videoId:incoming.videoId};
-      for(const waiter of leaderPlayWaiters){if(waiter.epoch===incoming.epoch&&waiter.videoId===incoming.videoId){clearTimeout(waiter.timer);leaderPlayWaiters.delete(waiter);waiter.resolve(true);}}
+      latestSpeakerPlaying={epoch:incoming.epoch,videoId:incoming.videoId};
+      for(const waiter of speakerPlayWaiters){if(waiter.epoch===incoming.epoch&&waiter.videoId===incoming.videoId){clearTimeout(waiter.timer);speakerPlayWaiters.delete(waiter);waiter.resolve(true);}}
     }
+    referenceId=selectReference(referenceId,incoming.clientId,clientTiming,selectedClients(),incoming.epoch,Date.now());
+    if(incoming.clientId!==referenceId){json(res,200,incoming.event==='ended'?{ok:true,ignored:'reference-still-active'}:{ok:true});return;}
+    listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:!groupIsAudible(selectedClients(),clientTiming,rendererGain,incoming.epoch,Date.now())});
     const now=Date.now();
     playback.position=Math.max(0,incoming.position);
     playback.duration=Math.max(0,incoming.duration);
@@ -474,19 +579,17 @@ const server=http.createServer(async(req,res)=>{
     }
     if(incoming.event==='playing'){playback.paused=false;observedStatus=PLAYER_STATUSES.PLAYING;}
     if(incoming.event!=='timeupdate')await homePlayer.notifyExternalStateChange(observedStatus);
-    else if(now-(playback.lastSenderPositionAt||0)>=900){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
+    else if(now-(playback.lastSenderPositionAt||0)>=10000){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
     json(res,200,{ok:true});return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
     const incoming=await body(req),next=validate(incoming);
     const before=new Map(config.clients.map(c=>[c.id,c]));
-    const previousLeader=leaderId;
     const tmp=configTmpFile;
     await writeFile(tmp,JSON.stringify(next,null,2)+'\n',{mode:0o600});await rename(tmp,configFile);
     config=next;
-    if(!config.clients.some(c=>c.selected&&c.id===previousLeader))leaderId=null;
-    leaderClient();
+    if(!config.clients.some(c=>c.selected&&c.id===referenceId))referenceId=null;
     emit('clients-changed');json(res,200,state());
     // A deselected speaker is only paused: it keeps the song loaded, so
     // selecting it again is quick. One that does not answer is told to stop
@@ -519,7 +622,7 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   json(res,404,{error:'Not found'});
- }catch(e){json(res,400,{error:e.message});}
+ }catch(e){json(res,400,{error:e.message},e);}
 });
 const port=Number(process.env.HOME_PORT||32127);
 server.listen(port,'0.0.0.0',()=>console.log(`HOME v2 preview http://<pi-ip>:${port}/ (separate from legacy coordinator)`));
@@ -538,7 +641,6 @@ async function keepGroupComplete(justSelected=new Set()){
  const present=selected.filter(c=>!justSelected.has(c.id)&&reporting(c));
  // With nobody reporting there is nothing to join, as at the end of a song.
  if(!present.length)return;
- if(!present.some(c=>c.id===leaderId))leaderId=present[0].id;
  for(const c of selected){
   const now=justSelected.has(c.id);
   if(session.joining.has(c.id)||(!now&&(early||reporting(c))))continue;
@@ -546,6 +648,8 @@ async function keepGroupComplete(justSelected=new Set()){
   const tried=(!now&&session.attempts.get(c.id))||{count:0,at:0};
   if(tried.count>=3||Date.now()-tried.at<15000)continue;
   session.attempts.set(c.id,{count:tried.count+1,at:Date.now()});session.joining.add(c.id);stopRetries.delete(c.id);
+  // A restarted adapter numbers its reports from 1 again.
+  lastObservationSequence.delete(c.id);
   eventLog.add(c.id,`joining the running playback, attempt ${tried.count+1} of 3`);
   nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:()=>current()&&selectedClients().some(x=>x.id===c.id)})
    .then(()=>eventLog.add(c.id,'joined the running playback'),e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))
@@ -556,7 +660,10 @@ setInterval(()=>void keepGroupComplete().catch(e=>eventLog.add('HOME',`join chec
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null});
 eventLog.add('HOME','HOME started');
+// A crash skips the shutdown that stops the speakers, and a restarted HOME does
+// not know what they are playing.
+void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
 let closing=false;
 async function shutdown(){if(closing)return;closing=true;receiverStatus.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});
-await receiverStatus.start();pairing.start();
+await receiverStatus.start();

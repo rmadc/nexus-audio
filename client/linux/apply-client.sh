@@ -9,11 +9,13 @@ release=$(cd "$(dirname "$0")" && pwd)
 lab="$HOME/nexus-client"
 rollback=
 restart=yes
+checks=true
 while [ $# -gt 0 ]; do
   case $1 in
     --rollback) rollback=yes ;;
     --lab) lab=$2; shift ;;
     --no-restart) restart= ;;  # files only; for testing against a scratch folder
+    --skip-tests) checks=false ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -43,7 +45,7 @@ else
   (cd "$release" && sha256sum --quiet -c FILES.sha256) || fail 'The release does not match its hashes'
   commit=$(cat "$release/COMMIT")
   # 2. Build and test the renderer. A failure leaves the installation alone.
-  runtime=$(nix-build "$release/runtime.nix" --no-out-link) || fail 'Building the runtime failed'
+  runtime=$(nix-build "$release/runtime.nix" --no-out-link --arg runChecks "$checks") || fail 'Building the runtime failed'
   node="$runtime/bin/node"
   field() { "$node" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).clientId||"")' "$1"; }
   # A machine keeps its client ID. This catches a wrong -ClientId or -Target.
@@ -54,6 +56,8 @@ else
   fi
   # 3. Save what is about to be replaced, then copy.
   mkdir -p "$lab/tools" "$lab/logs"
+  # Log files from before the names changed.
+  rm -f "$lab"/logs/m28-stream-*.log
   if [ -L "$lab/runtime" ]; then
     save="$lab/nexus-backups/$(date +%Y%m%d-%H%M%S%N)"
     mkdir -p "$save/tools"

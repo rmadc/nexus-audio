@@ -5,6 +5,15 @@
 using namespace nexus;
 static void close(double x,double y,double tol){if(std::abs(x-y)>tol){std::cerr<<"expected "<<y<<" got "<<x<<"\n";std::abort();}}
 int main(){
+    ClockEstimator burst;
+    for(int i=0;i<10;++i){
+        const int64_t t=10'000'000'000LL+i*20'000'000LL;
+        const int64_t offset=2'000'000'000LL+(i%2?100'000:-100'000);
+        if(!burst.add(Exchange{t,t+offset+100'000,t+offset+110'000,t+210'000}))std::abort();
+    }
+    auto early=burst.estimate();
+    close(early.rate_ppm,0,0.001);
+    close(early.offset_ns,2'000'000'000.0,150'000);
     ClockEstimator est;
     constexpr int64_t anchor=80'000'000'000LL;
     for(int i=0;i<240;++i){

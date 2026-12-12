@@ -23,6 +23,9 @@ const HEARTBEAT_LIMIT_MS=5000;
 // Without HOME nothing can pause or stop the speaker, so it stops itself.
 const HOME_LOST_LIMIT_MS=15000;
 const ms=()=>Date.now();
+// One line per step of a start, with epoch milliseconds, the same clock as
+// HOME's traces. It shows where the time between play and sound is spent.
+const trace=(event,fields={})=>console.log(`TIMING ${JSON.stringify({event,at:ms(),...fields})}`);
 // HOME sends seconds; the renderer takes whole milliseconds.
 function startPositionMs(position){
  const value=position??0;
@@ -50,12 +53,13 @@ export class Adapter {
   this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
   this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,[...args,...this.deviceArgs],{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
   this.preparedAtMs=0;this.homeSeenAt=0;this.probed=null;this.cancelled=0;
+  this.trackSerial=0;this.activeTrackId=null;this.activeVideoId=null;this.preparedTrackId=null;this.warmTimer=null;this.expiring=null;
  }
  get capabilities(){return {...NATIVE_CAPABILITIES,output:this.platform.output};}
  get exe(){return path.join(this.opt.lab,'bin',this.platform.renderer);}
  // Only the ALSA renderer takes a device name; without one it uses its default.
  get deviceArgs(){return this.platform.output==='alsa'&&this.opt.audioDevice?['--device',this.opt.audioDevice]:[];}
- get logFile(){return path.join(this.opt.lab,'logs',`m28-stream-${this.opt.deviceId}.log`);}
+ get logFile(){return path.join(this.opt.lab,'logs','renderer.log');}
  // The yt-dlp the install unpacked, if any; otherwise the one on PATH.
  get ytDlpFolder(){
   try{const folder=path.join(this.opt.lab,'tools',fs.readFileSync(path.join(this.opt.lab,'tools','yt-dlp.txt'),'utf8').trim());
@@ -71,12 +75,27 @@ export class Adapter {
  get failureFile(){return path.join(this.opt.lab,'logs','renderer-errors.log');}
  get gain(){return this.current.muted?0:this.current.volume;}
  get clockHost(){return this.opt.clockHost||JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).clockHost;}
+ get storeUrl(){
+  if(this.opt.storeUrl!==undefined)return this.opt.storeUrl;
+  try{return JSON.parse(fs.readFileSync(path.join(this.opt.lab,'client.json'),'utf8')).storeUrl||null;}catch{return null;}
+ }
+ async sourceFor(videoId){
+  if(!this.storeUrl)return videoId;
+  try{const url=new URL(`/songs/${videoId}/audio`,this.storeUrl).href;
+   const response=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(1000)});
+   if(response.ok){console.log(`Audio source: store (${videoId})`);return url.startsWith('http://')?`store:${url}`:url;}
+  }catch{}
+  console.log(`Audio source: YouTube (${videoId})`);return videoId;
+ }
  // The renderer opens its output as it would to play. That fails without an
  // audio device it may use.
  audioProbe(){
+  // A persistent renderer owns the device even while silent. Trust its latest
+  // device state instead of trying to open a second (possibly exclusive) stream.
+  if(this.opt.persistent&&this.renderer?.alive)return {ok:this.renderer.deviceReady,detail:this.renderer.deviceReady?'in use by the renderer':'renderer waiting for device'};
   // A second opener of an exclusive device is refused: the renderer that holds
   // it is the proof that it opens.
-  if(this.platform.exclusiveOutput&&this.renderer?.alive&&['PLAYING','PAUSED'].includes(this.current.phase))
+  if(this.platform.exclusiveOutput&&this.renderer?.alive&&(this.opt.persistent?this.renderer.deviceReady:['PLAYING','PAUSED'].includes(this.current.phase)))
    return {ok:true,detail:'in use by the renderer'};
   if(this.probed&&(this.renderer?.alive||ms()-this.probed.at<60000))return this.probed;
   const result=spawnSync(this.exe,['--probe','--host','127.0.0.1',...this.deviceArgs],{encoding:'utf8',timeout:8000,windowsHide:true});
@@ -105,17 +124,91 @@ export class Adapter {
    return lines.length?` | ${lines.slice(-2).join(' | ').slice(0,300)}`:'';
   }catch{return '';}
  }
- keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,23)} ${text}\n`);}catch{}}
- launch(videoId,positionMs){
+ keepFailure(text){try{fs.appendFileSync(this.failureFile,`${new Date(ms()).toISOString()} ${text}\n`);}catch{}}
+ launch(source,positionMs){
   // Each renderer overwrites its log, so one that is still running keeps its own.
   const used=[this.renderer,this.standby?.renderer].filter(r=>r?.alive).map(r=>r.logFile);
   const logFile=[this.logFile,this.logFile.replace(/\.log$/,'-b.log'),this.logFile.replace(/\.log$/,'-c.log')].find(f=>!used.includes(f));
-  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',videoId,'--volume','1','--log',logFile,'--pipe'];
+  const args=['--host',this.clockHost,'--seconds','3600','--stream-track',source,'--volume','1','--log',logFile,'--pipe'];
   if(positionMs>0)args.push('--start-position-ms',String(positionMs));
   fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
   const renderer=this.spawnRenderer(args);renderer.logFile=logFile;
   renderer.exited.then(code=>this.rendererEnded(renderer,code));
   return renderer;
+ }
+ // The persistent renderer owns the device across songs. Expiry is separate
+ // from playback stop: no audio plays while the five-minute timer runs.
+ clearWarmTimer(){if(this.warmTimer){clearTimeout(this.warmTimer);this.warmTimer=null;}}
+ scheduleWarmExpiry(){
+  this.clearWarmTimer();
+  this.warmTimer=setTimeout(()=>{
+   this.warmTimer=null;
+   if(!['IDLE','PAUSED','ERROR'].includes(this.current.phase))return;
+   const renderer=this.renderer;this.renderer=null;this.standby=null;this.preparedTrackId=null;this.activeTrackId=null;this.activeVideoId=null;
+   if(renderer){const closing=renderer.quit();this.expiring=closing;closing.finally(()=>{if(this.expiring===closing)this.expiring=null;}).catch(()=>{});}
+  },this.opt.warmIdleMs??300000);this.warmTimer.unref?.();
+ }
+ async ensurePersistent(){
+  this.clearWarmTimer();if(this.expiring)await this.expiring;
+  if(this.renderer?.alive)return this.renderer;
+  const logFile=this.logFile;
+  const args=['--host',this.clockHost,'--seconds','3600','--persistent','--volume','1','--log',logFile,'--pipe'];
+  fs.mkdirSync(path.dirname(logFile),{recursive:true});
+  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;this.renderer=renderer;
+  renderer.exited.then(code=>this.rendererEnded(renderer,code));
+  try{await renderer.send('gain',{value:this.gain},5000);}catch(error){renderer.kill();throw error;}
+  return renderer;
+ }
+ async persistentLoad(renderer,videoId,positionMs){
+  const trackId=++this.trackSerial;const t0=ms();const source=await this.sourceFor(videoId);
+  trace('source',{videoId,trackId,from:source===videoId?'youtube':'store',ms:ms()-t0});
+  await renderer.send('load',{trackId,source,positionMs},5000);
+  trace('load-sent',{videoId,trackId,ms:ms()-t0});return trackId;
+ }
+ async persistentRelease(renderer,trackId){
+  if(!trackId||!renderer?.alive)return;
+  try{await renderer.send('release',{trackId},2000);renderer.tracks.delete(trackId);}catch(error){this.keepFailure(`track release failed: ${error.message}`);}
+ }
+ async persistentPrepare(args,positionMs){
+  const cancelled=this.cancelled;const renderer=await this.ensurePersistent();
+  if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+  if(this.activeVideoId===args.videoId&&this.activeTrackId&&['READY','PLAYING','PAUSED','IDLE'].includes(this.current.phase)){
+   await this.obey('hold',{},2000);
+   const old=this.preparedTrackId;if(old&&old!==this.activeTrackId)await this.persistentRelease(renderer,old);
+   this.preparedTrackId=this.activeTrackId;
+   this.current={...this.current,videoId:args.videoId,epoch:args.epoch,positionMs,phase:'READY',error:''};this.observedPlaying=false;
+   return {ok:true,ready:true,reused:true};
+  }
+  this.current={...this.current,videoId:args.videoId,epoch:args.epoch,positionMs,phase:'PREPARING',error:''};this.observedPlaying=false;this.preparedAtMs=ms();
+  if(this.activeTrackId)await this.obey('hold',{},2000);
+  if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+  const loaded=this.standby?.videoId===args.videoId&&positionMs===0?this.standby:null;
+  if(loaded)this.standby=null;
+  else if(this.standby){const stale=this.standby;this.standby=null;await this.persistentRelease(renderer,stale.trackId);}
+  const previous=this.preparedTrackId;this.preparedTrackId=null;
+  if(previous&&previous!==this.activeTrackId&&previous!==loaded?.trackId)await this.persistentRelease(renderer,previous);
+  const trackId=loaded?.trackId||await this.persistentLoad(renderer,args.videoId,positionMs);
+  this.preparedTrackId=trackId;
+  if(cancelled!==this.cancelled){await this.persistentRelease(renderer,trackId);if(this.preparedTrackId===trackId)this.preparedTrackId=null;throw Error('Stopped during prepare');}
+  try{
+   const ready=await renderer.until(()=>renderer.tracks.has(trackId),PREPARE_LIMIT_MS);
+   if(!ready)throw Error('PCM prebuffer timeout');
+   if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+   const state=renderer.tracks.get(trackId);if(!state?.ready)throw Error(state?.error||'Track failed');
+   trace('track-ready',{videoId:args.videoId,trackId,preloaded:!!loaded,sincePrepareMs:ms()-this.preparedAtMs});
+  }catch(error){if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+   if(trackId!==this.activeTrackId)await this.persistentRelease(renderer,trackId);
+   if(this.preparedTrackId===trackId)this.preparedTrackId=null;this.current.phase='ERROR';this.current.error=error.message;this.scheduleWarmExpiry();throw error;}
+  this.current.phase='READY';return {ok:true,ready:true,preloaded:!!loaded};
+ }
+ async persistentPreload(videoId){
+  if(videoId===this.current.videoId)return {ok:true,loading:false};
+  if(this.standby?.videoId===videoId&&!this.renderer?.tracks.get(this.standby.trackId)?.error)return {ok:true,loading:false};
+  const renderer=await this.ensurePersistent(),old=this.standby;this.standby=null;
+  try{
+   if(old)await this.persistentRelease(renderer,old.trackId);
+   const trackId=await this.persistentLoad(renderer,videoId,0);this.standby={videoId,trackId};return {ok:true,loading:true};
+  }finally{if(['IDLE','PAUSED'].includes(this.current.phase))this.scheduleWarmExpiry();}
  }
  rendererEnded(renderer,code){
   if(renderer!==this.renderer||renderer.requested)return;
@@ -162,17 +255,31 @@ export class Adapter {
   // decoded without errors: a cut-off download must not skip to the next song.
   if(this.endedStart===this.current.startHomeNs)return null;
   const position=Math.max(0,t.cursorFrames/48000),duration=t.streamDone?t.samples/48000:0;
-  const ended=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0&&position>=duration-0.05;
+  const complete=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0;
+  // Telemetry comes once a second and the audio has moved on since. A timer
+  // reports the end when it happens instead of at the next look.
+  const left=duration-position-(t.held?0:Math.min(ms()-renderer.telemetryAt,1500)/1000);
+  const ended=complete&&left<=0.05;
+  clearTimeout(this.endTimer);
+  if(complete&&!ended&&!t.held&&left<1.5){
+   this.endTimer=setTimeout(()=>void this.pollObservation().catch(e=>console.log('HOME observation:',e.message)),left*1000);
+   this.endTimer.unref?.();
+  }
+  // The timer and the once-a-second look must not both report the end.
+  if(ended&&this.endingStart===this.current.startHomeNs)return null;
+  if(ended)this.endingStart=this.current.startHomeNs;
   const event=ended?'ended':this.observedPlaying?'timeupdate':'playing';
   const peak=renderer.peakMs;
-  const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position,duration,paused:false,
+  const payload={clientId:process.env.NEXUS_OBSERVATION_CLIENT_ID||this.opt.deviceId,videoId:this.current.videoId,epoch:this.current.epoch,sequence:++this.observationSequence,event,position:ended?duration:position,duration,paused:false,
     errorMs:t.errorMs,peakMs:peak,muted:t.muted,muteReason:t.muteReason,mutes:t.mutes,rendererGain:t.liveGain,traceMute:t.traceMute,trace:t.trace};
+  try{
   const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
   if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
   const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
   this.homeSeenAt=ms();
   if(!answer.ignored){this.observedPlaying=true;if(renderer.peakMs===peak)renderer.peakMs=0;if(ended)this.endedStart=this.current.startHomeNs;}
   return {payload,answer};
+  }finally{if(ended)this.endingStart=null;}
  }
  canReuse(videoId,positionMs){
   const renderer=this.renderer;
@@ -197,6 +304,7 @@ export class Adapter {
    if(!Number.isInteger(args.epoch))throw Error('Invalid epoch');
    const positionMs=startPositionMs(args.position);
    if(args.epoch<this.current.epoch)throw Error('Stale epoch');
+   if(this.opt.persistent)return this.persistentPrepare(args,positionMs);
    if(this.canReuse(args.videoId,positionMs)){
     // The song is already decoded in a running renderer: only hold it.
     await this.obey('hold',{},2000);
@@ -208,7 +316,9 @@ export class Adapter {
    await this.endRenderer();
    if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
    const loaded=this.takeStandby(args.videoId,positionMs);
-   const renderer=loaded||this.launch(args.videoId,positionMs);this.renderer=renderer;
+   const source=loaded?null:await this.sourceFor(args.videoId);
+   if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
+   const renderer=loaded||this.launch(source,positionMs);this.renderer=renderer;
    try{
     await renderer.send('gain',{value:this.gain},5000);
     // A later start position needs more of the song decoded before ready.
@@ -225,9 +335,11 @@ export class Adapter {
    // Silent until it is prepared and started. A stop leaves it: the receiver
    // stops the old song just before it asks for the new one.
    if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
+   if(this.opt.persistent)return this.persistentPreload(args.videoId);
    if(args.videoId===this.current.videoId||(this.standby?.videoId===args.videoId&&this.standby.renderer.alive))return {ok:true,loading:false};
    const old=this.standby;this.standby=null;if(old)await old.renderer.quit();
-   this.standby={videoId:args.videoId,renderer:this.launch(args.videoId,0)};
+   const source=await this.sourceFor(args.videoId);
+   this.standby={videoId:args.videoId,renderer:this.launch(source,0)};
    return {ok:true,loading:true};
   }
   if(action==='startAt'){
@@ -238,19 +350,32 @@ export class Adapter {
    if(typeof args.startHomeNs!=='string'||!/^[1-9][0-9]{0,18}$/.test(args.startHomeNs))throw Error('Invalid start time');
    if(startPositionMs(args.position)!==(this.current.positionMs||0))throw Error('Start position differs from the prepared position');
    this.current.startHomeNs=args.startHomeNs;
-   await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
+   if(this.opt.persistent){
+    const old=this.activeTrackId,trackId=this.preparedTrackId;
+    await this.obey('start',{trackId,homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
+    this.activeTrackId=trackId;this.activeVideoId=this.current.videoId;if(old&&old!==trackId)void this.persistentRelease(this.renderer,old);
+   }else await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
    this.current.phase='PLAYING';this.homeSeenAt=ms();
+   trace('start-acked',{videoId:this.current.videoId,startHomeNs:args.startHomeNs});
    return {ok:true,scheduled:true,homeNs:args.startHomeNs};
   }
   if(action==='pause'){
    // Nothing to hold when no renderer is loaded.
    if(['READY','PLAYING','PAUSED'].includes(this.current.phase)&&this.renderer?.alive){
-    await this.obey('hold',{},2000);this.current.phase='PAUSED';this.observedPlaying=false;
+    await this.obey('hold',{},2000);this.current.phase='PAUSED';this.observedPlaying=false;if(this.opt.persistent)this.scheduleWarmExpiry();
    }
    return {ok:true};
   }
   if(action==='stop'){
    this.cancelled++;this.observedPlaying=false;
+   if(this.opt.persistent){
+    const renderer=this.renderer,pending=this.preparedTrackId;
+    if(pending&&pending!==this.activeTrackId&&renderer?.alive){
+     this.preparedTrackId=null;renderer.tracks.set(pending,{ready:false,error:'Stopped during prepare'});renderer.changed();
+     void this.persistentRelease(renderer,pending);
+    }
+    if(renderer?.alive)await this.obey('hold',{},2000);this.current.phase='IDLE';this.current.error='';this.scheduleWarmExpiry();return {ok:true};
+   }
    await this.endRenderer();this.current.phase='IDLE';this.current.error='';return {ok:true};
   }
   // Honest failure prevents HOME from assuming successful pause/seek/resume.
@@ -259,8 +384,10 @@ export class Adapter {
  }
  // Commands run one at a time. Stop does not wait: it ends a running prepare.
  run(action,args){
-  if(action==='stop')return this.command(action,args);
-  const op=this.busy.then(()=>this.command(action,args));this.busy=op.catch(()=>{});return op;
+  const t0=ms();trace('cmd',{action,videoId:args?.videoId,epoch:args?.epoch});
+  const done=p=>p.then(v=>{trace('cmd-done',{action,ms:ms()-t0});return v;},e=>{trace('cmd-fail',{action,ms:ms()-t0,error:e.message});throw e;});
+  if(action==='stop')return done(this.command(action,args));
+  const op=this.busy.then(()=>{trace('cmd-start',{action,queueMs:ms()-t0});return this.command(action,args);});this.busy=op.catch(()=>{});return done(op);
  }
  handle(req,res){
   if(req.method==='GET'&&req.url==='/capabilities')return json(res,200,{ok:true,...this.capabilities});
@@ -277,12 +404,15 @@ export class Adapter {
  start(){this.server=http.createServer(this.handle.bind(this));this.server.listen(this.opt.port,'0.0.0.0');return this.server;}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
+ // Every line the adapter prints starts with a UTC stamp, so the Windows log
+ // file and the Linux journal read the same.
+ for(const name of ['log','warn','error']){const write=console[name].bind(console);console[name]=(...args)=>write(new Date().toISOString(),...args);}
  // Recorded in the adapter log: what ended this process, as far as it can tell.
  process.on('exit',code=>console.log(`adapter exit event, code ${code}`));
  process.on('beforeExit',()=>console.log('adapter has no more work to wait for'));
  process.on('uncaughtExceptionMonitor',error=>console.log(`uncaught: ${error?.stack||error}`));
  const port=Number(process.env.NEXUS_ADAPTER_PORT||32129);const observationUrl=process.env.NEXUS_HOME_OBSERVATION_URL||null;
- const app=new Adapter({port,observationUrl,audioDevice:process.env.NEXUS_ALSA_DEVICE||null,
+ const app=new Adapter({port,observationUrl,persistent:process.env.NEXUS_PERSISTENT_RENDERER==='1',audioDevice:process.env.NEXUS_ALSA_DEVICE||null,
    ...(process.env.NEXUS_CLIENT_DIR?{lab:process.env.NEXUS_CLIENT_DIR}:{})});
  app.start();
  setInterval(()=>app.watch(),1000).unref();
