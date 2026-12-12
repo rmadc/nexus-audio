@@ -45,6 +45,11 @@ tracks retain the yt-dlp -> FFmpeg pipeline. If a direct store read fails
 before producing PCM, the renderer retries using that track's YouTube ID.
 Other store URL schemes continue to use the original yt-dlp path.
 
+HOME asks the store for the next song 4 s into the current one, and tells the
+speakers to preload it only once the store has it, so YouTube is asked once. If
+the store does not answer, or does not have the song within 60 s, the speakers
+preload it from YouTube. A skip before the preload loads the song from YouTube.
+
 The deployed client launchers enable `NEXUS_PERSISTENT_RENDERER=1`, which
 keeps one renderer and output device open across tracks. It loads the next
 track on a worker while the current track plays, and sends silence during
@@ -132,6 +137,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
 | `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
 | `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
+| `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |

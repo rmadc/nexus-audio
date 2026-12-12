@@ -14,6 +14,7 @@ import {keepQueue} from './keep-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createSpeakerWait} from './speaker-wait.mjs';
+import {waitForStore} from './store-wait.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 const speakerWait=createSpeakerWait();
@@ -114,18 +115,27 @@ function requestCache(current,next=null){
  }).catch(e=>eventLog.change('cache-request','HOME',`song store unavailable: ${e.message}`,'warn'));
 }
 // A few seconds into a song, the speakers load the next one in the queue, so
-// that moving to it does not wait for the download.
+// that moving to it does not wait for the download. With a song store they load
+// it once the store has it; a skip before that loads it from YouTube.
+const nextVideoId=()=>{const queue=homePlayer.queue.getState();return (queue.next||queue.autoplay)?.id;};
+const storeHas=async videoId=>(await fetch(new URL(`/songs/${videoId}/audio`,process.env.NEXUS_STORE_URL),{method:'HEAD',signal:AbortSignal.timeout(3000)})).ok;
 function schedulePreload(epoch,ids){
- setTimeout(()=>{
-  if(playback.epoch!==epoch)return;
-  const queue=homePlayer.queue.getState();
-  const videoId=(queue.next||queue.autoplay)?.id;
-  if(!videoId||videoId===playback.videoId)return;
-  requestCache(playback.videoId,videoId);
-  for(const c of selectedClients().filter(c=>ids.includes(c.id)))
-   apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
-    e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
- },4000).unref();
+ setTimeout(()=>void preloadNext(epoch,ids),4000).unref();
+}
+async function preloadNext(epoch,ids){
+ if(playback.epoch!==epoch)return;
+ const videoId=nextVideoId();
+ if(!videoId||videoId===playback.videoId)return;
+ requestCache(playback.videoId,videoId);
+ if(process.env.NEXUS_STORE_URL){
+  const found=await waitForStore({has:()=>storeHas(videoId),wanted:()=>playback.epoch===epoch&&nextVideoId()===videoId});
+  // The queue may have changed while waiting; then the new next song is loaded.
+  if(found==='stale')return preloadNext(epoch,ids);
+  if(found!=='stored')eventLog.add('HOME',`the next song is not in the song store (${found}); speakers load it from YouTube`,'warn');
+ }
+ for(const c of selectedClients().filter(c=>ids.includes(c.id)))
+  apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
+   e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
 }
 
 let groupHealth={ok:true,phase:'idle',failures:[],epoch:0};
