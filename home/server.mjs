@@ -2,7 +2,6 @@ import {selectReference} from './group-reporting.mjs';
 import {createListeningTracker,groupIsAudible} from './listening-tracker.mjs';
 import {createPlayOutbox} from './play-outbox.mjs';
 import {fileURLToPath} from 'node:url';
-import {createHomeBackends} from './home-backends.mjs';
 import {dataPaths} from './home-paths.mjs';
 import {createDispatchQueue} from './dispatch-queue.mjs';
 import {createReceiverStatus} from './receiver-status.mjs';
@@ -14,15 +13,11 @@ import {pauseWhileStarting} from './pause-while-starting.mjs';
 import {keepQueue} from './keep-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
+import {createSpeakerWait} from './speaker-wait.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
-const backendRouter=createHomeBackends({send:(c,action,args)=>apiClientRaw(c,action,args),fetchCapabilities:async c=>{
- const started=Date.now();
- try{const r=await fetch(c.url+'/capabilities',{signal:AbortSignal.timeout(2500)});if(!r.ok)throw Error('Capability HTTP '+r.status);return await r.json();}
- catch(e){const elapsedMs=Date.now()-started;console.error('HOME client request failure:',JSON.stringify({client:c.id,method:'GET',path:'/capabilities',elapsedMs,causes:errorCauses(e)}));
-  eventLog.add(c.id,`capability check failed after ${elapsedMs} ms: ${e.message}${e.cause?.code?` (${e.cause.code})`:''}`,'error');throw e;}
-}});
-const nativeGroup=createNativeGroup({backends:backendRouter,clockNs:()=>{
+const speakerWait=createSpeakerWait();
+const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,args),clockNs:()=>{
   const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
   return readClockNs(host,Number(port||48790));
 },startLeadMs:0});
@@ -164,18 +159,18 @@ function partial(action,phase,epoch,selected,done){
  for(const c of missed)retryStop(c);
  return true;
 }
-async function apiClient(c,action,args={}) {
-  return backendRouter.dispatch(c,action,args);
-}
 // Commands wait their turn behind a stop, so a sleeping speaker must not hold
 // them for long. A missed stop is retried (retryStop).
-function apiClientRaw(c,action,args={}) {
+function apiClient(c,action,args={}) {
   const started=Date.now();
   return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(action==='stop'?4000:30000)}).then(async r=>{
+    speakerWait.answered(c.id,true);
     let x;try{x=await r.json();}catch{throw Error(`Invalid JSON response (HTTP ${r.status})`);}
     if(!r.ok||!x.ok)throw Error(`HTTP ${r.status}: ${x.error||'command not acknowledged'}`);
     eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;
   }).catch(e=>{
+    // No HTTP reply at all: asleep, off or unplugged.
+    if(e.name==='TimeoutError'||e.name==='TypeError')speakerWait.answered(c.id,false);
     const elapsedMs=Date.now()-started,causes=errorCauses(e);
     console.error('HOME client request failure:',JSON.stringify({client:c.id,method:'POST',path:'/command',action,elapsedMs,causes}));
     const cause=e.cause?.code||e.cause?.message;
@@ -196,15 +191,15 @@ function queueDispatch(action,args={}) {
     const selected=selectedClients();
     if(!selected.length)return true;
     if(action==='stop'){
-      const results=await nativeGroup.stop(selected);
+      const results=await speakerWait.settle(selected,c=>apiClient(c,'stop'));
       return partial(action,'stopped',args.epoch,selected,results.map(r=>r.status==='fulfilled'&&r.value?.ok===true));
     }
     if(action==='pause'){
-      const results=await Promise.allSettled(selected.map(c=>apiClient(c,'pause',{epoch:args.epoch})));
+      const results=await speakerWait.settle(selected,c=>apiClient(c,'pause',{epoch:args.epoch}));
       return partial(action,'paused',args.epoch,selected,results.map(r=>r.status==='fulfilled'));
     }
     if(action==='volume'){
-      const results=await Promise.allSettled(selected.map(c=>sendVolume(c)));
+      const results=await speakerWait.settle(selected,sendVolume);
       // A missed volume change leaves that speaker playing; only report it.
       const missed=selected.filter((c,i)=>results[i].status==='rejected').map(c=>`${c.id} volume failed`);
       if(missed.length)emit('volume-failed',{failures:missed});
@@ -388,7 +383,9 @@ class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
 const homePlayer=new HomePlayer();
 const unplayable=createUnplayableSkipper({next:()=>homePlayer.next(),epoch:()=>playback.epoch,log:(text,level)=>eventLog.add('HOME',text,level)});
 const playerStateTrace=tracePlayerState(homePlayer);
-const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
+const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
+ // A phone with its screen off drops the link; only a tap on disconnect stops the music.
+ resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
 let naturalAdvanceInFlight=false;
 let lastNaturalAdvanceKey='';

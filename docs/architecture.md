@@ -66,8 +66,8 @@ cross-speaker synchronization must be checked after deployment.
 5. **The native client core stays platform independent.** The outputs are WASAPI
    on Windows and [ALSA](roadmap.md) on Linux. `octopi`, the HOME and clock
    host, is not a speaker; `raptop` is a separate Linux speaker.
-6. **Every speaker is a native client.** HOME refuses one that does not declare
-   itself so.
+6. **Every speaker is a native client.** HOME sends commands without asking what
+   a speaker can do.
 
 ## Playback start today
 
@@ -131,7 +131,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 |---|---|
 | `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
 | `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
-| `home/home-backends.mjs` | Checks what a speaker adapter can do before a command is sent |
+| `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |

@@ -13,6 +13,12 @@ issue numbers and detailed investigations are preserved in the
   spikes; its cause was not proven. See the [cast record](measurements/2026-11-29-first-cast-home-container.md).
 - **Slow starts:** preparing a new song has taken several seconds. The figures
   depend on the song, network and `yt-dlp`; see historical item 4.
+- **Phone with the screen off:** on 2026-12-12 the phone's cast link dropped
+  seven times, each time with its screen off, and HOME stopped the music and lost
+  the queue. In the one case with a matching phone log, the app's connection to
+  Google failed with `ERR_QUIC_PROTOCOL_ERROR`; why is unproven. HOME now keeps
+  playing unless someone taps disconnect. A phone that leaves the network without
+  doing that leaves the music on until it is stopped.
 - **Sleeping speaker:** on 2026-12-08 THINKPAD entered Modern Standby with its
   lid closed and dropped off the network. Each `stop` to it waited 30 seconds and
   held every later command, so a song change took a minute. HOME now gives
@@ -20,6 +26,8 @@ issue numbers and detailed investigations are preserved in the
   plays. A TCP connection to its RDP port (3389) woke it only for a few seconds,
   too short for HOME to rejoin it; a Wake-on-LAN magic packet did nothing. With
   it asleep, the other speakers' commands waited 1.5 to 2.5 seconds (tested).
+  Since 2026-12-12 HOME waits for it once; after that it still sends it the
+  command but does not wait until it answers again.
   The phone showed 0:00 during this and ignored later updates that HOME
   reported as sent; why is unknown.
 - **START failure:** one start failed at commit for an unknown reason; later

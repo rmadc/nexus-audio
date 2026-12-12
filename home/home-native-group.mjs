@@ -9,11 +9,11 @@ export function normalizeHomeVolume(value){
 }
 export class GroupStartError extends Error {constructor(message,details={}){super(message);this.name='GroupStartError';this.details=details;}}
 const distinct=clients=>Array.isArray(clients)&&clients.length>0&&clients.every(c=>typeof c?.id==='string'&&c.id.length>0)&&new Set(clients.map(c=>c.id)).size===clients.length;
-export function createNativeGroup({backends,clock=()=>Date.now(),startLeadMs=0,prepareTimeoutMs=120000,clockNs}={}){
- if(!backends?.dispatch||!backends?.resolve)throw new TypeError('Native backend router required');
+export function createNativeGroup({send,clock=()=>Date.now(),startLeadMs=0,prepareTimeoutMs=120000,clockNs}={}){
+ if(typeof send!=='function')throw new TypeError('Speaker sender required');
  if(typeof clockNs!=='function')throw new TypeError('Clock reader required');
  if(!Number.isFinite(startLeadMs)||startLeadMs<0||!Number.isFinite(prepareTimeoutMs)||prepareTimeoutMs<=0)throw new TypeError('Invalid timing');
- async function stopAll(clients){return Promise.allSettled(clients.map(c=>backends.dispatch(c,'stop',{})));}
+ async function stopAll(clients){return Promise.allSettled(clients.map(c=>send(c,'stop',{})));}
  async function start({clients,videoId,epoch,position=0,volumeById={},fixedDelayMsById={},stillCurrent=()=>true,onMember=()=>{},signal}){
   if(!distinct(clients))throw new GroupStartError('Group requires unique registered client IDs');
   if(typeof videoId!=='string'||!/^[\w-]{11}$/.test(videoId)||!Number.isSafeInteger(epoch))throw new GroupStartError('Invalid playback identity');
@@ -36,16 +36,13 @@ export function createNativeGroup({backends,clock=()=>Date.now(),startLeadMs=0,p
   });
   console.log('HOME native timing:',JSON.stringify({phase:'preparing',at:clock()}));
   const tasks=members.map(async c=>{
-   let step='capability check';
+   let step='prepare';
    try{
-    current(c);const cap=await backends.resolve(c,{refresh:true});current(c);
-    if(cap.family!=='native-audio')throw Error(`${c.id} is not Native Audio`);
-    for(const op of ['prepare','startAt','stop','volume'])if(cap.commands?.[op]!==true)throw Error(`${c.id} lacks ${op}`);
-    step='prepare';const prep=await timed(backends.dispatch(c,'prepare',{videoId,epoch,position}));current(c);
+    current(c);const prep=await timed(send(c,'prepare',{videoId,epoch,position}));current(c);
     if(prep?.ok!==true||prep.ready!==true)throw Error('not acknowledged');
-    step='volume';if(volumeById[c.id]!==undefined){const volume=await backends.dispatch(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])});current(c);if(volume?.ok!==true)throw Error('not acknowledged');}
+    step='volume';if(volumeById[c.id]!==undefined){const volume=await send(c,'volume',{volume:normalizeHomeVolume(volumeById[c.id])});current(c);if(volume?.ok!==true)throw Error('not acknowledged');}
     step='startAt';const time=await anchor();current(c);
-    const result=await backends.dispatch(c,'startAt',{epoch,at:time.at,position,startHomeNs:String(time.startNs+BigInt(Math.round((fixedDelayMsById[c.id]||0)*1e6)))});current(c);
+    const result=await send(c,'startAt',{epoch,at:time.at,position,startHomeNs:String(time.startNs+BigInt(Math.round((fixedDelayMsById[c.id]||0)*1e6)))});current(c);
     if(result?.ok!==true)throw Error('not acknowledged');
     onMember({id:c.id,ok:true});return {id:c.id,...time};
    }catch(error){
@@ -71,9 +68,8 @@ export function createNativeGroup({backends,clock=()=>Date.now(),startLeadMs=0,p
  // Brings one speaker into a playback that is already running. It gets the
  // same start time, so its renderer joins in step.
  async function join({client,session,volume,delayMs=0,stillCurrent=()=>true}){
-  const must=async(action,args)=>{if(!stillCurrent())throw new GroupStartError('Playback changed');const r=await backends.dispatch(client,action,args);if(r?.ok!==true)throw new GroupStartError(`${action} not acknowledged`);return r;};
+  const must=async(action,args)=>{if(!stillCurrent())throw new GroupStartError('Playback changed');const r=await send(client,action,args);if(r?.ok!==true)throw new GroupStartError(`${action} not acknowledged`);return r;};
   try{
-   await backends.resolve(client,{refresh:true});
    await must('prepare',{videoId:session.videoId,epoch:session.epoch,position:session.position});
    await must('volume',{volume:normalizeHomeVolume(volume)});
    await must('startAt',{epoch:session.epoch,at:session.at,position:session.position,startHomeNs:String(BigInt(session.startNs)+BigInt(Math.round(delayMs*1e6)))});
@@ -83,8 +79,8 @@ export function createNativeGroup({backends,clock=()=>Date.now(),startLeadMs=0,p
  }
  // Moves one speaker's start while it plays: the same playback with its new delay.
  async function retime({client,session,delayMs}){
-  const r=await backends.dispatch(client,'startAt',{epoch:session.epoch,at:session.at,position:session.position,startHomeNs:String(BigInt(session.startNs)+BigInt(Math.round(delayMs*1e6)))});
+  const r=await send(client,'startAt',{epoch:session.epoch,at:session.at,position:session.position,startHomeNs:String(BigInt(session.startNs)+BigInt(Math.round(delayMs*1e6)))});
   if(r?.ok!==true)throw new GroupStartError('delay change not acknowledged');
  }
- return Object.freeze({start,join,retime,stop:async clients=>{if(!distinct(clients))throw new GroupStartError('Invalid stop group');return stopAll(clients);}});
+ return Object.freeze({start,join,retime});
 }
