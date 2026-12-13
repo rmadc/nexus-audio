@@ -362,7 +362,7 @@ does not forward audio. The HTTP service is for a trusted LAN and has no
 authentication, including its endpoint for recording play events. If the store
 fails after a successful lookup, that prepare can still fail. HOME asks the store to cache the current and next queued tracks. One background
 download runs at a time; it uses the pinned yt-dlp and `bestaudio`. Playback
-does not wait for the background download. Audio files and incomplete downloads share a 1 GiB limit; an
+does not wait for the background download. Audio files and incomplete downloads share a 2 GiB limit; an
 individual song is capped at 100 MiB. The store protects the current and next
 tracks and files being streamed. When space is needed, it deletes the eligible
 file with the highest age / (1 + log2(1 + completed plays)), using the storage

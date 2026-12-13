@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-export const LIMIT_BYTES=1024**3;
+export const LIMIT_BYTES=2*1024**3;
 export function usedBytes(audioDir){return fs.readdirSync(audioDir,{withFileTypes:true}).filter(x=>x.isFile()).reduce((n,x)=>n+fs.statSync(path.join(audioDir,x.name)).size,0);}
 // Eviction keeps a song's row, so only rows that still have a file count.
 export function storeStats(db,audioDir,limit=LIMIT_BYTES){
