@@ -96,7 +96,7 @@ int render_persistent(const nexus::RendererArgs& a) {
           written+=static_cast<size_t>(wrote);
         }
         submitted+=written;
-        if((session.playback()&&session.playback()->announce_start())||std::chrono::steady_clock::now()>=next_log){
+        if(std::chrono::steady_clock::now()>=next_log){
           if(auto* playback=session.playback()){
             auto* track=session.current_track();
             if(track){const auto stats=playback->stats();
@@ -228,7 +228,7 @@ int render(const nexus::RendererArgs& a) {
         if (!measured || delay < least_delay) least_delay = delay;
         if (!measured || delay > most_delay) most_delay = delay;
         measured = true;
-        if (playback.announce_start() || std::chrono::steady_clock::now() >= next_log) {
+        if (std::chrono::steady_clock::now() >= next_log) {
           const auto s = playback.stats();
           detail << std::fixed << std::setprecision(3) << "TELEMETRY submitted=" << submitted << " delayFrames=" << delay
                  << " minDelayFrames=" << least_delay << " maxDelayFrames=" << most_delay << " underruns=" << underruns

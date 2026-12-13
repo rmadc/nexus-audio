@@ -84,14 +84,6 @@ int main() {
   const double expected = 96000 + (heard - 1e7 - moved.home_ns) * 48000 / 1e9 + frames;
   CHECK(std::abs(playback.stats().position_frames - expected) < 2);
 
-  // Each start is announced once; a new output cursor is a new start.
-  CHECK(playback.announce_start());
-  CHECK(!playback.announce_start());
-  playback.rejoin();
-  CHECK(!playback.announce_start());
-  play();
-  CHECK(playback.announce_start());
-
   // The song gain raises and lowers the level; a boost past full scale is
   // turned down instead of clipped.
   {

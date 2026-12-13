@@ -111,14 +111,6 @@ class PipePlayback {
   uint64_t trace_mute() const { return trace_mute_; }
   const std::string& mute_trace() const { return trace_; }
 
-  // True once per start, when the song begins to sound, so the backend can
-  // report it at once instead of at the next once-a-second telemetry.
-  bool announce_start() {
-    if (announced_ || held_ || !song_->stats().started) return false;
-    announced_ = true;
-    return true;
-  }
-
   // One telemetry line for the adapter. The next one reports a new peak.
   std::string telemetry(uint64_t submitted_frames, bool clock_ready, uint64_t samples, bool stream_done,
                         unsigned long yt_exit, unsigned long ff_exit) {
@@ -173,7 +165,6 @@ class PipePlayback {
     song_ = std::make_unique<ContinuousSongRenderer>(*stream_, home_ns_, volume_);
     song_->set_start_position(static_cast<double>(position_ms_) * 48.0);
     fade_out_ = false;
-    announced_ = false;
     previous_wake_ns_ = 0;
     // The new start counts its own mutes; drop the previous start's trace.
     recent_.clear();
@@ -220,7 +211,6 @@ class PipePlayback {
   int64_t home_ns_, position_ms_;
   double live_gain_, applied_gain_ = 1.0;
   bool held_ = false, fade_out_ = false;
-  bool announced_ = false;
   double song_target_ = 1, song_gain_ = 0, limit_ = 1;
   std::deque<std::string> recent_;
   std::string trace_ = "none", capture_;

@@ -77,8 +77,7 @@ test('reports playing, progress and the end once; never the end of a failed down
   await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
   const say=async extra=>{r.children[0].say(telemetry(extra));await new Promise(done=>setTimeout(done,20));};
   await say({startHomeNs:'1'});assert.equal(await r.adapter.pollObservation(),null);
-  // The first sound is reported without waiting for the once-a-second look.
-  await say({peakErrorMs:7});assert.equal(sent.length,1);await say({peakErrorMs:0.3});assert.equal(sent.length,1);
+  await say({peakErrorMs:7});await say({peakErrorMs:0.3});await r.adapter.pollObservation();
   assert.equal(sent[0].event,'playing');assert.equal(sent[0].peakMs,7);assert.equal(sent[0].position,3);assert.equal(sent[0].rendererGain,1);assert.ok(!('sampledAt' in sent[0]));
   await say({cursorFrames:48000*100,ytExit:1});await r.adapter.pollObservation();assert.equal(sent[1].event,'timeupdate');
   await say({cursorFrames:48000*100});await r.adapter.pollObservation();assert.equal(await r.adapter.pollObservation(),null);
@@ -160,7 +159,7 @@ test('the end of a song is reported when it happens, not at the next look',async
   await r.adapter.command('prepare',{...prepare,position:0});
   await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:0});
   const say=async extra=>{r.children[0].say(telemetry(extra));await new Promise(done=>setTimeout(done,20));};
-  await say({});
+  await say({});await r.adapter.pollObservation();
   await say({cursorFrames:48000*99.8});await r.adapter.pollObservation();
   assert.equal(sent.at(-1).event,'timeupdate');
   await new Promise(done=>setTimeout(done,400));
