@@ -140,6 +140,13 @@ issue numbers and detailed investigations are preserved in the
 - **Client addresses:** HOME configuration uses fixed client URLs; the dashboard
   cannot add, remove or re-address clients in the checked source. See the
   [roadmap](roadmap.md) for desired improvements.
+- **Phone shows `Music Nexus 2`, `3`, ...:** the number is added by the YouTube
+  Music app, not by HOME. Read from the installed app's code on 2026-12-13: it
+  keeps up to 5 TV-code screens in `manual_pairing_screens.pb`, and a new screen
+  ID whose name is already taken gets the next free number. A known screen ID
+  keeps its stored name. So do not reset HOME's pairing state without need.
+  Expected fix, not yet confirmed on the phone: clear the app's data (not only
+  its cache), then link once.
 
 ## Packaging, security and maintenance
 
