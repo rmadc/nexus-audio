@@ -145,8 +145,9 @@ issue numbers and detailed investigations are preserved in the
   keeps up to 5 TV-code screens in `manual_pairing_screens.pb`, and a new screen
   ID whose name is already taken gets the next free number. A known screen ID
   keeps its stored name. So do not reset HOME's pairing state without need.
-  Expected fix, not yet confirmed on the phone: clear the app's data (not only
-  its cache), then link once.
+  Fix, confirmed on the phone on 2026-12-13: clear the app's data (not only its
+  cache), set **Hide cast button** off again, then link. No new sign-in was
+  needed.
 
 ## Packaging, security and maintenance
 
