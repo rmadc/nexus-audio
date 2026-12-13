@@ -105,12 +105,12 @@ function renderClients(data){
   mute.title=`${isMuted?'Unmute':'Mute'} ${c.id} (does not disconnect speaker)`;
   mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
   const makeControl=(field,value,step,min,max,unit)=>{
-   const group=document.createElement('div');group.className=`bias-control ${field==='volumeOffset'?'gain-bias':'delay-bias'}`;
-   group.title=`${c.id} ${field==='volumeOffset'?'volume offset':'delay'} (${unit})`;
+   const group=document.createElement('div');group.className=`bias-control ${field==='volumeScale'?'gain-bias':'delay-bias'}`;
+   group.title=`${c.id} ${field==='volumeScale'?'volume':'delay'} (${unit})`;
    const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
    const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
    const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
-   input.setAttribute('aria-label',`${c.id} ${field==='volumeOffset'?'volume offset in percent':'delay in ms'}`);
+   input.setAttribute('aria-label',`${c.id} ${field==='volumeScale'?'volume in percent of the phone':'delay in ms'}`);
    const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
     if(!Number.isFinite(bounded)){input.value=String(value);return;}
     setClientField(c.id,field,bounded);
@@ -121,22 +121,22 @@ function renderClients(data){
    const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
    group.append(minus,input,plus,suffix);return group;
   };
-  const gain=makeControl('volumeOffset',c.volumeOffset??0,VOLUME_STEP,-100,100,'%');
-  // The box shows the volume the speaker gets: the phone's volume plus this
-  // speaker's offset, within 0 to 100.
+  const gain=makeControl('volumeScale',c.volumeScale??100,VOLUME_STEP,0,200,'%');
+  // The box shows the volume the speaker gets: this speaker's percentage of the
+  // phone's volume, at most 100. At a phone volume of 0 it shows the percentage.
   const level=volumes[c.id],master=Number(data.playback?.volume?.level);
-  if(Number.isFinite(level)&&Number.isFinite(master)){
-   const [oldMinus,oldInput,oldPlus]=gain.children,offset=c.volumeOffset??0;
+  if(Number.isFinite(level)&&master>0){
+   const [oldMinus,oldInput,oldPlus]=gain.children,scale=c.volumeScale??100;
    const box=oldInput.cloneNode();box.value=String(level);box.min='0';box.max='100';
    box.setAttribute('aria-label',`${c.id} volume in percent`);oldInput.replaceWith(box);
-   gain.title=`${c.id} volume ${level} % · ${offset>0?'+':''}${offset} from the phone's ${master} %${c.muted?' · muted':''}`;
+   gain.title=`${c.id} volume ${level} % · ${scale} % of the phone's ${master} %${c.muted?' · muted':''}`;
    // Every change starts from the volume shown, so no press is ever without effect.
    const set=wanted=>{
     if(!Number.isFinite(wanted)){box.value=String(level);return;}
-    setClientField(c.id,'volumeOffset',Math.max(0,Math.min(100,Math.round(wanted)))-master);
+    setClientField(c.id,'volumeScale',Math.min(200,Math.round(Math.max(0,Math.min(100,Math.round(wanted)))*100/master)));
    };
    oldMinus.onclick=()=>set(level-VOLUME_STEP);oldPlus.onclick=()=>set(level+VOLUME_STEP);
-   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100;
+   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100||scale>=200;
    box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
   }
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');

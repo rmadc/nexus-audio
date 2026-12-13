@@ -16,6 +16,7 @@ import {readClockNs} from './clock-time.mjs';
 import {createSpeakerWait} from './speaker-wait.mjs';
 import {waitForStore} from './store-wait.mjs';
 import {pickSong} from './pick-song.mjs';
+import {speakerLevel,scaleFromOffset} from './volume.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 const speakerWait=createSpeakerWait();
@@ -55,12 +56,12 @@ function validate(body){
     if(!validId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
     ids.add(c.id);
     // A page loaded before an update would have its changes silently ignored.
-    if('volumeDb' in c)throw Error('This page is out of date. Reload it (Ctrl+F5) and try again.');
-    // Percentage points added to the phone's volume.
-    const volumeOffset=c.volumeOffset===undefined?0:c.volumeOffset;
+    if('volumeDb' in c||('volumeOffset' in c&&'volumeScale' in c))throw Error('This page is out of date. Reload it (Ctrl+F5) and try again.');
+    // Percent of the phone's volume.
+    const volumeScale=c.volumeScale===undefined?scaleFromOffset(c.volumeOffset):c.volumeScale;
     const muted=c.muted===undefined?false:c.muted;
-    if(!Number.isInteger(volumeOffset)||volumeOffset< -100||volumeOffset>100||typeof muted!=='boolean')throw Error('Invalid mute or volume offset (-100 to +100 percentage points)');
-    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeOffset,muted};
+    if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>200||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 200)');
+    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted};
   })};
 }
 let config;
@@ -73,10 +74,7 @@ const clientTiming={};
 let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
 function clientVolume(c){
- // The phone's volume is the master. The offset is in the same percentage
- // points, so one step here sounds like one step on the phone.
- const master=Number(playback.volume?.level)||0;
- const level=Math.max(0,Math.min(100,Math.round(master+(c.volumeOffset||0))));
+ const level=speakerLevel(playback.volume?.level,c.volumeScale??100);
  return {level,muted:Boolean(playback.volume?.muted||c.muted)};
 }
 // Each step is logged: what HOME sent, what the adapter applied and, from its
@@ -620,14 +618,14 @@ const server=http.createServer(async(req,res)=>{
     // What each save changed, so a press with no effect is visible too.
     for(const c of next.clients){
       const old=before.get(c.id);if(!old)continue;
-      const changes=['selected','delayMs','volumeOffset','muted'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
+      const changes=['selected','delayMs','volumeScale','muted'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
       if(changes.length)eventLog.add(c.id,`setting changed: ${changes.join(', ')}`);
     }
     // Apply gain/mute immediately. The desired settings persist in home-config.json.
     // No restart/rejoin is necessary just to mute or calibrate volume.
     for(const c of next.clients){
       const old=before.get(c.id);
-      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeOffset!==c.volumeOffset)){
+      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeScale!==c.volumeScale)){
         if(playback.videoId)void sendVolume(c).catch(e=>console.warn('Nexus volume:',c.id,e.message));
       }
     }
