@@ -132,7 +132,7 @@ export class Adapter {
   const args=['--host',this.clockHost,'--seconds','3600','--stream-track',source,'--volume','1','--log',logFile,'--pipe'];
   if(positionMs>0)args.push('--start-position-ms',String(positionMs));
   fs.mkdirSync(path.dirname(this.logFile),{recursive:true});
-  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;
+  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;renderer.listeners.add(()=>this.announceStart(renderer));
   renderer.exited.then(code=>this.rendererEnded(renderer,code));
   return renderer;
  }
@@ -154,7 +154,7 @@ export class Adapter {
   const logFile=this.logFile;
   const args=['--host',this.clockHost,'--seconds','3600','--persistent','--volume','1','--log',logFile,'--pipe'];
   fs.mkdirSync(path.dirname(logFile),{recursive:true});
-  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;this.renderer=renderer;
+  const renderer=this.spawnRenderer(args);renderer.logFile=logFile;renderer.listeners.add(()=>this.announceStart(renderer));this.renderer=renderer;
   renderer.exited.then(code=>this.rendererEnded(renderer,code));
   try{await renderer.send('gain',{value:this.gain},5000);}catch(error){renderer.kill();throw error;}
   return renderer;
@@ -245,6 +245,15 @@ export class Adapter {
   }
  }
  // Caller invokes pollObservation periodically; disabled by default until HOME's client identity/address and timing are configured.
+ // The first sound of a start is reported at once; the once-a-second look would
+ // add up to a second before HOME can tell the phone.
+ announceStart(renderer){
+  if(renderer!==this.renderer||this.observedPlaying||this.announcedStart===this.current.startHomeNs)return;
+  const t=renderer.telemetry;
+  if(this.current.phase!=='PLAYING'||!t?.started||!t.clockReady||t.startHomeNs!==this.current.startHomeNs)return;
+  this.announcedStart=this.current.startHomeNs;
+  void this.pollObservation().catch(e=>console.log('HOME observation:',e.message));
+ }
  async pollObservation(){
   if(!this.observationUrl)return null;
   if(!this.current.videoId||this.current.epoch<0||this.current.phase!=='PLAYING')return null;

@@ -111,7 +111,7 @@ int render_persistent(const nexus::RendererArgs& a) {
           output.unlock(fill,!playback||!(valid||playback->stats().started));
           next=std::chrono::steady_clock::now();timing.release_ms=elapsed_ms(mark,next);mark=next;submitted+=fill;
         }
-        if(std::chrono::steady_clock::now()>=next_log){
+        if((session.playback()&&session.playback()->announce_start())||std::chrono::steady_clock::now()>=next_log){
           const double cpu_start=thread_cpu_ms();
           if(auto* playback=session.playback()){
             auto* track=session.current_track();
@@ -272,7 +272,7 @@ int render(const nexus::RendererArgs& a) {
           next=std::chrono::steady_clock::now();timing.release_ms=elapsed_ms(mark,next);mark=next;
           submitted += fill;
         }
-        if (std::chrono::steady_clock::now() >= next_log) {
+        if (playback.announce_start() || std::chrono::steady_clock::now() >= next_log) {
           const double cpu_start=thread_cpu_ms();
           const auto s = playback.stats();
           const auto timeline = estimate.timeline();
