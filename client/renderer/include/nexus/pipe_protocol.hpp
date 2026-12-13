@@ -18,6 +18,7 @@ struct PipeCommand {
   uint64_t id = 0, track_id = 0;
   int64_t home_ns = -1, position_ms = 0;
   double gain = -1;
+  double gain_db = 0;  // the song's loudness correction, on start
   std::string source, error;
 };
 
@@ -87,6 +88,14 @@ inline PipeCommand parse_pipe_command(const std::string& line) {
     else command.type = PipeCommand::Type::Gain;
   } else if (name == "start") {
     int64_t home = 0, position = 0;
+    char* end = nullptr;
+    if (pipe_field(line, "gainDb", text)) {
+      command.gain_db = std::strtod(text.c_str(), &end);
+      if (*end || !std::isfinite(command.gain_db) || std::abs(command.gain_db) > 24) {
+        command.error = "invalid gainDb";
+        return command;
+      }
+    }
     if (!pipe_field(line, "homeNs", text) || !pipe_integer(text, home) || home <= 0) command.error = "invalid homeNs";
     else if (!pipe_field(line, "positionMs", text) || !pipe_integer(text, position) || position > 43200000) command.error = "invalid positionMs";
     else {

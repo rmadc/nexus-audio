@@ -3,9 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {dataDir,openStore,validId} from './store.mjs';
 import {createCacheManager} from './cache-manager.mjs';
+import {createProbe} from './probe.mjs';
 import {storeStats,storeSongs} from './capacity.mjs';
 const db=openStore();
-const cache=createCacheManager({db,dataDir});
+const songs=createProbe({db});
+const cache=createCacheManager({db,dataDir,getMetadata:songs.probe});
 const server=http.createServer((req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/health' && req.method==='GET'){res.writeHead(200);return res.end('ok');}
@@ -40,9 +42,16 @@ const server=http.createServer((req,res)=>{
   res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify({videoId:history[1],count:plays.length,plays}));
  }
 
+ const loud=/^\/songs\/([A-Za-z0-9_-]{11})\/loudness$/.exec(pathname);
+ if(loud && req.method==='GET'){
+  // Answers for any song: a lookup runs when the value is not stored yet.
+  songs.loudness(loud[1]).then(loudnessDb=>{res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({videoId:loud[1],loudnessDb}));},
+   e=>{console.error(`loudness ${loud[1]}: ${e.message.slice(-300)}`);res.writeHead(502);res.end();});return;
+ }
+
  const match=/^\/songs\/([A-Za-z0-9_-]{11})\/(audio|metadata)$/.exec(pathname);
  if(!match || !validId(match[1]) || !['GET','HEAD'].includes(req.method)){res.writeHead(404);return res.end();}
- const song=db.prepare('SELECT * FROM songs WHERE video_id=?').get(match[1]);
+ const song=db.prepare('SELECT songs.*,loudness.loudness_db FROM songs LEFT JOIN loudness USING (video_id) WHERE video_id=?').get(match[1]);
  if(!song){res.writeHead(404);return res.end();}
  if(match[2]==='metadata'){
   const body=JSON.stringify(song);res.writeHead(200,{'content-type':'application/json','content-length':Buffer.byteLength(body)});

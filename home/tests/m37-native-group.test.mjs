@@ -56,3 +56,12 @@ test('a delay change moves only that speaker, from the original start',async()=>
  await group.retime({client:{id:'THINKPAD'},session:{epoch:5,at:1,position:30,startNs:'1500000000'},delayMs:25});
  assert.deepEqual(r.calls.map(c=>[c.id,c.action,c.args.startHomeNs]),[['THINKPAD','startAt','1525000000']]);
 });
+test('every speaker gets the song gain known at the start, and no late one holds it up',async()=>{
+ const sent=[];const send=async(c,action,args)=>{sent.push({action,args});return action==='prepare'?{ok:true,ready:true}:{ok:true};};
+ const group=createNativeGroup({clockNs:async()=>1000000000n,send,gainWaitMs:20});
+ const clients=[{id:'INTEL'},{id:'THINKPAD'}];
+ const result=await group.start({clients,videoId:'DpNa6b61daw',epoch:1,gainDb:Promise.resolve(-3)});await result.settled;
+ assert.deepEqual(sent.filter(x=>x.action==='startAt').map(x=>x.args.gainDb),[-3,-3]);assert.equal(result.gainDb,-3);
+ sent.length=0;const late=await group.start({clients,videoId:'DpNa6b61daw',epoch:2,gainDb:new Promise(()=>{})});await late.settled;
+ assert.ok(sent.filter(x=>x.action==='startAt').every(x=>!('gainDb' in x.args)));assert.equal(late.gainDb,0);
+});

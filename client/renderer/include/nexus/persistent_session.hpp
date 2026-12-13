@@ -36,7 +36,7 @@ template<class Decoder,class Link> class PersistentSession {
         playback_=std::make_unique<PipePlayback>(found->second->pcm,std::move(song),1.0,command.home_ns,command.position_ms,1.0);
       }else if(current_id_!=command.track_id)playback_->replace_song(found->second->pcm,command.home_ns,command.position_ms);
       else playback_->apply(command);
-      current_id_=command.track_id;reply(command);break;
+      playback_->set_song_gain_db(command.gain_db);current_id_=command.track_id;reply(command);break;
      }
      case Type::Hold:
       if(playback_)playback_->apply(command);

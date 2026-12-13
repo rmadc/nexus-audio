@@ -138,6 +138,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
 | `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
 | `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
+| `home/loudness.mjs` | The gain for each song, from YouTube's loudness value in the song store |
 | `home/volume.mjs` | Each speaker's volume as a percentage of the phone's |
 | `home/pick-song.mjs` | Plays a song chosen on the dashboard and keeps the phone's queue going after it |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
@@ -196,16 +197,27 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |
 | `client/renderer/include/nexus/timestamp_alignment.hpp` | Used on Windows: measures how old each stream clock reading is. The queue scheduler needs this to use the finer estimate |
 
+## Song loudness
+
+The song store reads YouTube's `loudnessDb` with `yt-dlp` and keeps it per song
+(`GET /songs/<id>/loudness`, also in the song's `/metadata`). HOME sends the
+opposite value, within 12 dB, as `gainDb` in every speaker's `startAt`, so quiet
+songs are raised and loud songs lowered toward YouTube's target. The next song's
+value is asked ahead. For a song picked out of the blue the lookup takes about
+6 seconds on the store host: it starts at 0 dB and the speakers then move to the
+gain at 6 dB per second. The renderer turns a block down rather than clip it, so
+a quiet song with high peaks gets less than the full boost.
+
 ## Adapter and renderer
 
 The adapter runs one renderer per loaded song and keeps it for pause, resume and
 seek. Each line on the pipes is one JSON object. Large times travel as strings.
 
-- To the renderer: `start` (clock server time and song position), `hold`,
+- To the renderer: `start` (clock server time, song position and `gainDb`), `hold`,
   `gain`, `quit`, each with an id.
 - From it: `hello` with the protocol version, a `reply` per command, sent once
   it is applied, `state` while loading and ready, `telemetry` once a second and
-  `error`. Only telemetry may be dropped. Its own threads read and write, so
+  when a start first sounds, and `error`. Only telemetry may be dropped. Its own threads read and write, so
   the audio thread never waits for the adapter.
 - The renderer ends when its input closes, so audio stops if the adapter dies.
   On Windows, `yt-dlp` and `ffmpeg` run in a job object; on Linux, child

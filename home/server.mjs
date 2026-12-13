@@ -12,6 +12,7 @@ import {createUnplayableSkipper} from './skip-unplayable.mjs';
 import {pauseWhileStarting} from './pause-while-starting.mjs';
 import {keepQueue} from './keep-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
+import {createSongGains} from './loudness.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createSpeakerWait} from './speaker-wait.mjs';
 import {waitForStore} from './store-wait.mjs';
@@ -105,6 +106,7 @@ function scheduleRetime(id){
 // Cache requests are asynchronous and ordered, so a slow request cannot replace
 // a newer current/next pair after the queue changes.
 let cachePosts=Promise.resolve();
+const songGain=createSongGains({storeUrl:process.env.NEXUS_STORE_URL});
 function requestCache(current,next=null){
  if(!process.env.NEXUS_STORE_URL||!/^[A-Za-z0-9_-]{11}$/.test(current||''))return;
  cachePosts=cachePosts.catch(()=>{}).then(async()=>{
@@ -126,6 +128,7 @@ async function preloadNext(epoch,ids){
  const videoId=nextVideoId();
  if(!videoId||videoId===playback.videoId)return;
  requestCache(playback.videoId,videoId);
+ void songGain(videoId); // known before the next song starts
  if(process.env.NEXUS_STORE_URL){
   const found=await waitForStore({has:()=>storeHas(videoId),wanted:()=>playback.epoch===epoch&&nextVideoId()===videoId});
   // The queue may have changed while waiting; then the new next song is loaded.
@@ -219,6 +222,10 @@ function queueDispatch(action,args={}) {
       for(const c of selected)stopRetries.delete(c.id);
       const controller=new AbortController();groupStartAbort=controller;
       const pendingEvents=[];let session=null;
+      // The same song gain for every speaker. One that arrives after the start
+      // is applied to the speakers already playing; they ramp to it.
+      const gainDb=songGain(args.videoId);let lateGainDb=null;
+      const applyGain=client=>nativeGroup.retime({client,session,delayMs:client.delayMs||0}).catch(e=>eventLog.add(client.id,`song volume not applied: ${e.message}`,'warn'));
       const onMember=event=>{
         if(!session){pendingEvents.push(event);return;}
         if(runningGroup!==session||playback.epoch!==args.epoch)return;
@@ -227,6 +234,7 @@ function queueDispatch(action,args={}) {
         if(event.ok){
           session.started.add(event.id);
           eventLog.add(event.id,'started as soon as ready');
+          const late=lateGainDb!==null&&selectedClients().find(c=>c.id===event.id);if(late)void applyGain(late);
           schedulePreload(args.epoch,[event.id]);
         }else{
           const failure=`${event.id} ${event.error}`;
@@ -239,12 +247,17 @@ function queueDispatch(action,args={}) {
         clients:selected,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
         volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
         fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0])),
-        stillCurrent:c=>args.epoch===playback.epoch&&(!c||selectedClients().some(x=>x.id===c.id)),onMember,signal:controller.signal
+        stillCurrent:c=>args.epoch===playback.epoch&&(!c||selectedClients().some(x=>x.id===c.id)),onMember,signal:controller.signal,gainDb
       });
       if(args.epoch!==playback.epoch)return false;
       groupHealth={ok:true,phase:'starting',epoch:args.epoch,failures:[],at:nativeResult.at};
-      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,since:Date.now(),attempts:new Map(),joining:new Set(selected.map(c=>c.id)),started:new Set()};
+      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,gainDb:nativeResult.gainDb,since:Date.now(),attempts:new Map(),joining:new Set(selected.map(c=>c.id)),started:new Set()};
       for(const event of pendingEvents)onMember(event);
+      void gainDb.then(gain=>{
+        if(gain===null||gain===session.gainDb||runningGroup!==session||playback.epoch!==args.epoch)return;
+        session.gainDb=lateGainDb=gain;
+        for(const c of selectedClients())if(session.started.has(c.id))void applyGain(c);
+      });
       emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
       return true;
     }catch(e){if(args.epoch!==playback.epoch)return false;console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}

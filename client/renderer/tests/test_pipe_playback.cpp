@@ -92,6 +92,31 @@ int main() {
   play();
   CHECK(playback.announce_start());
 
+  // The song gain raises and lowers the level; a boost past full scale is
+  // turned down instead of clipped.
+  {
+    nexus::StreamingPcm longer;
+    const std::vector<float> long_song(48000 * 30, 0.5f);
+    append_mono(longer, long_song.data(), long_song.size());
+    nexus::PipePlayback level(longer, std::make_unique<ContinuousSongRenderer>(longer, start, 1.0), 1.0, start, 0, 1.0);
+    double at = start + 1e9;
+    const auto run = [&](int blocks) {
+      for (int i = 0; i < blocks; ++i, at += 1e7)
+        level.render(block.data(), frames, 2, at, true, static_cast<int64_t>(at), 0, log);
+      return block.back();
+    };
+    CHECK(std::abs(run(2) - 0.5f) < 1e-3f);
+    level.set_song_gain_db(-6);
+    CHECK(run(1) > 0.49f);  // no step while the song plays
+    CHECK(std::abs(run(200) - 0.2506f) < 1e-3f);
+    level.set_song_gain_db(24);
+    run(600);
+    for (const float sample : block) CHECK(std::abs(sample) <= 0.981f);
+    CHECK(block.back() > 0.97f);
+    level.set_song_gain_db(0);
+    CHECK(std::abs(run(600) - 0.5f) < 1e-3f);
+  }
+
   const auto line = playback.telemetry(123, true, song.size(), true, 0, 259);
   CHECK(line.find("{\"type\":\"telemetry\",\"startHomeNs\":\"" + std::to_string(moved.home_ns) + "\",\"submittedFrames\":123,") == 0);
   CHECK(line.find("\"ytExit\":0,\"ffExit\":259") != std::string::npos);

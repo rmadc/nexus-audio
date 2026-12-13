@@ -25,6 +25,10 @@ int main() {
   require(nexus::parse_pipe_command(R"({"id":8,"cmd":"release","trackId":3})").type==Type::Release, "release");
   require(nexus::parse_pipe_command(R"({"id":8,"cmd":"load","trackId":3,"source":"bad;command","positionMs":0})").type==Type::Invalid, "reject unsafe source");
   require(nexus::parse_pipe_command(R"({"id":8,"cmd":"release","trackId":0})").type==Type::Invalid, "reject zero track id");
+  const auto loud = nexus::parse_pipe_command(R"({"id":7,"cmd":"start","homeNs":"42","positionMs":0,"gainDb":-7.5})");
+  require(loud.type == Type::Start && loud.gain_db == -7.5, "start takes the song gain");
+  require(nexus::parse_pipe_command(R"({"id":7,"cmd":"start","homeNs":"42","positionMs":0,"gainDb":99})").type == Type::Invalid,
+          "a wild song gain is refused");
   const auto track_start=nexus::parse_pipe_command(R"({"id":7,"cmd":"start","trackId":3,"homeNs":"42","positionMs":0})");
   require(track_start.type==Type::Start && track_start.track_id==3, "start selects track");
   const auto gain = nexus::parse_pipe_command(R"({"id":3,"cmd":"gain","value":0})");

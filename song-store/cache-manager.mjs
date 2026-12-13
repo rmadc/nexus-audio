@@ -1,15 +1,13 @@
 import fs from 'node:fs';import path from 'node:path';
-import {spawn,execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
 import {Transform} from 'node:stream';import {pipeline} from 'node:stream/promises';
 import {LIMIT_BYTES,usedBytes,lockWriter,makeRoom} from './capacity.mjs';
-const execFileAsync=promisify(execFile);
+import {createProbe} from './probe.mjs';
 const args=['--no-playlist','--no-warnings','--quiet','--extractor-args','youtube:player_client=visionos','-f','bestaudio'];
 const MAX_TRACK_BYTES=100*1024**2;
 const url=id=>'https://www.youtube.com/watch?v='+id;
-async function metadata(id){const {stdout}=await execFileAsync('yt-dlp',[...args,'--dump-single-json','--skip-download',url(id)],{timeout:90000,maxBuffer:2*1024*1024});return JSON.parse(stdout);}
 function download(id){return spawn('yt-dlp',[...args,'-o','-',url(id)],{stdio:['ignore','pipe','pipe']});}
-export function createCacheManager({db,dataDir,limit=LIMIT_BYTES,getMetadata=metadata,startDownload=download,log=console.log}){
+export function createCacheManager({db,dataDir,limit=LIMIT_BYTES,getMetadata=createProbe({db}).probe,startDownload=download,log=console.log}){
  const audioDir=path.join(dataDir,'audio');let wanted=[],protectedIds=new Set(),busy=false,activeStreams=new Map();
  // A container restart terminates its workers, so leftovers are safe to remove.
  try{fs.unlinkSync(path.join(dataDir,'.writer-lock'));}catch(e){if(e.code!=='ENOENT')throw e;}

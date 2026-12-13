@@ -359,11 +359,13 @@ export class Adapter {
    if(typeof args.startHomeNs!=='string'||!/^[1-9][0-9]{0,18}$/.test(args.startHomeNs))throw Error('Invalid start time');
    if(startPositionMs(args.position)!==(this.current.positionMs||0))throw Error('Start position differs from the prepared position');
    this.current.startHomeNs=args.startHomeNs;
+   // HOME's loudness correction for this song, the same on every speaker.
+   const gain=Number.isFinite(args.gainDb)&&Math.abs(args.gainDb)<=24?{gainDb:args.gainDb}:{};
    if(this.opt.persistent){
     const old=this.activeTrackId,trackId=this.preparedTrackId;
-    await this.obey('start',{trackId,homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
+    await this.obey('start',{trackId,homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain},3000);
     this.activeTrackId=trackId;this.activeVideoId=this.current.videoId;if(old&&old!==trackId)void this.persistentRelease(this.renderer,old);
-   }else await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0},3000);
+   }else await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain},3000);
    this.current.phase='PLAYING';this.homeSeenAt=ms();
    trace('start-acked',{videoId:this.current.videoId,startHomeNs:args.startHomeNs});
    return {ok:true,scheduled:true,homeNs:args.startHomeNs};
