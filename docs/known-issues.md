@@ -19,13 +19,7 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
   plays, and HOME cannot wake it (RDP port and Wake-on-LAN tried). HOME waits
   for it once, then stops waiting until it answers again. The phone once showed
   0:00 and ignored updates during such a stall; why is unknown.
-- **START failure:** one start failed at commit for an unknown reason
-  (historical item 5).
-- **Per-speaker mute** from the dashboard failed in one 2026-11-30 test. Whether
-  the current design fixes it is unverified.
 - **Adapter process:** stopping its scheduled task does not end it.
-- **Phone progress:** the ReVanced progress bar was once reported to run beyond
-  the screen; not reproduced.
 - **Unconfirmed scenarios:** Windows standby, fresh-PC installation, speaker
   rollback and a Linux host reboot. See [operations](operations.md) and
   [README](../README.md).
@@ -44,8 +38,6 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
   backlog, and logs slow sends.
 - **Age-restricted songs** fail on every speaker and in the song store, which
   are not signed in to YouTube. HOME skips at most two in a row.
-- **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
-  lost until a router reboot; cause unknown (historical item 11d).
 - **HOME healthcheck** depends on a pairing code and receiver state. It is
   untested without internet, and Docker does not restart an unhealthy container.
 - **Client addresses** are fixed URLs in HOME's configuration; the dashboard
@@ -59,8 +51,6 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
 
 - The Windows deployment script builds and installs the renderer, but expects
   the client folder and scheduled task to exist.
-- Verify current CI before depending on one. Renderer version strings were once
-  inconsistent.
 - HOME's API has not had a security review; `/api/state` exposes the pairing
   code to devices that can reach it. Client commands and `NCLK1` are also
   unauthenticated. Use the system on a trusted network.
