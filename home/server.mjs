@@ -599,6 +599,9 @@ const server=http.createServer(async(req,res)=>{
     listening.observe({videoId:incoming.videoId,epoch:incoming.epoch,clientId:incoming.clientId,position:incoming.position,duration:incoming.duration,muted:!groupIsAudible(selectedClients(),clientTiming,rendererGain,incoming.epoch,Date.now())});
     const now=Date.now();
     playback.position=Math.max(0,incoming.position);
+    // A speaker reports 'playing' as soon as it sounds, often before it knows the
+    // song's length. The phone shows 00:00 until it has the length.
+    const lengthArrived=!(playback.duration>0)&&incoming.duration>0;
     playback.duration=Math.max(0,incoming.duration);
     if(playback.duration>0)playback.position=Math.min(playback.position,playback.duration);
     playback.observedAt=now;playback.updatedAt=now;playback.starting=false;
@@ -609,7 +612,7 @@ const server=http.createServer(async(req,res)=>{
     }
     if(incoming.event==='playing'){playback.paused=false;observedStatus=PLAYER_STATUSES.PLAYING;}
     if(incoming.event!=='timeupdate')await homePlayer.notifyExternalStateChange(observedStatus);
-    else if(now-(playback.lastSenderPositionAt||0)>=10000){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
+    else if(lengthArrived||now-(playback.lastSenderPositionAt||0)>=10000){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
     json(res,200,{ok:true});return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
