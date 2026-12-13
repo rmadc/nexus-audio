@@ -8,10 +8,11 @@ import {createProbe,parseProbe} from '../probe.mjs';
 const id='abcdefghijk';
 const page=value=>Buffer.from(JSON.stringify(value)).toString('base64');
 const output=['[youtube] Extracting URL',page({responseContext:{padding:'x'.repeat(100)}}),
- page({playerConfig:{audioConfig:{loudnessDb:-7.65,padding:'x'.repeat(100)}}}),JSON.stringify({id,title:'Example'})].join('\n');
+ page({playerConfig:{audioConfig:{perceptualLoudnessDb:-21.65,loudnessTargetLkfs:-14,padding:'x'.repeat(100)}}}),JSON.stringify({id,title:'Example'})].join('\n');
 test('reads the metadata and the loudness from one lookup',()=>{
  assert.deepEqual(parseProbe(output),{id,title:'Example',loudnessDb:-7.65});
  assert.equal(parseProbe(JSON.stringify({id})).loudnessDb,null);
+ assert.equal(parseProbe([page({streamingData:{adaptiveFormats:[{},{loudnessDb:2.5,padding:'x'.repeat(100)}]}}),JSON.stringify({id})].join('\n')).loudnessDb,2.5);
  assert.throws(()=>parseProbe('nothing'),/no metadata/);
 });
 test('keeps the loudness and shares a lookup that is running',async()=>{
