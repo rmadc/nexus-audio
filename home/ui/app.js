@@ -416,14 +416,36 @@ const songAge=iso=>{const minutes=Math.floor((Date.now()-Date.parse(iso))/60000)
 let storeShown='';
 function songRow(song,mark){
  const row=document.createElement('li');if(mark)row.className='is-marked';
+ const play=document.createElement('button');play.type='button';play.onclick=()=>playSong(song);
  const art=document.createElement('img');art.alt='';art.loading='lazy';if(song.artworkUrl)art.src=song.artworkUrl;
- const text=document.createElement('div');
- const title=document.createElement('div');title.className='store-title';title.textContent=song.title||song.videoId;
+ const text=document.createElement('span');
+ const title=document.createElement('span');title.className='store-title';title.textContent=song.title||song.videoId;
  if(mark){const badge=document.createElement('span');badge.className='store-mark';badge.textContent=mark;title.prepend(badge);}
- const detail=document.createElement('div');detail.className='subtle';
+ const detail=document.createElement('span');detail.className='subtle';
  detail.textContent=[song.artist,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
- text.append(title,detail);row.append(art,text);return row;
+ text.append(title,detail);play.append(art,text);row.append(play);return row;
 }
+async function playSong(song){
+ const note=$('store-note'),name=song.title||song.videoId;note.hidden=false;note.textContent=`Starting ${name}…`;
+ try{
+  const r=await fetch('/api/store/play',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({videoId:song.videoId}),signal:AbortSignal.timeout(3000)});
+  if(!r.ok)throw Error((await r.json()).error);
+ }catch(e){note.textContent=`Could not play ${name}: ${e.message}`;}
+}
+// The list's height is dragged, with a finger too, and remembered by the browser.
+function setStoreHeight(height){$('store-songs').style.maxHeight=`${Math.max(120,Math.round(height))}px`;}
+function saveStoreHeight(){localStorage.setItem('store-height',String(parseInt($('store-songs').style.maxHeight,10)));}
+if(Number(localStorage.getItem('store-height')))setStoreHeight(Number(localStorage.getItem('store-height')));
+$('store-resize').onpointerdown=event=>{
+ const handle=event.currentTarget,start=event.clientY,height=$('store-songs').getBoundingClientRect().height;
+ handle.setPointerCapture(event.pointerId);
+ handle.onpointermove=move=>setStoreHeight(height+move.clientY-start);
+ handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;saveStoreHeight();};
+};
+$('store-resize').onkeydown=event=>{
+ const step={ArrowUp:-40,ArrowDown:40}[event.key];if(!step)return;
+ event.preventDefault();setStoreHeight($('store-songs').getBoundingClientRect().height+step);saveStoreHeight();
+};
 async function pollStoreSongs(){
  if(!$('store').open)return;
  try{

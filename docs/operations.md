@@ -385,6 +385,11 @@ limit. HOME reads them from `GET /stats` on port 32130 and serves them as
 `/api/store`. Opening that card lists the stored songs, the current and
 next ones first and the rest most recently played first: HOME reads `GET /songs`
 from the store and serves it as `/api/store/songs`.
+Choosing a song there posts its ID to `/api/store/play`, which plays it over the
+phone's choice; the last command wins. A song in the phone's queue is a jump in
+that queue. After any other song the queue goes on, and Previous returns to the
+interrupted song. What the phone shows for such a song has not been tested. The
+list's height is dragged with the handle below it and kept in the browser.
 
 Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
 octoprint`. Import a downloaded audio file and its yt-dlp info JSON with

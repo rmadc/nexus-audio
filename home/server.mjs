@@ -15,6 +15,7 @@ import {createNativeGroup} from './home-native-group.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createSpeakerWait} from './speaker-wait.mjs';
 import {waitForStore} from './store-wait.mjs';
+import {pickSong} from './pick-song.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 const speakerWait=createSpeakerWait();
@@ -326,7 +327,7 @@ function restartAt(position){
   latestSpeakerPlaying=null;referenceId=null;
   return startPlayback(playback.videoId,target,Date.now());
 }
-class HomePlayer extends keepQueue(pauseWhileStarting(Player,{statuses:PLAYER_STATUSES,isStarting:()=>playback.starting}),{position:()=>currentPosition()}) {
+class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:PLAYER_STATUSES,isStarting:()=>playback.starting}),{position:()=>currentPosition()})) {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
   play(video,position,AID){playerStateTrace.begin();this.requested={id:video.id,position:position||0};return super.play(video,position,AID);}
@@ -338,7 +339,7 @@ class HomePlayer extends keepQueue(pauseWhileStarting(Player,{statuses:PLAYER_ST
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestSpeakerPlaying=null;referenceId=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
-    eventLog.add('HOME','phone asked to play');
+    eventLog.add('HOME',this.dashboardPick===video.id?'dashboard asked to play':'phone asked to play');this.dashboardPick=null;
     // A newer command counts as success here: it reports the phone's state itself.
     const outcome=await startPlayback(video.id,position,callbackAt);
     if(outcome==='started')unplayable.started();
@@ -522,6 +523,15 @@ const server=http.createServer(async(req,res)=>{
       json(res,200,{songs:await reply.json(),current:playback.videoId,paused:playback.paused,next:nextVideoId()??null});
     }catch(e){json(res,502,{error:e.message});}
     return;
+  }
+  if(req.method==='POST'&&req.url==='/api/store/play'){
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    const {videoId}=await body(req);
+    if(typeof videoId!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(videoId)){json(res,400,{error:'Invalid video ID'});return;}
+    // Starting takes seconds, so the answer does not wait for it.
+    homePlayer.dashboardPick=videoId;
+    homePlayer.pick(videoId).catch(e=>eventLog.add('HOME',`playing the picked song failed: ${e.message}`,'error'));
+    json(res,202,{ok:true});return;
   }
   if(req.method==='GET'&&req.url==='/api/events'){
     res.writeHead(200,{...headers,'content-type':'text/event-stream','connection':'keep-alive'});subscribers.add(res);res.write(`data: ${JSON.stringify(state())}\n\n`);req.on('close',()=>subscribers.delete(res));return;
