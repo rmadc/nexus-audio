@@ -514,6 +514,15 @@ const server=http.createServer(async(req,res)=>{
     }catch(e){json(res,200,{configured:true,error:e.message});}
     return;
   }
+  if(req.method==='GET'&&req.url==='/api/store/songs'){
+    if(!process.env.NEXUS_STORE_URL){json(res,404,{error:'no song store'});return;}
+    try{
+      const reply=await fetch(new URL('/songs',process.env.NEXUS_STORE_URL),{signal:AbortSignal.timeout(2000)});
+      if(!reply.ok)throw Error(`HTTP ${reply.status}`);
+      json(res,200,{songs:await reply.json(),current:playback.videoId,paused:playback.paused,next:nextVideoId()??null});
+    }catch(e){json(res,502,{error:e.message});}
+    return;
+  }
   if(req.method==='GET'&&req.url==='/api/events'){
     res.writeHead(200,{...headers,'content-type':'text/event-stream','connection':'keep-alive'});subscribers.add(res);res.write(`data: ${JSON.stringify(state())}\n\n`);req.on('close',()=>subscribers.delete(res));return;
   }

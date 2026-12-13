@@ -35,6 +35,11 @@ test('imports a single song and serves its bytes and metadata',async()=>{
   const stats=await (await fetch('http://127.0.0.1:32139/stats')).json();
   assert.deepEqual(stats,{songs:1,usedBytes:10,limitBytes:1024**3});
   assert.equal(history.count,1);assert.equal(history.plays[0].listened_seconds,90);
+  const songs=await (await fetch('http://127.0.0.1:32139/songs')).json();
+  assert.equal(songs.length,1);
+  const {addedAt,...song}=songs[0];
+  assert.ok(Date.parse(addedAt));
+  assert.deepEqual(song,{videoId:'abcdefghijk',title:'Example',artist:'Artist',artworkUrl:'https://example.test/a',duration:100,sizeBytes:10,plays:1,lastPlayedAt:'2026-01-01T00:00:00.000Z'});
   const bad=await fetch('http://127.0.0.1:32139/plays',{method:'POST',body:'{}'});assert.equal(bad.status,400);
 
  }finally{server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(dir,{recursive:true,force:true});}

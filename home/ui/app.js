@@ -412,4 +412,35 @@ async function pollStore(){
   $('store-used').value=data.usedBytes/data.limitBytes;
  }catch{}
 }
+const songAge=iso=>{const minutes=Math.floor((Date.now()-Date.parse(iso))/60000);return minutes<1?'just now':minutes<60?`${minutes} min ago`:minutes<1440?`${Math.floor(minutes/60)} h ago`:`${Math.floor(minutes/1440)} d ago`;};
+let storeShown='';
+function songRow(song,mark){
+ const row=document.createElement('li');if(mark)row.className='is-marked';
+ const art=document.createElement('img');art.alt='';art.loading='lazy';if(song.artworkUrl)art.src=song.artworkUrl;
+ const text=document.createElement('div');
+ const title=document.createElement('div');title.className='store-title';title.textContent=song.title||song.videoId;
+ if(mark){const badge=document.createElement('span');badge.className='store-mark';badge.textContent=mark;title.prepend(badge);}
+ const detail=document.createElement('div');detail.className='subtle';
+ detail.textContent=[song.artist,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
+ text.append(title,detail);row.append(art,text);return row;
+}
+async function pollStoreSongs(){
+ if(!$('store').open)return;
+ try{
+  const r=await fetch('/api/store/songs',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  const mark=song=>song.videoId===data.current?(data.paused?'Paused':'Playing'):song.videoId===data.next?'Next':'';
+  // The current and next songs lead; the rest keep the store's order.
+  const rank=song=>song.videoId===data.current?0:song.videoId===data.next?1:2;
+  const rows=[...data.songs].sort((a,b)=>rank(a)-rank(b)).map(song=>songRow(song,mark(song)));
+  const notes=[];
+  if(!data.songs.length)notes.push('No songs stored yet.');
+  if(data.next&&!data.songs.some(song=>song.videoId===data.next))notes.push('The next song is not stored yet.');
+  $('store-note').textContent=notes.join(' ');$('store-note').hidden=!notes.length;
+  const shown=rows.map(row=>row.textContent).join('\n');
+  if(shown!==storeShown){storeShown=shown;$('store-songs').replaceChildren(...rows);}
+ }catch{$('store-note').textContent='Song list unavailable.';$('store-note').hidden=false;}
+}
+$('store').ontoggle=pollStoreSongs;setInterval(pollStoreSongs,3000);
 pollStore();setInterval(pollStore,15000);

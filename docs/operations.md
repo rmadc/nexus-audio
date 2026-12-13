@@ -382,7 +382,9 @@ for the count and timestamps. Do not commit the outbox or listening history.
 
 The dashboard shows the number of stored songs and the space used out of the
 limit. HOME reads them from `GET /stats` on port 32130 and serves them as
-`/api/store`.
+`/api/store`. Opening that card lists the stored songs, the current and
+next ones first and the rest most recently played first: HOME reads `GET /songs`
+from the store and serves it as `/api/store/songs`.
 
 Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
 octoprint`. Import a downloaded audio file and its yt-dlp info JSON with
