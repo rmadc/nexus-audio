@@ -25,10 +25,18 @@ export function patchReceiverLibrary(source) {
  return source;
 }
 
-// Trace only the command name and active-session decision, never its payload.
+// Trace only message names and the active-session decision, never payloads.
+// The batch line shows what arrived together: a batch is handled one by one.
 export function patchReceiverCommands(source) {
- const before='    const isSessionActive = session === __classPrivateFieldGet(this, _YouTubeApp_activeSession, "f");\n    const client = session.client;';
- const after='    const isSessionActive = session === __classPrivateFieldGet(this, _YouTubeApp_activeSession, "f");\n    if ([\'play\', \'pause\', \'setPlaylist\', \'updatePlaylist\', \'next\', \'previous\'].includes(name)) console.log(`receiver-command ${name} active=${isSessionActive}`);\n    const client = session.client;';
- if(source.split(before).length!==2)throw Error('Unsupported yt-cast-receiver command code; refusing to build');
- return source.replace(before,after);
+ const replacements=[
+  ['    const isSessionActive = session === __classPrivateFieldGet(this, _YouTubeApp_activeSession, "f");\n    const client = session.client;',
+   '    const isSessionActive = session === __classPrivateFieldGet(this, _YouTubeApp_activeSession, "f");\n    console.log(`receiver-command ${name} active=${isSessionActive}`);\n    const client = session.client;'],
+  ['    if (Array.isArray(message)) {\n        for (const c of message) {',
+   '    if (Array.isArray(message)) {\n        console.log(`receiver-batch ${message.map((c) => c.name).join()}`);\n        for (const c of message) {'],
+ ];
+ for(const [before,after] of replacements){
+  if(source.split(before).length!==2)throw Error('Unsupported yt-cast-receiver command code; refusing to build');
+  source=source.replace(before,after);
+ }
+ return source;
 }
