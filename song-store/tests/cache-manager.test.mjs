@@ -55,3 +55,21 @@ test('failed downloads leave no partial file or catalogue entry',async()=>{
   assert.equal(f.db.prepare('SELECT count(*) n FROM songs').get().n,0);
  }finally{f.close();}
 });
+test('a refused song is tried twice more while it is still wanted',async()=>{
+ const f=fixture();try{let lookups=0;const calls=[];
+  const refusing=async id=>{if(++lookups<3)throw Error('ERROR: Sign in to confirm you are not a bot');return metadata(id);};
+  const m=createCacheManager({db:f.db,dataDir:f.dir,getMetadata:refusing,startDownload:fakeDownload(4,calls),log:()=>{},retryMs:[5,5]});
+  m.request(ids[0],null);await new Promise(r=>setTimeout(r,100));await wait(m);
+  assert.equal(lookups,3);assert.deepEqual(calls,[ids[0]]);
+  lookups=-10;m.request(ids[1],null);await new Promise(r=>setTimeout(r,100));await wait(m);
+  assert.equal(lookups,-7);
+ }finally{f.close();}
+});
+test('a song that is no longer wanted, or failed otherwise, is not retried',async()=>{
+ const f=fixture();try{const seen=[];
+  const failing=async id=>{seen.push(id);throw Error(id===ids[0]?'Sign in to confirm':'no such video');};
+  const m=createCacheManager({db:f.db,dataDir:f.dir,getMetadata:failing,log:()=>{},retryMs:[30]});
+  m.request(ids[0],null);await wait(m);m.request(ids[1],null);await new Promise(r=>setTimeout(r,100));await wait(m);
+  assert.deepEqual(seen,[ids[0],ids[1]]);
+ }finally{f.close();}
+});

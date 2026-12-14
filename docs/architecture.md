@@ -138,7 +138,9 @@ HOME, the adapter stops the audio.
 ## Song store
 
 HOME asks for the current song at its start and for the next one 4 s later
-(`POST /cache`). The store downloads one song at a time with `yt-dlp`, at most
+(`POST /cache`). When YouTube refuses a lookup as a bot, the store tries again
+about 10 s and 30 s later, while the song is still wanted. It downloads one song
+at a time with `yt-dlp`, at most
 100 MiB each. It keeps up to 2 GiB and evicts songs not played for longest,
 favouring those played often. Evicting keeps the metadata and history.
 
