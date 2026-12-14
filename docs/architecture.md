@@ -4,23 +4,25 @@
 
 ```text
  Phone (YouTube Music ReVanced, TV-code pairing)
-        |
+        |  YouTube's cast relay
         v
- +--------------------------- Linux host (Docker) ---+
- |  HOME  (Node)                Clock server (C++)   |
- +----|------------------------------^---------------+
-      | HTTP commands (TCP 32129)    | NCLK1 over UDP 48790
-      | observations (TCP 32127) ^   |
-      v                          |   |
- +------------- each speaker, Windows or Linux -----+
- |  adapter (Node) <-> renderer over its pipes      |
- |        -> renderer (C++, WASAPI or ALSA) --------+
- |             <- yt-dlp + ffmpeg (audio source)    |
- +--------------------------------------------------+
+ +------------------------------- Linux host (Docker) ----------+
+ |  HOME (Node)          Song store (Node)    Clock server (C++) |
+ |  :32127               :32130                UDP 48790         |
+ +----|--------------------------|-------------------^-----------+
+      | commands (TCP 32129)     | audio (HTTP)      | NCLK1
+      | reports (TCP 32127) ^    |                   |
+      v                     |    v                   |
+ +------------- each speaker, Windows or Linux ------------------+
+ |  adapter (Node) <-> renderer over its pipes                   |
+ |        -> renderer (C++, WASAPI or ALSA)                      |
+ |             <- ffmpeg, from the store or from yt-dlp          |
+ +---------------------------------------------------------------+
 ```
 
-HOME and the clock server run on the Linux host. The speakers run the client
-scripts and the renderer from this repository. See [operations](operations.md).
+HOME, the song store and the clock server run on the Linux host. The speakers run
+the client scripts and the renderer from this repository. See
+[operations](operations.md).
 
 ## Who is responsible for what
 
@@ -29,6 +31,9 @@ membership, the shared timeline, volume, mute, per-speaker fixed delay and the
 dashboard. HOME sends no audio.
 
 **Clock server** answers timestamp requests. It changes no clock.
+
+**Song store** keeps a bounded copy of recent songs, their metadata, loudness and
+play history. It takes no part in playback timing.
 
 **Each client** fetches and buffers the audio itself, estimates the clock
 server's monotonic time, and corrects its own playback with a local
@@ -39,25 +44,20 @@ PCM; the renderer preserves left and right with one shared timing cursor. For a
 mono output device it averages the channels; for outputs with more than two
 channels it writes front left and right and leaves other channels silent.
 
-For an available HTTP song-store file, the adapter marks the store URL and the
-renderer lets FFmpeg read it directly, restricted to HTTP and TCP. YouTube
-tracks retain the yt-dlp -> FFmpeg pipeline. If a direct store read fails
-before producing PCM, the renderer retries using that track's YouTube ID.
-Other store URL schemes continue to use the original yt-dlp path.
+## Who owns each fact in HOME
 
-HOME asks the store for the next song 4 s into the current one, and tells the
-speakers to preload it only once the store has it, so YouTube is asked once. If
-the store does not answer, or does not have the song within 60 s, the speakers
-preload it from YouTube. A skip before the preload loads the song from YouTube.
+One owner per fact. Readers ask the owner and keep no copy of their own. Before
+adding state, find the fact here; add a row when it is new.
 
-The deployed client launchers enable `NEXUS_PERSISTENT_RENDERER=1`, which
-keeps one renderer and output device open across tracks. It loads the next
-track on a worker while the current track plays, and sends silence during
-gaps. After a pause or stop it closes the renderer after five minutes idle.
-On Linux this holds the exclusive ALSA device during that period. The older
-per-track path remains available when the variable is unset; real playback and
-cross-speaker synchronization must be checked after deployment.
-
+| Fact | Owner | Written by | Read by |
+|---|---|---|---|
+| Which speakers are selected, their delay, volume share and mute | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
+| What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, speaker reports | Commands, dashboard, phone |
+| Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
+| What a speaker's adapter is doing | `speaker-state.mjs` | `/status` polls | Joining |
+| What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
+| The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
+| Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
 
 ## Rules
 
@@ -70,11 +70,29 @@ cross-speaker synchronization must be checked after deployment.
 4. **Unsupported commands fail.** They never report success.
 5. **The native client core stays platform independent.** The outputs are WASAPI
    on Windows and [ALSA](roadmap.md) on Linux. `octopi`, the HOME and clock
-   host, is not a speaker; `raptop` is a separate Linux speaker.
+   host, is not a speaker; `raptop` and `tapepi` are Linux speakers.
 6. **Every speaker is a native client.** HOME sends commands without asking what
    a speaker can do.
 
-## Playback start today
+## From a tap to sound
+
+1. The phone sends the song and its queue (`setPlaylist`) over YouTube's cast
+   relay. The receiver library in HOME turns it into `play`.
+2. HOME starts a new **epoch**, a number that identifies this one playback.
+   Commands and reports from an older epoch are ignored or refused. HOME asks the
+   store to fetch the song and its loudness.
+3. The speakers start, as below.
+4. Each playing speaker reports once a second (`POST /api/observation`). HOME
+   takes the position from one of them and tells the phone: when the song starts
+   or ends, when its length first arrives, and otherwise every 10 s. If no speaker
+   reports playing within 10 s, the start has failed; HOME moves past such a song
+   at most twice in a row.
+5. An `ended` report moves to the next song in the queue.
+
+Pause holds the speakers, which keep the song loaded. Resume and seek are a new
+epoch and a new start at the wanted position.
+
+### Start
 
 1. HOME prepares selected clients in parallel. Each prebuffers and sets its own
    volume; a slow or unreachable speaker does not hold the others back.
@@ -93,6 +111,60 @@ After about 30 ms beyond 5 ms it fades out, jumps while silent and fades in
 after 200 ms within the limit. It also mutes after 2 s without a usable clock.
 This covers what the software can measure, not fixed delays in sound devices.
 
+## Speaker lifecycle
+
+HOME keeps one record per speaker (`home/speaker-state.mjs`): whether it answers,
+and what its adapter says it is doing. Command replies write it, and so does a
+poll of each selected speaker's `/status` every 3 s.
+
+| Situation | What HOME does |
+|---|---|
+| A start, speaker unreachable | Leaves it out and owes it a stop. With none reachable, tries them all |
+| Pause, stop or volume, speaker unreachable | Sends it, does not wait for it, reports no new error |
+| A stop was missed | Sends it again when the speaker answers, for up to two hours |
+| A selected speaker is not reporting the running song | Brings it in, unless it is unreachable or its adapter is already playing this epoch |
+| Just selected | Brings it in at once |
+| Deselected | Pauses it, so selecting it again is quick. With none left selected, stops it |
+| HOME restarts | Stops all speakers. The phone has to connect again |
+
+Bringing a speaker in means `prepare`, `volume` and `startAt` with the running
+song's start time. HOME waits 8 s after a start before it counts a speaker as
+missing, tries at most three times 15 s apart, and starts counting again when a
+speaker is back after a failed poll.
+
+A speaker also protects itself: after 15 s of playing without an answer from
+HOME, the adapter stops the audio.
+
+## Song store
+
+HOME asks for the current song at its start and for the next one 4 s later
+(`POST /cache`). The store downloads one song at a time with `yt-dlp`, at most
+100 MiB each. It keeps up to 2 GiB and evicts songs not played for longest,
+favouring those played often. Evicting keeps the metadata and history.
+
+HOME tells the speakers to preload the next song only once the store has it, so
+YouTube is asked once. If the store does not answer, or lacks the song after
+60 s, the speakers preload it from YouTube. A skip before the preload loads the
+song from YouTube.
+
+For a stored song the adapter passes the renderer the store URL, which `ffmpeg`
+reads directly over HTTP. Otherwise the renderer runs `yt-dlp` into `ffmpeg`. If
+a store read fails before any audio, it falls back to YouTube.
+
+HOME sends each finished listen to the store (`POST /plays`), and retries until
+it is delivered.
+
+## Song loudness
+
+The song store reads YouTube's `loudnessDb` with `yt-dlp` and keeps it per song
+(`GET /songs/<id>/loudness`, also in the song's `/metadata`). HOME sends the
+opposite value, within 12 dB, as `gainDb` in every speaker's `startAt`, so quiet
+songs are raised and loud songs lowered toward YouTube's target. The next song's
+value is asked ahead. For a song picked out of the blue the lookup takes about
+6 seconds on the store host: it starts at 0 dB and the speakers then move to the
+gain at 6 dB per second. The renderer turns a block down rather than clip it, so
+a quiet song with high peaks gets less than the full boost.
+
 ## Clock protocol
 
 Plain text over UDP. The client sends `NCLK1 <id> <t1>`. The server replies to
@@ -105,13 +177,32 @@ The initial burst estimates offset only; it waits for at least one second of
 selected observations before estimating clock drift, avoiding a noisy slope
 from a very short sample span. The usual freshness and uncertainty gates apply.
 
-## Removed Chromium backend
+## Adapter and renderer
 
-The first version played through a Chromium player, with HOME correcting
-playback rate and position. The user found its sync loose, inconsistent and
-sometimes drifting. The cause was not measured. The native client replaced it.
-Its code was removed from HOME after v0.1.0; Git has it. Chromium could return
-later as an optional backend.
+The deployed launchers set `NEXUS_PERSISTENT_RENDERER=1`: one renderer keeps the
+output device open across songs, loads the next one on a worker while the current
+one plays, and sends silence in the gaps. It closes after five minutes without a
+playing song; on Linux it holds the ALSA device until then. The adapter still
+contains an older path with one renderer per song, used when the variable is
+unset. Nothing deployed uses it.
+
+Each line on the pipes is one JSON object. Large times travel as strings.
+
+- To the renderer: `load`, `release`, `start` (clock server time, song position
+  and `gainDb`), `hold`, `gain`, `quit`, each with an id.
+- From it: `hello` with the protocol version, a `reply` per command, sent once it
+  is applied, `deviceReady`, `waitingForDevice`, `trackReady`, `trackError`,
+  `telemetry` once a second and when a start first sounds, and `error`. The older
+  path reports `state` in place of the track messages. Only telemetry may be
+  dropped. Its own threads read and write, so the audio thread never waits for the
+  adapter.
+- The renderer ends when its input closes, so audio stops if the adapter dies.
+  On Windows, `yt-dlp` and `ffmpeg` run in a job object; on Linux, child
+  processes use parent-death signals and process groups for cleanup.
+- The adapter kills a renderer that does not answer a command, or whose audio
+  frames stop advancing for 5 s.
+- `stop` does not wait behind a running prepare; it ends it.
+
 
 ## Client layout
 
@@ -127,7 +218,8 @@ Code that behaves the same on both systems goes in the shared folders.
 
 ## Code layout
 
-One row for each source file in `home/` and `client/renderer/include/nexus/`.
+One row for each source file in `home/` and `client/renderer/include/nexus/`,
+then the programs outside those folders.
 `pwsh scripts/check.ps1 -Only docs` fails when a file has no row or a row has no
 file. It does not check descriptions, so update a row when a file's job changes.
 
@@ -185,7 +277,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/pipe_link.hpp` | Moves protocol lines on separate read and write threads |
 | `client/renderer/include/nexus/stream_start.hpp` | From a new decoder to a started song: prebuffer, report ready, wait for `start` |
 | `client/renderer/include/nexus/pipe_playback.hpp` | While playing: applies commands, fills output blocks, reports telemetry |
-| `client/renderer/include/nexus/persistent_session.hpp` | Track switching and silence for the experimental persistent output |
+| `client/renderer/include/nexus/persistent_session.hpp` | Track switching and silence for the persistent output |
 | `client/renderer/include/nexus/store_source.hpp` | Identifies direct store reads and their YouTube fallback |
 | `client/renderer/include/nexus/async_track_loader.hpp` | Persistent-renderer track loading on an owning worker |
 | `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
@@ -199,33 +291,15 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/queue_scheduler.hpp` | Used on Windows: picks the queue depth, from the padding or the trusted comparison |
 | `client/renderer/include/nexus/timestamp_alignment.hpp` | Used on Windows: measures how old each stream clock reading is. The queue scheduler needs this to use the finer estimate |
 
-## Song loudness
+### Programs outside those folders
 
-The song store reads YouTube's `loudnessDb` with `yt-dlp` and keeps it per song
-(`GET /songs/<id>/loudness`, also in the song's `/metadata`). HOME sends the
-opposite value, within 12 dB, as `gainDb` in every speaker's `startAt`, so quiet
-songs are raised and loud songs lowered toward YouTube's target. The next song's
-value is asked ahead. For a song picked out of the blue the lookup takes about
-6 seconds on the store host: it starts at 0 dB and the speakers then move to the
-gain at 6 dB per second. The renderer turns a block down rather than clip it, so
-a quiet song with high peaks gets less than the full boost.
-
-## Adapter and renderer
-
-The adapter runs one renderer per loaded song and keeps it for pause, resume and
-seek. Each line on the pipes is one JSON object. Large times travel as strings.
-
-- To the renderer: `start` (clock server time, song position and `gainDb`), `hold`,
-  `gain`, `quit`, each with an id.
-- From it: `hello` with the protocol version, a `reply` per command, sent once
-  it is applied, `state` while loading and ready, `telemetry` once a second and
-  when a start first sounds, and `error`. Only telemetry may be dropped. Its own threads read and write, so
-  the audio thread never waits for the adapter.
-- The renderer ends when its input closes, so audio stops if the adapter dies.
-  On Windows, `yt-dlp` and `ffmpeg` run in a job object; on Linux, child
-  processes use parent-death signals and process groups for cleanup.
-- The adapter kills a renderer that does not answer a command, or whose audio
-  frames stop advancing for 5 s. With observation forwarding configured, it
-  stops audio after 15 s of playing without hearing from HOME.
-- `stop` does not wait behind a running prepare; it ends it.
-
+| Program | Owns |
+|---|---|
+| `client/adapter/home-v2-adapter.mjs` | The speaker's HTTP service: HOME's commands, reports to HOME |
+| `client/adapter/renderer-process.mjs` | One renderer process and its pipes |
+| `client/renderer/windows/`, `client/renderer/linux/` | The renderer's main program and audio output |
+| `song-store/server.mjs` | The store's HTTP routes |
+| `song-store/cache-manager.mjs`, `song-store/capacity.mjs` | Downloading, and eviction |
+| `song-store/probe.mjs`, `song-store/store.mjs` | Metadata and loudness lookup, and the database |
+| `song-store/import.mjs` | Adds a song from a file, run by hand in the container |
+| `clock/src/main.cpp` | The clock server |

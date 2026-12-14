@@ -43,6 +43,8 @@ other documents win. Do not read it unless the task needs history.
   `home-config.json`, tokens or logs. Commit with the repository's own Git
   identity.
 - `.gitattributes` stores files byte for byte. Keep each file's line endings.
+- Before adding or caching state in HOME, check the table "Who owns each fact
+  in HOME" in `docs/architecture.md`. Read the owner; do not keep a second copy.
 
 
 ## Token use

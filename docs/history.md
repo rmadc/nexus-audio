@@ -18,3 +18,11 @@ dates come partly from file timestamps (2026).
 | Nov | M44–M51: installers, registration, an isolated test HOME. Much of this was tested only with mocks |
 | 29 Nov | First real ReVanced → HOME → two native speakers playback, after observation forwarding was enabled |
 | 29 Nov | Repository created. The need to keep the old system running alongside was dropped |
+
+## Removed Chromium backend
+
+The first version played through a Chromium player, with HOME correcting
+playback rate and position. The user found its sync loose, inconsistent and
+sometimes drifting. The cause was not measured. The native client replaced it.
+Its code was removed from HOME after v0.1.0; Git has it. Chromium could return
+later as an optional backend.
