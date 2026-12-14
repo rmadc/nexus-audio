@@ -691,7 +691,9 @@ async function keepGroupComplete(justSelected=new Set()){
 }
 setInterval(()=>void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error')),3000).unref();
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
-startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null});
+// A speaker that was away (rebooted) gets its three join attempts again.
+startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null,
+ onReachable:c=>runningGroup?.attempts.delete(c.id)});
 eventLog.add('HOME','HOME started');
 // A crash skips the shutdown that stops the speakers, and a restarted HOME does
 // not know what they are playing.

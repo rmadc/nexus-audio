@@ -12,8 +12,8 @@ export function createEventLog({limit=200,now=()=>Date.now()}={}){
   }
   // Adds an event only when the text for this key differs from the last one.
   function change(key,source,text,level='info'){
-    if(lastByKey.get(key)===text)return;
-    lastByKey.set(key,text);add(source,text,level);
+    if(lastByKey.get(key)===text)return false;
+    lastByKey.set(key,text);add(source,text,level);return true;
   }
   const since=(after=0)=>({boot,last:seq,events:events.filter(e=>e.seq>after)});
   return {add,change,since};
@@ -42,7 +42,7 @@ export function pingClockServer(host,port,timeoutMs=1500){
 }
 
 // Polls every speaker and the clock server. Rounds never overlap per target.
-export function startMonitor({log,clients,clockAddress,intervalMs=3000,slowMs=1500,timeoutMs=8000,fetcher=fetch,ping=pingClockServer}){
+export function startMonitor({log,clients,clockAddress,intervalMs=3000,slowMs=1500,timeoutMs=8000,fetcher=fetch,ping=pingClockServer,onReachable=()=>{}}){
   const busy=new Set();
   const once=(key,work)=>{if(busy.has(key))return;busy.add(key);void work().finally(()=>busy.delete(key));};
   async function speaker(c){
@@ -51,7 +51,7 @@ export function startMonitor({log,clients,clockAddress,intervalMs=3000,slowMs=15
       const reply=await fetcher(`${c.url}/status`,{signal:AbortSignal.timeout(timeoutMs)});
       if(!reply.ok)throw Error(`HTTP ${reply.status}`);
       const status=await reply.json(),took=Date.now()-started,summary=describeSpeaker(status);
-      log.change(`reach:${c.id}`,c.id,'adapter reachable');
+      if(log.change(`reach:${c.id}`,c.id,'adapter reachable'))onReachable(c);
       if(status.renderer)log.change(`state:${c.id}`,c.id,summary.text,summary.level);
       if(status.lastExit)log.change(`exit:${c.id}`,c.id,`ADAPTER CRASHED and was restarted: ${status.lastExit}`,'error');
       if(took>=slowMs)log.add(c.id,`slow status reply: ${took} ms`,'warn');
