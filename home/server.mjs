@@ -466,11 +466,26 @@ async function naturalAdvance(sourceVideoId,eventName){
   }
   finally{naturalAdvanceInFlight=false;}
 }
-receiver.on('senderConnect',()=>{connected=receiver.connectedSenders.length;emit('sender-connect',{connected});});
+// A phone that stayed connected over a restart of HOME raises no connect event:
+// the receiver only finds it there once it has started. Both paths call this.
+function resumeAfterRestart(){
+ const saved=resume.take();
+ eventLog.add('HOME',`resume after restart: ${resume.found}, ${saved?'using it':'nothing to use'}`);
+ if(!saved)return;
+ eventLog.add('HOME',`resume after restart: was playing ${Boolean(saved.playing)}, saved queue ${Boolean(saved.kept)}, queue already loaded ${Boolean(homePlayer.queue.current)}`);
+ void homePlayer.restart(saved.kept,saved.playing).then(
+  started=>eventLog.add('HOME',`resume after restart: ${started?'started':'did not start'}`),
+  e=>eventLog.add('HOME',`resume after restart failed: ${e.message}`,'error'));
+}
+receiver.on('senderConnect',()=>{
+ connected=receiver.connectedSenders.length;emit('sender-connect',{connected});
+ resumeAfterRestart();
+});
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
 const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level),onStarted:()=>{
  const count=receiver.connectedSenders.length;if(count!==connected){connected=count;emit('sender-connect',{connected});}
+ if(count)resumeAfterRestart();
 },networkProbe:async()=>{
  const response=await fetch('https://www.youtube.com/generate_204',{signal:AbortSignal.timeout(3000)});
  if(!response.ok)throw Error(`Network probe returned ${response.status}`);
@@ -745,7 +760,7 @@ eventLog.add('HOME','HOME started');
 void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
 const shutdown=createShutdown({
  stopTimers:()=>{receiverStatus.stop();pairing.stop();},
- stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition());}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
+ stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition(),{playing:!playback.paused,kept:homePlayer.snapshot()});}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
  closeServer:()=>{for(const s of subscribers)s.end();server.close();},
  exit:code=>process.exit(code),
 });

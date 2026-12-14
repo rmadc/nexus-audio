@@ -28,3 +28,12 @@ test('another song, a chosen position or a late play is left alone',()=>{
   assert.equal(restart(['a',56]).point.claim('a',30),30);
   assert.equal(restart(['a',56],300000).point.claim('a',0),0);
 });
+
+test('the saved queue is handed out once, and not when it is old',()=>{
+  const {point,again}=restart(['a',56,{playing:true}]);
+  assert.equal(point.found,'saved 1 s ago');
+  assert.equal(again.found,'no file');
+  assert.equal(point.take().playing,true);
+  assert.equal(point.take(),null);
+  assert.equal(restart(['a',56],300000).point.take(),null);
+});
