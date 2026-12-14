@@ -23,10 +23,26 @@ Detailed earlier plans, ALSA tests and cache research are in the
 
 ## Wanted next
 
-- **Song cache:** first measure how much a local file reduces preparation time.
-  Decide between per-speaker and shared Pi storage; HOME must not send audio.
-  The historical roadmap records proposed eviction and the limited evidence
-  about identifying playlist and liked songs.
+- **Windows log retention:** evaluate established Windows-compatible logging
+  libraries or system facilities for the adapter and renderer file logs,
+  including decoder stderr and safe rotation while playback is active. Avoid a
+  custom logging framework; container logging is configured separately.
+- **Song store:** measure preparation and reliability beyond the initial
+  INTEL and THINKPAD test. One group playback recorded one play; broader real
+  checks of pauses, seeks and retry remain. Automated tests cover the 80%
+  threshold, pauses, seeks and retry deduplication.
+  Test reference failover and measure stored-track preparation on all three
+  speakers. Automatic current/next caching passed a live check; the 2 GiB
+  eviction policy was tested with small fixtures, not a full real disk. Backups and playlist/likes integration are later work. HOME must not
+  send audio. The historical roadmap records prior research.
+- **Windowed audio in the renderer (to do, before a 512 MB Raspberry Pi
+  speaker):** today the whole decoded song stays in memory, about 23 MB per
+  minute, so a one-hour mix needs about 1.4 GB. Keep a window instead, set per
+  speaker: about 5 minutes each side on a PC, with 5 minutes of the next song;
+  about 1 minute ahead, 30 seconds behind and 30 seconds of the next on a Pi.
+  Songs shorter than the window behave as now. Longer ones need a new source for
+  duration and end of song, a new fetch for seeks outside the window, and a test
+  of a download that stalls while the window is full.
 - **Speaker management:** add, remove and re-address clients in the dashboard,
   validating a new URL against `/capabilities`; then consider discovery. Host
   names or DHCP reservations are alternatives to fixed IPs where supported.

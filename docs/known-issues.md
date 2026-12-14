@@ -1,61 +1,58 @@
 # Known issues and verification gaps
 
-This is a working list, not a live health report. Dates describe the last
-recorded evidence; inspect the installed systems before relying on it. Earlier
-issue numbers and detailed investigations are preserved in the
-[historical issue log](history-known-issues-2026-12-02.md).
+Open problems and traps only, not a live health report. Inspect the installed
+systems before relying on it. Fixed bugs belong in git history; older item
+numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
 
 ## Playback and synchronization
 
 - **Acoustic synchronization is unmeasured.** The user judged the group in sync
-  by ear. A renderer's phase error is relative to its own target and does not
-  measure the audible offset between speakers. INTEL previously had large phase
-  spikes; its cause was not proven. See the [cast record](measurements/2026-11-29-first-cast-home-container.md).
-- **Slow starts:** preparing a new song has taken several seconds. The figures
-  depend on the song, network and `yt-dlp`; see historical item 4.
-- **START failure:** one start failed at commit for an unknown reason; later
-  logging had not captured a recurrence (historical item 5).
-- **Per-speaker mute:** the dashboard mute failed in one 2026-11-30 test; the
-  cause was not established. Whether the current design fixes it is unverified.
-- **Controller loss:** when observation forwarding is configured, the client has
-  a 15-second HOME-loss timeout, and the renderer exits when its adapter's input
-  closes. HOME-loss behavior has not
-  been tested on the speakers; a stuck adapter is a separate case.
-- **Adapter restart:** HOME ignored a restarted adapter's observation sequence
-  during one song, delaying a speaker's rejoin (historical item 6f-restart). The current
-  source still rejects lower sequence numbers in the same epoch; a real restart
-  retest is needed to establish the behavior on the installed version.
-- **Phone progress:** the ReVanced progress bar was reported to move beyond the
-  screen; it was not reproduced or diagnosed.
-- **Other unconfirmed scenarios:** automatic next song, phone position after a
-  song change, Windows standby, fresh-PC installation, speaker rollback and a
-  Linux host reboot. See [operations](operations.md) and [README](../README.md).
+  by ear. A renderer's phase error is relative to its own target, not to what
+  the other speakers play. INTEL once had large, unexplained phase spikes
+  ([cast record](measurements/2026-11-29-first-cast-home-container.md)).
+- **Slow starts:** a new song can take several seconds, depending on the song,
+  network and `yt-dlp` (historical item 4).
+- **Phone with the screen off** can drop the cast link; why is unproven. HOME
+  keeps playing unless someone taps disconnect, so a phone that leaves the
+  network leaves the music on until it is stopped.
+- **Sleeping speaker:** THINKPAD sleeps when its lid is closed and nothing
+  plays, and HOME cannot wake it (RDP port and Wake-on-LAN tried). HOME waits
+  for it once, then stops waiting until it answers again. The phone once showed
+  0:00 and ignored updates during such a stall; why is unknown.
+- **Adapter process:** stopping its scheduled task does not end it.
+- **Unconfirmed scenarios:** Windows standby, fresh-PC installation, speaker
+  rollback and a Linux host reboot. See [operations](operations.md) and
+  [README](../README.md).
 
 ## Network and services
 
-- **Receiver after an outage:** HOME `a147739`, including retry logic and
-  independent receiver and pairing errors, was deployed healthy on 2026-12-03.
-  Mock-receiver HTTP and unit tests pass; recovery with the real cast library
-  after an actual outage has not been tested.
-- **Router IPv4 failure:** on 2026-12-02 packets from `octopi` to `raptop` were
-  lost until a router reboot. Evidence points to router forwarding state, but
-  the underlying cause is unknown; historical item 11d has the observations.
-- **HOME healthcheck:** it depends on a pairing code and receiver state. Its
-  behavior without internet was not tested; Docker does not restart a container
-  solely because it becomes unhealthy.
-- **Client addresses:** HOME configuration uses fixed client URLs; the dashboard
-  cannot add, remove or re-address clients in the checked source. See the
-  [roadmap](roadmap.md) for desired improvements.
+- **After a network outage** HOME restarts its receiver and keeps the queue.
+  - If the phone looks connected but nothing plays, restart the HOME container
+    and keep the pairing state.
+  - A reconnecting phone can start paused music again. Accepted on 2026-12-08.
+  - A restart of HOME itself loses the queue until the phone loads a song again.
+  - Still open: a skipped queue entry, lag of up to 6 seconds after resume, and
+    one case where Play gave no audio but Next did.
+- **Slow sends to the phone:** single state updates took up to 2.7 seconds, for
+  an unknown reason. HOME sends the position at most every 10 seconds to avoid a
+  backlog, and logs slow sends.
+- **Age-restricted songs** fail on every speaker and in the song store, which
+  are not signed in to YouTube. HOME skips at most two in a row.
+- **HOME healthcheck** depends on a pairing code and receiver state. It is
+  untested without internet, and Docker does not restart an unhealthy container.
+- **Client addresses** are fixed URLs in HOME's configuration; the dashboard
+  cannot add, remove or change them. See the [roadmap](roadmap.md).
+- **Phone shows `Music Nexus 2`, `3`, ...:** the YouTube Music app numbers a
+  screen whose name it already saved under another screen ID, so do not reset
+  HOME's pairing state without need. Fix: clear the app's data (not only its
+  cache), set **Hide cast button** off again, then link with the TV code.
 
 ## Packaging, security and maintenance
 
 - The Windows deployment script builds and installs the renderer, but expects
-  the client folder and scheduled task to exist. Fresh installation and rollback
-  on a speaker have not been verified.
-- The historical documentation reported no CI job; verify current CI before
-  depending on one. Renderer version strings were also inconsistent.
+  the client folder and scheduled task to exist.
 - HOME's API has not had a security review; `/api/state` exposes the pairing
   code to devices that can reach it. Client commands and `NCLK1` are also
   unauthenticated. Use the system on a trusted network.
-- `npm ci --omit=dev` reported five vulnerabilities on 2026-11-29. That is a
-  historical result, not a current audit.
+- `npm ci --omit=dev` reported five vulnerabilities on 2026-11-29; not audited
+  since.

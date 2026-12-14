@@ -6,7 +6,7 @@ set -eu
 service=$1
 current=$2
 dry=${3:-}
-case $service in clock|home) ;; *) echo "Unknown service: $service" >&2; exit 1 ;; esac
+case $service in clock|home|song-store) ;; *) echo "Unknown service: $service" >&2; exit 1 ;; esac
 cd "$HOME/nexus-audio"
 
 # Newest first, each commit once.

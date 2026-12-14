@@ -1,9 +1,10 @@
 {
   "homeUrl": "http://192.168.1.81:32127",
+  "storeUrl": "http://192.168.1.81:32130",
   "clockHost": "192.168.1.81",
   "clients": {
     "windows": ["INTEL", "THINKPAD"],
-    "linux": ["RAPTOP"]
+    "linux": ["RAPTOP", "TAPEPI"]
   },
   "ytDlp": {
     "windows": {

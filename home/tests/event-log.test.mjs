@@ -34,6 +34,15 @@ test('monitor reports an unreachable speaker and its return',async()=>{
   assert.deepEqual(log.since(0).events.map(e=>e.text),['adapter unreachable: refused','adapter reachable','adapter IDLE, renderer not running']);
 });
 
+test('monitor hands every poll result to its caller',async()=>{
+  let up=true;const polls=[];
+  const fetcher=async()=>{if(!up)throw Error('refused');return {ok:true,json:async()=>({adapter:{phase:'IDLE'}})};};
+  const stop=startMonitor({log:createEventLog(),clients:()=>[{id:'A',url:'http://a'}],clockAddress:null,intervalMs:5,fetcher,onPoll:(c,status)=>polls.push(status?.adapter.phase??null)});
+  const wait=()=>new Promise(r=>setTimeout(r,30));
+  await wait();up=false;await wait();up=true;await wait();stop();
+  assert.deepEqual(polls.filter((x,i)=>x!==polls[i-1]),['IDLE',null,'IDLE']);
+});
+
 test('clock ping accepts an NCLK1 reply and times out without one',async()=>{
   const server=dgram.createSocket('udp4');
   server.on('message',(data,from)=>server.send(`${data} 1 2`,from.port,from.address));

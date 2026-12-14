@@ -154,8 +154,11 @@ class LiveHomeClock {
     }else {++snap_.rejected;++snap_.last_failure_streak;
      if(snap_.last_failure_streak>snap_.longest_failure_streak)snap_.longest_failure_streak=snap_.last_failure_streak;}
    }
+   // Collect the first ten accepted observations back-to-back. On failures,
+   // back off briefly rather than spin; a missing reply still uses its timeout.
+   // After startup, return to the normal cadence.
    // Periodically check stop instead of sleeping a single long interval.
-   int remaining=interval_ms_;
+   int remaining=estimator.size()<10?(status==ClockReplyStatus::Accepted?0:std::min(interval_ms_,20)):interval_ms_;
    while(remaining>0&&!stop_.load()) {int slice=remaining<20?remaining:20;std::this_thread::sleep_for(std::chrono::milliseconds(slice));remaining-=slice;}
   }
 #ifdef _WIN32

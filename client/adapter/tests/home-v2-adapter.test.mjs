@@ -87,12 +87,20 @@ test('reports playing, progress and the end once; never the end of a failed down
 test('stops itself when audio no longer advances or HOME is lost',async()=>{
  const r=rig({},{observationUrl:'http://home'});try{
   await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
-  r.adapter.homeSeenAt=Date.now()-16000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  r.adapter.homeSeenAt=performance.now()-16000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
   assert.equal(r.adapter.current.phase,'IDLE');
   await r.adapter.command('prepare',{...prepare,epoch:3});r.children[1].say(telemetry({}));await new Promise(done=>setTimeout(done,20));
-  r.adapter.renderer.advancedAt=Date.now()-6000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  r.adapter.renderer.advancedAt=performance.now()-6000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
   assert.equal(r.children[1].killed,true);assert.equal(r.adapter.current.error,'Renderer stopped advancing');
  }finally{r.clean();}
+});
+test('a corrected wall clock does not look like a lost HOME or a stuck renderer',async()=>{
+ const r=rig({},{observationUrl:'http://home'}),real=Date.now;try{
+  await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
+  r.children[0].say(telemetry({}));await new Promise(done=>setTimeout(done,20));
+  Date.now=()=>real()+40000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  assert.equal(r.adapter.current.phase,'PLAYING');assert.ok(!r.children[0].killed);
+ }finally{Date.now=real;r.clean();}
 });
 test('capabilities declare only implemented native commands and what HOME requires',()=>{
  const c=new Adapter({}).capabilities;
@@ -150,5 +158,19 @@ test('an exclusive device is not probed while the renderer holds it',async()=>{
   await r.adapter.command('prepare',prepare);
   await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
   assert.deepEqual(r.adapter.audioProbe(),{ok:true,detail:'in use by the renderer'});
+ }finally{r.clean();}
+});
+
+test('the end of a song is reported when it happens, not at the next look',async()=>{
+ const sent=[];
+ const r=rig({},{observationUrl:'http://home/api/observation',post:async(_url,options)=>{sent.push(JSON.parse(options.body));return {ok:true,json:async()=>({ok:true})};}});try{
+  await r.adapter.command('prepare',{...prepare,position:0});
+  await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:0});
+  const say=async extra=>{r.children[0].say(telemetry(extra));await new Promise(done=>setTimeout(done,20));};
+  await say({});await r.adapter.pollObservation();
+  await say({cursorFrames:48000*99.8});await r.adapter.pollObservation();
+  assert.equal(sent.at(-1).event,'timeupdate');
+  await new Promise(done=>setTimeout(done,400));
+  assert.deepEqual(sent.map(x=>x.event),['playing','timeupdate','ended']);assert.equal(sent.at(-1).position,100);
  }finally{r.clean();}
 });

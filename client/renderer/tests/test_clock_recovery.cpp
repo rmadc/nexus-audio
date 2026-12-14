@@ -61,6 +61,16 @@ int main(){
   }
  });
  {
+  // Default 200 ms steady cadence must not make cold startup wait 1.8 s.
+  nexus::LiveHomeClock clock("127.0.0.1",ntohs(bind_to.sin_port));
+  const auto started=std::chrono::steady_clock::now();clock.start();
+  while(!clock.snapshot().ready&&std::chrono::steady_clock::now()-started<std::chrono::milliseconds(1400))
+   std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  const auto snap=clock.snapshot();clock.stop();
+  NEXUS_CHECK(snap.ready&&snap.accepted>=10);
+  NEXUS_CHECK(snap.map.rate_ppm==0);
+ }
+ {
   nexus::LiveHomeClock clock("127.0.0.1",ntohs(bind_to.sin_port),30,300);
   clock.start();std::this_thread::sleep_for(std::chrono::milliseconds(850));clock.stop();
   auto snap=clock.snapshot();

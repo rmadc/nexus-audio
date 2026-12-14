@@ -122,6 +122,7 @@ StartedPlayback start_playback(std::unique_ptr<Decoder>& decoder, StreamingPcm& 
   song->set_start_position(static_cast<double>(start.position_ms) * 48.0);
   started.playback = std::make_unique<PipePlayback>(pcm, std::move(song), args.volume, start.home_ns,
                                                     start.position_ms, link.gain());
+  started.playback->set_song_gain_db(start.gain_db);
   started.start_id = start.id;
   return started;
 }

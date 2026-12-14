@@ -1,0 +1,37 @@
+# One Garage node holding the song store's S3 archive on a speaker PC.
+# Installed by scripts/deploy-s3archive.ps1, which supplies every variable.
+name: nexus-s3archive
+
+services:
+  garage:
+    image: dxflrs/garage:v2.6.0
+    # Creates the one-node layout, the key and the bucket on first start.
+    command: ["/garage", "server", "--single-node", "--default-bucket"]
+    ports: ["3900:3900"]
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?}
+      GARAGE_DEFAULT_ACCESS_KEY: ${GARAGE_DEFAULT_ACCESS_KEY:?}
+      GARAGE_DEFAULT_SECRET_KEY: ${GARAGE_DEFAULT_SECRET_KEY:?}
+      GARAGE_DEFAULT_BUCKET: ${GARAGE_DEFAULT_BUCKET:?}
+    volumes:
+      - ./garage.toml:/etc/garage.toml:ro
+      # The index stays on a Linux volume; the songs go to a Windows drive.
+      - garage-meta:/var/lib/garage/meta
+      - type: bind
+        source: ${S3ARCHIVE_DATA:?}
+        target: /var/lib/garage/data
+    healthcheck:
+      test: ["CMD", "/garage", "status"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      start_interval: 2s
+
+volumes:
+  garage-meta:

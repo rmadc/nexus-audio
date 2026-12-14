@@ -5,6 +5,7 @@ import {createReceiverStatus} from '../receiver-status.mjs';
 
 function fixture(){
  const receiver=new EventEmitter(),pairing=new EventEmitter(),pending=[],events=[];
+ pairing.starts=0;pairing.start=()=>{pairing.starts++;};
  let failures=0;
  receiver.start=async()=>{if(failures-->0)throw Error('receiver unavailable');};
  const timers={setTimeout(fn,ms){const task={fn,ms};pending.push(task);return task;},
@@ -18,6 +19,7 @@ test('pairing responses do not hide receiver failure, successful restart clears 
  const f=fixture();assert.equal(await f.status.start(),true);
  f.pairing.emit('response','123456789');
  f.receiver.emit('terminate',Error('receiver terminated'));
+ assert.equal(f.status.code,null);
  f.pairing.emit('response','123456789');
  assert.equal(f.status.error,'receiver terminated');
  f.fail(1);await f.retry();
@@ -25,6 +27,7 @@ test('pairing responses do not hide receiver failure, successful restart clears 
  await f.retry();
  assert.equal(f.status.error,null);
  assert.ok(f.events.includes('receiver-ready'));
+ assert.equal(f.pairing.starts,2);
 });
 
 test('receiver recovery does not clear a separate pairing failure',async()=>{
@@ -53,4 +56,11 @@ test('termination during an in-flight start is not mistaken for recovery',async(
  assert.equal(f.status.error,'receiver terminated');
  f.receiver.start=async()=>{};await f.retry();
  assert.equal(f.status.error,null);
+});
+
+test('successful restart reports sender state restored without a connect event',async()=>{
+ const receiver=new EventEmitter(),pairing=new EventEmitter();let connected=0;
+ receiver.connectedSenders=[];receiver.start=async()=>{receiver.connectedSenders=[{}];};pairing.start=()=>{};
+ const status=createReceiverStatus({receiver,pairing,emit:()=>{},log:()=>{},onStarted:()=>{connected=receiver.connectedSenders.length;}});
+ await status.start();assert.equal(connected,1);
 });

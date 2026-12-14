@@ -8,7 +8,10 @@
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target,
-  [switch]$Rollback
+  [switch]$Rollback,
+  [switch]$SkipTests,
+  [ValidateRange(1, 256)][int]$MaxJobs,
+  [ValidateRange(1, 256)][int]$BuildCores
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -61,7 +64,7 @@ if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $pi
 }
 Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp')
 
-$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost }
+$client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost; storeUrl = $config.storeUrl }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
 $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach-Object {
   $relative = [IO.Path]::GetRelativePath($release, $_.FullName).Replace('\', '/')
@@ -78,7 +81,10 @@ ssh -o BatchMode=yes $Target "rm -rf $remote && mkdir -p $remote"
 Assert-Success 'Creating the release folder'
 scp -o BatchMode=yes -q -r "$release/." "${Target}:$remote/"
 Assert-Success 'scp'
-$switches = if ($Rollback) { '--rollback' } else { '' }
+$switches = if ($Rollback) { '--rollback' } elseif ($SkipTests) { '--skip-tests' } else { '' }
+if ($PSBoundParameters.ContainsKey('MaxJobs')) { $switches += " --max-jobs $MaxJobs" }
+if ($PSBoundParameters.ContainsKey('BuildCores')) { $switches += " --cores $BuildCores" }
 ssh -o BatchMode=yes $Target "sh $remote/apply-client.sh $switches"
 Assert-Success 'Installing'
+if (!$Rollback) { ssh -o BatchMode=yes $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
 Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"

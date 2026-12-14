@@ -2,6 +2,7 @@
 // the playing song, fill one output block and report the state. The backend owns
 // the audio device and says when each block will be heard.
 #pragma once
+#include <cmath>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -22,18 +23,25 @@ class PipePlayback {
   // `song` plays from `stream` and already has its start position.
   PipePlayback(StreamingPcm& stream, std::unique_ptr<ContinuousSongRenderer> song, double volume,
                int64_t home_ns, int64_t position_ms, double gain)
-      : stream_(stream), song_(std::move(song)), volume_(volume), home_ns_(home_ns),
+      : stream_(&stream), song_(std::move(song)), volume_(volume), home_ns_(home_ns),
         position_ms_(position_ms), live_gain_(gain) {}
 
   // The adapter sets the gain. It changes amplitude only, never the cursor.
   void set_gain(double gain) { live_gain_ = gain; }
+
+  // The song's loudness correction. A new cursor starts with it; a change while
+  // the song plays moves there at 6 dB per second.
+  void set_song_gain_db(double db) { song_target_ = std::pow(10.0, db / 20.0); }
 
   // A start or a hold. The caller replies once this returns.
   void apply(const PipeCommand& command) {
     if (command.type == PipeCommand::Type::Hold) {
       fade_out_ = !held_;
       held_ = true;
-    } else if (!held_ && command.position_ms == position_ms_) {
+      return;
+    }
+    set_song_gain_db(command.gain_db);
+    if (!held_ && command.position_ms == position_ms_) {
       // The same start, moved: the speaker's delay changed while it plays.
       song_->retime(command.home_ns);
       home_ns_ = command.home_ns;
@@ -44,6 +52,17 @@ class PipePlayback {
       held_ = false;
       new_cursor();
     }
+  }
+
+  // Switch to an independently buffered song without replacing the output
+  // device or clock. The owner must keep the new stream alive until replaced.
+  // Called on the playback thread at a command boundary.
+  void replace_song(StreamingPcm& stream, int64_t home_ns, int64_t position_ms) {
+    stream_ = &stream;
+    home_ns_ = home_ns;
+    position_ms_ = position_ms;
+    held_ = false;
+    new_cursor();
   }
 
   // A fresh cursor for the same start, after the output stream was replaced: it
@@ -79,6 +98,7 @@ class PipePlayback {
       for (unsigned c = 0; c < channels; ++c) dst[i * channels + c] *= gain;
     }
     applied_gain_ = live_gain_;
+    apply_song_gain(dst, frames, channels);
   }
 
   ContinuousSongRenderer::Stats stats() const { return song_->stats(); }
@@ -112,8 +132,37 @@ class PipePlayback {
   }
 
  private:
+  void apply_song_gain(float* dst, size_t frames, unsigned channels) {
+    const double most = std::pow(10.0, 6.0 * static_cast<double>(frames) / 48000.0 / 20.0);
+    const double from = song_gain_ > 0 ? song_gain_ : song_target_;
+    const double to = std::clamp(song_target_, from / most, from * most);
+    song_gain_ = to;
+    float peak = 0;
+    for (size_t i = 0; i < frames; ++i) {
+      const float gain = static_cast<float>(from + (to - from) * static_cast<double>(i + 1) / static_cast<double>(frames));
+      for (unsigned c = 0; c < channels; ++c) {
+        dst[i * channels + c] *= gain;
+        peak = std::max(peak, std::abs(dst[i * channels + c]));
+      }
+    }
+    // A boosted or already too hot block is turned down as a whole rather than
+    // clipped. The level comes back over half a second.
+    constexpr double ceiling = 0.98;
+    const double wanted = peak > ceiling ? ceiling / peak : 1.0;
+    const double next = std::min(wanted, limit_ + static_cast<double>(frames) / 24000.0);
+    const double first = std::min(wanted, limit_);
+    limit_ = next;
+    if (first >= 1 && next >= 1) return;
+    for (size_t i = 0; i < frames; ++i) {
+      const float gain = static_cast<float>(first + (next - first) * static_cast<double>(i + 1) / static_cast<double>(frames));
+      for (unsigned c = 0; c < channels; ++c) dst[i * channels + c] *= gain;
+    }
+  }
+
   void new_cursor() {
-    song_ = std::make_unique<ContinuousSongRenderer>(stream_, home_ns_, volume_);
+    song_gain_ = 0;  // jump to the target on the first block
+    limit_ = 1;
+    song_ = std::make_unique<ContinuousSongRenderer>(*stream_, home_ns_, volume_);
     song_->set_start_position(static_cast<double>(position_ms_) * 48.0);
     fade_out_ = false;
     previous_wake_ns_ = 0;
@@ -156,12 +205,13 @@ class PipePlayback {
     if (recent_.size() > 3) recent_.pop_front();
   }
 
-  StreamingPcm& stream_;
+  StreamingPcm* stream_;
   std::unique_ptr<ContinuousSongRenderer> song_;
   double volume_;
   int64_t home_ns_, position_ms_;
   double live_gain_, applied_gain_ = 1.0;
   bool held_ = false, fade_out_ = false;
+  double song_target_ = 1, song_gain_ = 0, limit_ = 1;
   std::deque<std::string> recent_;
   std::string trace_ = "none", capture_;
   uint64_t seen_mutes_ = 0, trace_mute_ = 0, capture_mute_ = 0;

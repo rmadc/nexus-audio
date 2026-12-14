@@ -105,12 +105,12 @@ function renderClients(data){
   mute.title=`${isMuted?'Unmute':'Mute'} ${c.id} (does not disconnect speaker)`;
   mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
   const makeControl=(field,value,step,min,max,unit)=>{
-   const group=document.createElement('div');group.className=`bias-control ${field==='volumeOffset'?'gain-bias':'delay-bias'}`;
-   group.title=`${c.id} ${field==='volumeOffset'?'volume offset':'delay'} (${unit})`;
+   const group=document.createElement('div');group.className=`bias-control ${field==='volumeScale'?'gain-bias':'delay-bias'}`;
+   group.title=`${c.id} ${field==='volumeScale'?'volume':'delay'} (${unit})`;
    const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
    const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
    const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
-   input.setAttribute('aria-label',`${c.id} ${field==='volumeOffset'?'volume offset in percent':'delay in ms'}`);
+   input.setAttribute('aria-label',`${c.id} ${field==='volumeScale'?'volume in percent of the phone':'delay in ms'}`);
    const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
     if(!Number.isFinite(bounded)){input.value=String(value);return;}
     setClientField(c.id,field,bounded);
@@ -121,22 +121,22 @@ function renderClients(data){
    const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
    group.append(minus,input,plus,suffix);return group;
   };
-  const gain=makeControl('volumeOffset',c.volumeOffset??0,VOLUME_STEP,-100,100,'%');
-  // The box shows the volume the speaker gets: the phone's volume plus this
-  // speaker's offset, within 0 to 100.
+  const gain=makeControl('volumeScale',c.volumeScale??100,VOLUME_STEP,0,200,'%');
+  // The box shows the volume the speaker gets: this speaker's percentage of the
+  // phone's volume, at most 100. At a phone volume of 0 it shows the percentage.
   const level=volumes[c.id],master=Number(data.playback?.volume?.level);
-  if(Number.isFinite(level)&&Number.isFinite(master)){
-   const [oldMinus,oldInput,oldPlus]=gain.children,offset=c.volumeOffset??0;
+  if(Number.isFinite(level)&&master>0){
+   const [oldMinus,oldInput,oldPlus]=gain.children,scale=c.volumeScale??100;
    const box=oldInput.cloneNode();box.value=String(level);box.min='0';box.max='100';
    box.setAttribute('aria-label',`${c.id} volume in percent`);oldInput.replaceWith(box);
-   gain.title=`${c.id} volume ${level} % · ${offset>0?'+':''}${offset} from the phone's ${master} %${c.muted?' · muted':''}`;
+   gain.title=`${c.id} volume ${level} % · ${scale} % of the phone's ${master} %${c.muted?' · muted':''}`;
    // Every change starts from the volume shown, so no press is ever without effect.
    const set=wanted=>{
     if(!Number.isFinite(wanted)){box.value=String(level);return;}
-    setClientField(c.id,'volumeOffset',Math.max(0,Math.min(100,Math.round(wanted)))-master);
+    setClientField(c.id,'volumeScale',Math.min(200,Math.round(Math.max(0,Math.min(100,Math.round(wanted)))*100/master)));
    };
    oldMinus.onclick=()=>set(level-VOLUME_STEP);oldPlus.onclick=()=>set(level+VOLUME_STEP);
-   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100;
+   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100||scale>=200;
    box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
   }
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
@@ -397,3 +397,72 @@ $('log-copy').onclick=async()=>{
  setTimeout(()=>$('log-copy').textContent='Copy all',1400);
 };
 pollLog();setInterval(pollLog,500);
+
+const storeSize=bytes=>bytes>=1024**3?`${+(bytes/1024**3).toFixed(2)} GB`:`${Math.round(bytes/1024**2)} MB`;
+async function pollStore(){
+ try{
+  const r=await fetch('/api/store',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!r.ok)return;
+  const data=await r.json();
+  $('store').hidden=!data.configured;
+  $('store-used').hidden=!!data.error;
+  if(data.error){$('store-text').textContent='Unavailable';return;}
+  if(!data.configured)return;
+  $('store-text').textContent=`${data.songs} ${data.songs===1?'song':'songs'} · ${storeSize(data.usedBytes)} of ${storeSize(data.limitBytes)}`;
+  $('store-used').value=data.usedBytes/data.limitBytes;
+ }catch{}
+}
+const songAge=iso=>{const minutes=Math.floor((Date.now()-Date.parse(iso))/60000);return minutes<1?'just now':minutes<60?`${minutes} min ago`:minutes<1440?`${Math.floor(minutes/60)} h ago`:`${Math.floor(minutes/1440)} d ago`;};
+let storeShown='';
+function songRow(song,mark){
+ const row=document.createElement('li');if(mark)row.className='is-marked';
+ const play=document.createElement('button');play.type='button';play.onclick=()=>playSong(song);
+ const art=document.createElement('img');art.alt='';art.loading='lazy';if(song.artworkUrl)art.src=song.artworkUrl;
+ const text=document.createElement('span');
+ const title=document.createElement('span');title.className='store-title';title.textContent=song.title||song.videoId;
+ if(mark){const badge=document.createElement('span');badge.className='store-mark';badge.textContent=mark;title.prepend(badge);}
+ const detail=document.createElement('span');detail.className='subtle';
+ detail.textContent=[song.artist,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
+ text.append(title,detail);play.append(art,text);row.append(play);return row;
+}
+async function playSong(song){
+ const note=$('store-note'),name=song.title||song.videoId;note.hidden=false;note.textContent=`Starting ${name}…`;
+ try{
+  const r=await fetch('/api/store/play',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({videoId:song.videoId}),signal:AbortSignal.timeout(3000)});
+  if(!r.ok)throw Error((await r.json()).error);
+ }catch(e){note.textContent=`Could not play ${name}: ${e.message}`;}
+}
+// The list's height is dragged, with a finger too, and remembered by the browser.
+function setStoreHeight(height){$('store-songs').style.maxHeight=`${Math.max(120,Math.round(height))}px`;}
+function saveStoreHeight(){localStorage.setItem('store-height',String(parseInt($('store-songs').style.maxHeight,10)));}
+if(Number(localStorage.getItem('store-height')))setStoreHeight(Number(localStorage.getItem('store-height')));
+$('store-resize').onpointerdown=event=>{
+ const handle=event.currentTarget,start=event.clientY,height=$('store-songs').getBoundingClientRect().height;
+ handle.setPointerCapture(event.pointerId);
+ handle.onpointermove=move=>setStoreHeight(height+move.clientY-start);
+ handle.onpointerup=handle.onpointercancel=()=>{handle.onpointermove=null;saveStoreHeight();};
+};
+$('store-resize').onkeydown=event=>{
+ const step={ArrowUp:-40,ArrowDown:40}[event.key];if(!step)return;
+ event.preventDefault();setStoreHeight($('store-songs').getBoundingClientRect().height+step);saveStoreHeight();
+};
+async function pollStoreSongs(){
+ if(!$('store').open)return;
+ try{
+  const r=await fetch('/api/store/songs',{cache:'no-store',signal:AbortSignal.timeout(3000)});
+  if(!r.ok)throw Error();
+  const data=await r.json();
+  const mark=song=>song.videoId===data.current?(data.paused?'Paused':'Playing'):song.videoId===data.next?'Next':'';
+  // The current and next songs lead; the rest keep the store's order.
+  const rank=song=>song.videoId===data.current?0:song.videoId===data.next?1:2;
+  const rows=[...data.songs].sort((a,b)=>rank(a)-rank(b)).map(song=>songRow(song,mark(song)));
+  const notes=[];
+  if(!data.songs.length)notes.push('No songs stored yet.');
+  if(data.next&&!data.songs.some(song=>song.videoId===data.next))notes.push('The next song is not stored yet.');
+  $('store-note').textContent=notes.join(' ');$('store-note').hidden=!notes.length;
+  const shown=rows.map(row=>row.textContent).join('\n');
+  if(shown!==storeShown){storeShown=shown;$('store-songs').replaceChildren(...rows);}
+ }catch{$('store-note').textContent='Song list unavailable.';$('store-note').hidden=false;}
+}
+$('store').ontoggle=pollStoreSongs;setInterval(pollStoreSongs,3000);
+pollStore();setInterval(pollStore,15000);

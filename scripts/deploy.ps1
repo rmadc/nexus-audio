@@ -5,7 +5,7 @@
 # Roll back: check out an earlier commit and run this script again.
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('clock', 'home', IgnoreCase = $false)][string]$Service,
+  [Parameter(Mandatory)][ValidateSet('clock', 'home', 'song-store', IgnoreCase = $false)][string]$Service,
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target
 )
 $ErrorActionPreference = 'Stop'
@@ -72,6 +72,10 @@ if ($Service -eq 'home') {
 }
 
 # 5. Start and wait for the healthcheck. Then record the deployment.
+if ($Service -eq 'home') {
+  ssh -o BatchMode=yes $Target 'if [ "$(docker inspect -f {{.State.Running}} nexus-audio-home-1 2>/dev/null || true)" = true ]; then umask 077; mkdir -p ~/nexus-audio/event-log-backups; curl -fsS http://127.0.0.1:32127/api/log -o ~/nexus-audio/event-log-backups/pre-deploy-$(date +%Y%m%d-%H%M%S%N).json; fi'
+  Assert-Success 'Saving HOME event log before restart'
+}
 ssh -o BatchMode=yes $Target "cd $remote && $compose up -d --no-deps --wait --wait-timeout 120 $Service"
 Assert-Success 'docker compose up'
 ssh -o BatchMode=yes $Target "echo `"`$(date -Is) $Service $commit`" >> nexus-audio/deployments.log && docker ps --filter label=com.docker.compose.project=nexus-audio --format '{{.Names}} {{.Image}} {{.Status}}'"
@@ -83,3 +87,8 @@ Write-Host "Deployed $Service $commit to $Target"
 $prune = (Get-Content (Join-Path $PSScriptRoot 'prune-releases.sh') -Raw).Replace("`r", '') + "`n#"
 $prune | ssh -o BatchMode=yes $Target "sh -s $Service $commit"
 if ($LASTEXITCODE -ne 0) { Write-Warning 'The deployment succeeded, but removing old releases failed' }
+if ($Service -eq 'home') {
+  $pruneEvents = (Get-Content (Join-Path $PSScriptRoot 'prune-home-events.sh') -Raw).Replace("`r", '') + "`n#"
+  $pruneEvents | ssh -o BatchMode=yes $Target 'sh -s'
+  if ($LASTEXITCODE -ne 0) { Write-Warning 'The deployment succeeded, but removing old event logs failed' }
+}

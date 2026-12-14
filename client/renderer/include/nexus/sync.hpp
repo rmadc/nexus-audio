@@ -61,7 +61,11 @@ public:
             sw+=w;sx+=w*x;sy+=w*y;sxx+=w*x*x;sxy+=w*x*y;
         }
         long double denom=sw*sxx-sx*sx;
-        double slope= denom>1e-10L && v.size()>=3 ? static_cast<double>((sw*sxy-sx*sy)/denom):0;
+        // A short startup burst estimates offset, not clock frequency: fitting
+        // drift over a few milliseconds would amplify ordinary network jitter.
+        const auto span_ns=v.back().local_mid_ns-v.front().local_mid_ns;
+        double slope= denom>1e-10L && v.size()>=3 && span_ns>=1'000'000'000LL
+            ? static_cast<double>((sw*sxy-sx*sy)/denom):0;
         // slope is ns/s; 1000 ns/s is 1 ppm
         double ppm=std::clamp(slope/1000.0,-500.0,500.0);
         double intercept=static_cast<double>((sy-static_cast<long double>(ppm*1000.0)*sx)/sw);

@@ -10,7 +10,7 @@
 #include <string>
 
 namespace nexus {
-// Continuous, sample-indexed renderer. Clock observations steer its resampling
+// Continuous, stereo-frame-indexed renderer. Clock observations steer its resampling
 // rate but never directly reposition an already running song.
 class StreamingPcm {
  public:
@@ -20,7 +20,7 @@ class StreamingPcm {
     std::unique_lock<std::shared_mutex> lock(mutex_);
     pcm_.insert(pcm_.end(),input,input+count);
   }
-  size_t size() const {std::shared_lock<std::shared_mutex> lock(mutex_);return pcm_.size();}
+  size_t size() const {std::shared_lock<std::shared_mutex> lock(mutex_);return pcm_.size()/2;} // complete stereo frames
   void finish(){std::unique_lock<std::shared_mutex> lock(mutex_);finished_=true;}
   bool finished() const {std::shared_lock<std::shared_mutex> lock(mutex_);return finished_;}
  private:
@@ -113,20 +113,27 @@ class ContinuousSongRenderer {
     // contends while appending, never does network I/O under this lock.
     const std::shared_lock<std::shared_mutex> stream_lock(stream_.mutex_);
     const auto& samples=stream_.pcm_;
+    const size_t available_frames=samples.size()/2;
     for(size_t i=0;i<frames;++i){
-      float v=0;
+      float left=0, right=0;
       envelope_=std::clamp(envelope_+(hold_frames_>0?-1.L:1.L)/480.L,0.L,1.L);
-      if(position_>=offset_ && position_<static_cast<long double>(samples.size())){
+      if(position_>=offset_ && position_<static_cast<long double>(available_frames)){
         const size_t index=static_cast<size_t>(position_);
+        const size_t next=std::min(index+1,available_frames-1);
         const long double frac=position_-static_cast<long double>(index);
-        const float a=std::isfinite(samples[index])?samples[index]:0;
-        const float b=(index+1<samples.size()&&std::isfinite(samples[index+1]))?samples[index+1]:a;
-        // Fade in on actual audio start, even if the first block arrives late.
-        // This also avoids an abrupt transient from a nonzero first PCM sample.
         const long double fade=std::clamp((position_-offset_)/480.L,0.L,1.L);
-        v=static_cast<float>((a+(b-a)*frac)*gain_*fade*envelope_);
+        const auto channel=[&](size_t ch){
+          const float a=std::isfinite(samples[index*2+ch])?samples[index*2+ch]:0;
+          const float b=std::isfinite(samples[next*2+ch])?samples[next*2+ch]:a;
+          return static_cast<float>((a+(b-a)*frac)*gain_*fade*envelope_);
+        };
+        left=channel(0);right=channel(1);
       }
-      for(unsigned c=0;c<channels;++c)dst[i*channels+c]=v;
+      if(channels==1)dst[i]=(left+right)*0.5f;
+      else {
+        dst[i*channels]=left;dst[i*channels+1]=right;
+        for(unsigned c=2;c<channels;++c)dst[i*channels+c]=0;
+      }
       position_+=step;
     }
     stats_.position_frames=static_cast<double>(position_);
