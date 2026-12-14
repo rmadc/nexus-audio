@@ -156,6 +156,23 @@ a store read fails before any audio, it falls back to YouTube.
 HOME sends each finished listen to the store (`POST /plays`), and retries until
 it is delivered.
 
+### S3 archive
+
+The store can copy itself to one or more S3 buckets, each with its own size
+limit. The one installed is a single Garage node on INTEL (`archive/`, 20 GiB).
+This is replication by the store, not by Garage: each node is independent.
+
+After a download, and every 5 minutes, the store makes each archive hold the
+songs most worth keeping that fit its limit, scored as for local eviction. It
+also uploads a dated copy of the database and keeps the last seven. A song
+missing locally is taken from the archive before YouTube is asked. An archive
+that does not answer is skipped within a few seconds and caught up later, so the
+store works alone. `GET /stats` lists each archive's state.
+
+Another archive is another name in `ARCHIVE_NAMES` with its own settings
+(`archive/store-archive.env.example`). Without an endpoint the store talks to
+AWS S3; that has not been tried.
+
 ## Song loudness
 
 The song store reads YouTube's `loudnessDb` with `yt-dlp` and keeps it per song
@@ -302,6 +319,8 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/windows/`, `client/renderer/linux/` | The renderer's main program and audio output |
 | `song-store/server.mjs` | The store's HTTP routes |
 | `song-store/cache-manager.mjs`, `song-store/capacity.mjs` | Downloading, and eviction |
+| `song-store/archive.mjs`, `song-store/s3-bucket.mjs` | Copies to the S3 archives, and the S3 calls |
+| `scripts/deploy-archive.ps1`, `archive/` | The Garage node that holds an archive |
 | `song-store/probe.mjs`, `song-store/store.mjs` | Metadata and loudness lookup, and the database |
 | `song-store/import.mjs` | Adds a song from a file, run by hand in the container |
 | `clock/src/main.cpp` | The clock server |

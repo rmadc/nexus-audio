@@ -24,6 +24,8 @@ server. It is kept for now.
 | 32127 | TCP | HOME API and dashboard |
 | 32129 | TCP | Client adapter |
 | 48790 | UDP | Clock server |
+| 32130 | TCP | Song store |
+| 3900 | TCP | S3 archive (Garage) on INTEL |
 
 ## Logs
 
@@ -367,7 +369,28 @@ individual song is capped at 100 MiB. The store protects the current and next
 tracks and files being streamed. When space is needed, it deletes the eligible
 file with the highest age / (1 + log2(1 + completed plays)), using the storage
 date for songs never played. It keeps metadata and play history after eviction.
-Failures leave playback to the existing YouTube fallback. There is no backup.
+Failures leave playback to the existing YouTube fallback.
+
+### Archive on INTEL
+
+A Garage node (`dxflrs/garage`, Compose project `nexus-archive`) keeps the
+store's songs and dated database copies, songs in `D:\NexusArchive\data`. It
+runs only while INTEL is awake with Docker Desktop started; the store catches up
+afterwards. Install it from committed code, then restart the store:
+
+```powershell
+pwsh scripts/deploy-archive.ps1 -StoreTarget octoprint
+```
+
+```powershell
+pwsh scripts/deploy.ps1 -Service song-store -Target octoprint
+```
+
+Its keys are in `.home-state/archive/` in this repository and in
+`~/nexus-audio/store-archive.env` on octopi. Traffic is plain HTTP on the LAN,
+and the port is open to the whole LAN. Losing the octopi volume loses no
+archived song; restoring the database means copying the newest
+`catalog/library-<date>.sqlite` back, which has not been rehearsed.
 
 HOME counts one group play after 80% of a song has been reported playing, using
 a fresh reporting speaker’s observations. Any selected speaker can confirm a

@@ -4,6 +4,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-cert
 ADD --checksum=sha256:e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256 https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp /usr/local/bin/yt-dlp
 RUN chmod 755 /usr/local/bin/yt-dlp
 WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 COPY *.mjs ./
 RUN mkdir /data && chown node:node /data
 USER node

@@ -5,14 +5,21 @@ import {dataDir,openStore,validId} from './store.mjs';
 import {createCacheManager} from './cache-manager.mjs';
 import {createProbe} from './probe.mjs';
 import {storeStats,storeSongs} from './capacity.mjs';
+import {createArchive} from './archive.mjs';
 const db=openStore();
 const songs=createProbe({db});
-const cache=createCacheManager({db,dataDir,getMetadata:songs.probe});
+// The S3 library is loaded only when an archive is configured.
+const targets=process.env.ARCHIVE_NAMES?(await import('./s3-bucket.mjs')).archiveTargets():[];
+const archive=targets.length?createArchive({db,dataDir,targets}):null;
+const cache=createCacheManager({db,dataDir,getMetadata:songs.probe,
+ restore:archive&&archive.restore,onStored:()=>void archive?.sync()});
+// Also on a timer, so an archive that was asleep catches up.
+if(archive){void archive.sync();setInterval(()=>void archive.sync(),5*60000).unref();}
 const server=http.createServer((req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/health' && req.method==='GET'){res.writeHead(200);return res.end('ok');}
  if(pathname==='/stats' && req.method==='GET'){
-  let body;try{body=JSON.stringify(storeStats(db,path.join(dataDir,'audio')));}catch(e){console.error(`stats: ${e.message}`);res.writeHead(500);return res.end();}
+  let body;try{body=JSON.stringify({...storeStats(db,path.join(dataDir,'audio')),...(archive&&{archives:archive.status()})});}catch(e){console.error(`stats: ${e.message}`);res.writeHead(500);return res.end();}
   res.writeHead(200,{'content-type':'application/json'});return res.end(body);
  }
  if(pathname==='/songs' && req.method==='GET'){
