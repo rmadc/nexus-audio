@@ -58,6 +58,7 @@ adding state, find the fact here; add a row when it is new.
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
 | The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
 | Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
+| Where the song was before a restart | `resume-point.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
 
 ## Rules
 
@@ -125,7 +126,7 @@ poll of each selected speaker's `/status` every 3 s.
 | A selected speaker is not reporting the running song | Brings it in, unless it is unreachable or its adapter is already playing this epoch |
 | Just selected | Brings it in at once |
 | Deselected | Pauses it, so selecting it again is quick. With none left selected, stops it |
-| HOME restarts | Stops all speakers. The phone has to connect again |
+| HOME restarts | Stops all speakers and loses the queue. HOME does not tell YouTube it is leaving; the phone stays connected, but Play starts the song from the beginning (tested 2026-12-14) |
 
 Bringing a speaker in means `prepare`, `volume` and `startAt` with the running
 song's start time. HOME waits 8 s after a start before it counts a speaker as
@@ -264,6 +265,8 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
+| `home/shutdown.mjs` | Stops the speakers and ends HOME without telling YouTube it is leaving |
+| `home/resume-point.mjs` | Saves the song position at shutdown, so the first Play after a restart resumes |
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
 | `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/player-state.mjs` | Selects the position for a queue entry pending playback |
