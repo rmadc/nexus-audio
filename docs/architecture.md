@@ -58,6 +58,7 @@ adding state, find the fact here; add a row when it is new.
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
 | The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
 | Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
+| Where the song was before a restart | `resume-point.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
 
 ## Rules
 
@@ -265,6 +266,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
 | `home/shutdown.mjs` | Stops the speakers and ends HOME without telling YouTube it is leaving |
+| `home/resume-point.mjs` | Saves the song position at shutdown, so the first Play after a restart resumes |
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
 | `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/player-state.mjs` | Selects the position for a queue entry pending playback |

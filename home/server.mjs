@@ -1,6 +1,7 @@
 import {selectReference} from './group-reporting.mjs';
 import {createListeningTracker,groupIsAudible} from './listening-tracker.mjs';
 import {createShutdown} from './shutdown.mjs';
+import {createResumePoint} from './resume-point.mjs';
 import {createPlayOutbox} from './play-outbox.mjs';
 import {fileURLToPath} from 'node:url';
 import {dataPaths} from './home-paths.mjs';
@@ -372,6 +373,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
   async doPlay(video,position){
     const callbackAt=Date.now();
     listening.start(video.id);
+    position=resume.claim(video.id,position);
     requestCache(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestSpeakerPlaying=null;referenceId=null;
@@ -405,6 +407,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
   async doGetVolume(){return playback.volume;}
 }
 const logger=new DefaultLogger();logger.setLevel('warn');
+const resume=createResumePoint(new URL('resume-point.json',stateDir));
 const store=new Store();store.setLogger(logger);
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   async getPreviousNextVideos(target,playlist){
@@ -742,7 +745,7 @@ eventLog.add('HOME','HOME started');
 void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
 const shutdown=createShutdown({
  stopTimers:()=>{receiverStatus.stop();pairing.stop();},
- stopSpeakers:()=>{listening.break();playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
+ stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition());}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
  closeServer:()=>{for(const s of subscribers)s.end();server.close();},
  exit:code=>process.exit(code),
 });
