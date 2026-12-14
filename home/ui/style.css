@@ -206,15 +206,16 @@ body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
 /* A button that can do nothing must look like it. */
 .bias-control button:disabled{opacity:.3;cursor:default;box-shadow:none}
 
-/* Speaker name combines mute and selection; secondary controls expand below. */
-.client-control-legend,.client{display:grid;grid-template-columns:78px 138px 40px;justify-content:space-between;gap:8px;align-items:center}
-.client-control-legend span:nth-child(2){text-align:center}
+/* Speaker, mute, volume and options share the available row width. */
+.client-control-legend,.client{display:grid;grid-template-columns:78px 40px 138px 40px;justify-content:space-between;gap:4px;align-items:center}
+.client-control-legend span:nth-child(2),.client-control-legend span:nth-child(3){text-align:center}
 .client-toggle{width:78px;height:44px;padding:2px;border:1px solid #16816e;border-radius:8px;background:#d3eee7;color:#084a3e;font-weight:700;font-size:11px;text-align:center;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
-.client-toggle span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.client-toggle small{display:block;font:700 11px system-ui}
-.client-toggle[data-enabled=false]{background:#e8ebf1;border-color:#94a1b2;color:#435261}.client-toggle[data-muted=true][data-enabled=true]{background:#f6ecf1;border-color:#9d3952;color:#580d1c}
+.client-toggle[data-enabled=false]{background:#e8ebf1;border-color:#94a1b2;color:#435261}
+.client .client-mute{width:40px;height:40px;margin:0}
+.client .bias-control{margin:0;justify-content:center;gap:3px;min-width:0}.client .bias-control button{flex:1 1 40px;width:40px;height:40px}.client .bias-control input{flex:1 1 40px;width:40px;height:40px;min-width:0}.client .bias-unit{display:none}
 .client .client-details-toggle{display:grid;width:40px;height:40px;font-size:22px}.client .client-details-toggle[aria-expanded=true]{background:#c9e6e2}
 .client-extra-controls{grid-column:1/-1;display:flex;justify-content:center;gap:24px;padding:8px 0 2px}.client-extra-controls[hidden]{display:none}.client-extra-controls>div{flex:0 1 138px;min-width:0}.client-extra-label{font:700 10px Consolas,monospace;color:#233643;margin-bottom:5px}.balance-bias input{background:#eff1fc!important;color:#303a75!important}
-@media(max-width:650px){.client-control-legend,.client{grid-template-columns:78px 110px 40px;justify-content:space-between;gap:8px}.client .bias-control{margin:0;justify-content:center;gap:3px}.client .bias-control button{flex:1 1 30px;width:auto;height:40px}.client .bias-control input{flex:1 1 32px;width:32px;height:40px}.client-extra-controls>div{flex-basis:110px}.client-toggle{font-size:11px;text-decoration:none}.client .bias-unit{display:none}}
+@media(max-width:650px){.client-control-legend,.client{grid-template-columns:78px 40px minmax(0,130px) 40px;justify-content:space-between;gap:4px}.client-extra-controls>div{flex-basis:130px}.client-toggle{font-size:11px;text-decoration:none}}
 /* Explanations open over the page, on hover, tap or keyboard focus. */
 .heading{position:relative}.heading-title{display:flex;align-items:center;gap:8px}
 .help-toggle{width:22px;height:22px;padding:0;display:grid;place-items:center;border-radius:50%;border:1.5px solid #5a6b7e;background:#fff;color:#06111f;font-size:12px;font-weight:700;cursor:help}

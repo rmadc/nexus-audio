@@ -97,16 +97,15 @@ function renderClients(data){
  for(const c of current){
   const row=document.createElement('div');row.className='client';
   const name=document.createElement('button');name.type='button';name.className='client-name client-toggle';
-  name.dataset.enabled=String(c.selected);name.dataset.muted=String(Boolean(c.muted));
-  const label=document.createElement('span');label.textContent=c.id;
-  const symbols=document.createElement('small');symbols.textContent=`${c.selected?'⏻':'⏻̸'} ${c.muted?'🔇':'🔊'}`;name.append(label,symbols);
+  name.dataset.enabled=String(c.selected);name.textContent=c.id;
   const isMuted=Boolean(c.muted);
-  name.setAttribute('aria-label',`${c.id}: ${c.selected?'enabled':'disabled'}, ${isMuted?'muted':'unmuted'}. Tap to mute, hold to enable or disable.`);
-  let holdTimer=null,held=false;
-  name.addEventListener('pointerdown',()=>{held=false;holdTimer=setTimeout(()=>{held=true;setClientField(c.id,'selected',!c.selected);},600);});
-  for(const event of ['pointerup','pointercancel','pointerleave'])name.addEventListener(event,()=>clearTimeout(holdTimer));
-  name.addEventListener('click',()=>{if(!held)setClientField(c.id,'muted',!isMuted);});
-  name.addEventListener('contextmenu',event=>event.preventDefault());
+  name.setAttribute('aria-label',`${c.id}: ${c.selected?'enabled':'disabled'}`);
+  name.setAttribute('aria-pressed',String(c.selected));
+  name.onclick=()=>setClientField(c.id,'selected',!c.selected);
+  const mute=document.createElement('button');mute.type='button';mute.className='client-mute';
+  mute.textContent=isMuted?'🔇':'♪';mute.classList.toggle('is-muted',isMuted);
+  mute.setAttribute('aria-pressed',String(isMuted));mute.setAttribute('aria-label',`${isMuted?'Unmute':'Mute'} ${c.id}`);
+  mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
   const makeControl=(field,value,step,min,max,unit)=>{
    const group=document.createElement('div');group.className=`bias-control ${field==='volumeScale'?'gain-bias':field==='balance'?'balance-bias':'delay-bias'}`;
    const description=field==='volumeScale'?'volume':field==='balance'?'balance':'delay';
@@ -150,7 +149,7 @@ function renderClients(data){
   const more=document.createElement('button');more.type='button';more.className='client-details-toggle';more.textContent='⋯';
   more.setAttribute('aria-label',`${c.id} balance and delay`);more.setAttribute('aria-expanded',String(!details.hidden));
   more.onclick=()=>{details.hidden=!details.hidden;if(details.hidden)expandedClients.delete(c.id);else expandedClients.add(c.id);more.setAttribute('aria-expanded',String(!details.hidden));};
-  row.append(name,gain,more,details);root.append(row);
+  row.append(name,mute,gain,more,details);root.append(row);
  }
 }
 
