@@ -410,6 +410,7 @@ const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
  // A phone with its screen off drops the link; only a tap on disconnect stops the music.
  resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
+const unreachable=new Set();
 let naturalAdvanceInFlight=false;
 let lastNaturalAdvanceKey='';
 let naturalAdvanceRetryKey='';
@@ -676,7 +677,8 @@ async function keepGroupComplete(justSelected=new Set()){
  if(!present.length)return;
  for(const c of selected){
   const now=justSelected.has(c.id);
-  if(session.joining.has(c.id)||(!now&&(early||reporting(c))))continue;
+  // One just selected is tried anyway: it was not being polled until now.
+  if(session.joining.has(c.id)||(!now&&(early||reporting(c)||unreachable.has(c.id))))continue;
   // Selecting a speaker again starts its three attempts over.
   const tried=(!now&&session.attempts.get(c.id))||{count:0,at:0};
   if(tried.count>=3||Date.now()-tried.at<15000)continue;
@@ -691,9 +693,12 @@ async function keepGroupComplete(justSelected=new Set()){
 }
 setInterval(()=>void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error')),3000).unref();
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
-// A speaker that was away (rebooted) gets its three join attempts again.
+// A speaker that is away is not tried, and on return gets its three attempts again.
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null,
- onReachable:c=>runningGroup?.attempts.delete(c.id)});
+ onReach:(c,up)=>{
+  if(!up){unreachable.add(c.id);return;}
+  unreachable.delete(c.id);runningGroup?.attempts.delete(c.id);
+ }});
 eventLog.add('HOME','HOME started');
 // A crash skips the shutdown that stops the speakers, and a restarted HOME does
 // not know what they are playing.
