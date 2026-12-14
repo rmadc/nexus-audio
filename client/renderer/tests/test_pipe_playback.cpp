@@ -48,6 +48,14 @@ int main() {
   playback.set_gain(1.0);
   play();
 
+  // Balance attenuates only the opposite side and centre preserves both.
+  playback.set_balance(0); play();
+  CHECK(std::abs(block[block.size()-2]-0.5f)<1e-4f && std::abs(block.back())<1e-4f);
+  playback.set_balance(100); play();
+  CHECK(std::abs(block[block.size()-2])<1e-4f && std::abs(block.back()-0.5f)<1e-4f);
+  playback.set_balance(50); play();
+  CHECK(std::abs(block[block.size()-2]-0.5f)<1e-4f && std::abs(block.back()-0.5f)<1e-4f);
+
   // A hold fades the next block out and then stays silent.
   PipeCommand hold;
   hold.type = PipeCommand::Type::Hold;

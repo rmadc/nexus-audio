@@ -63,8 +63,10 @@ function validate(body){
     // Percent of the phone's volume.
     const volumeScale=c.volumeScale===undefined?scaleFromOffset(c.volumeOffset):c.volumeScale;
     const muted=c.muted===undefined?false:c.muted;
+    const balance=c.balance===undefined?50:c.balance;
+    if(!Number.isInteger(balance)||balance<0||balance>100)throw Error('Invalid balance (0 to 100)');
     if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>200||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 200)');
-    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted};
+    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted,balance};
   })};
 }
 let config;
@@ -78,7 +80,7 @@ let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
 function clientVolume(c){
  const level=speakerLevel(playback.volume?.level,c.volumeScale??100);
- return {level,muted:Boolean(playback.volume?.muted||c.muted)};
+ return {level,muted:Boolean(playback.volume?.muted||c.muted),balance:c.balance??50};
 }
 // Each step is logged: what HOME sent, what the adapter applied and, from its
 // reports, the volume the renderer is using.
@@ -657,14 +659,14 @@ const server=http.createServer(async(req,res)=>{
     // What each save changed, so a press with no effect is visible too.
     for(const c of next.clients){
       const old=before.get(c.id);if(!old)continue;
-      const changes=['selected','delayMs','volumeScale','muted'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
+      const changes=['selected','delayMs','volumeScale','muted','balance'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
       if(changes.length)eventLog.add(c.id,`setting changed: ${changes.join(', ')}`);
     }
     // Apply gain/mute immediately. The desired settings persist in home-config.json.
     // No restart/rejoin is necessary just to mute or calibrate volume.
     for(const c of next.clients){
       const old=before.get(c.id);
-      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeScale!==c.volumeScale)){
+      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeScale!==c.volumeScale||old.balance!==c.balance)){
         if(playback.videoId)void sendVolume(c).catch(e=>console.warn('Nexus volume:',c.id,e.message));
       }
     }

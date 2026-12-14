@@ -98,7 +98,7 @@ int render_persistent(const nexus::RendererArgs& a) {
         const auto snap=net.snapshot();const bool valid=nexus::usable(snap,now);
         const auto queue=estimate.decide(submitted,padding,valid);
         next=std::chrono::steady_clock::now();timing.clock_ms=elapsed_ms(mark,next);mark=next;timing.clock_ok=valid;
-        commands(valid);session.set_gain(adapter->gain());
+        commands(valid);session.set_gain(adapter->gain());session.set_balance(adapter->balance());
         next=std::chrono::steady_clock::now();timing.command_ms=elapsed_ms(mark,next);mark=next;
         if(fill){
           float* const block=output.lock(fill);
@@ -259,7 +259,7 @@ int render(const nexus::RendererArgs& a) {
         if (fill) {
           float* const block = output.lock(fill);
           next=std::chrono::steady_clock::now();timing.acquire_ms=elapsed_ms(mark,next);mark=next;
-          playback.set_gain(adapter->gain());
+          playback.set_gain(adapter->gain());playback.set_balance(adapter->balance());
           nexus::PipeCommand command;
           if (adapter->take(command)) apply(command);
           // The frames already queued are heard first.

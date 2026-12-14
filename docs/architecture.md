@@ -51,7 +51,7 @@ adding state, find the fact here; add a row when it is new.
 
 | Fact | Owner | Written by | Read by |
 |---|---|---|---|
-| Which speakers are selected, their delay, volume share and mute | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
+| Which speakers are selected, their delay, volume share, mute and balance | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
 | What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, speaker reports | Commands, dashboard, phone |
 | Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
 | What a speaker's adapter is doing | `speaker-state.mjs` | `/status` polls | Joining |
