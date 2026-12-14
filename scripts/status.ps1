@@ -47,5 +47,6 @@ foreach ($id in $clients.windows) {
   Write-Part $id (Get-InstalledCommit $file) 'client'
 }
 foreach ($id in $clients.linux) {
-  Write-Part $id (Get-InstalledCommit (ssh @ssh $id.ToLower() 'cat ~/nexus-client/installed.json' 2>$null)) 'client'
+  # Linux clients run as ra even when an SSH alias (e.g. tapepi) defaults to root.
+  Write-Part $id (Get-InstalledCommit (ssh @ssh "ra@$($id.ToLower())" 'cat ~/nexus-client/installed.json' 2>$null)) 'client'
 }

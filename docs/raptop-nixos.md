@@ -53,3 +53,10 @@ All three steps were done for `raptop` on 2026-11-30.
    The first install before step 1 only copies files. After step 1, run it
    again or start the `nexus-adapter` service.
 3. Add `raptop` to HOME (see the [historical roadmap](history-roadmap-2026-12-02.md), ALSA step 6).
+
+For ARM64 speaker targets, the same deployment script builds the runtime on
+`octoprint` by default, copies missing Nix store paths to the speaker, and
+installs the prebuilt runtime. The builder and target must use the same nixpkgs
+source; the deployment host needs root SSH access to both and PowerShell 7.4 or
+newer. Use `-ArmBuilder <host>` to choose another builder or `-BuildLocally`
+to build on the target. Other architectures still build on the target.

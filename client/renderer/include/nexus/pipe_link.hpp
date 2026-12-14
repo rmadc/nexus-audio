@@ -52,6 +52,7 @@ class BasicPipeLink {
   }
 
   double gain() const { return gain_.load(); }
+  double balance() const { return balance_.load(); }
 
   // Gives the writer a moment to send what is queued before the process ends.
   void flush() {
@@ -115,6 +116,7 @@ class BasicPipeLink {
       send(pipe_reply(command.id, command.error));
     } else if (command.type == Type::Gain) {
       gain_.store(command.gain);
+      balance_.store(command.balance);
       send(pipe_reply(command.id));
     } else if (command.type == Type::Quit) {
       send(pipe_reply(command.id));
@@ -132,6 +134,7 @@ class BasicPipeLink {
   std::deque<std::string> outgoing_;
   std::deque<PipeCommand> transport_;
   std::atomic<double> gain_{1.0};
+  std::atomic<double> balance_{50.0};
   bool writing_ = false;
 };
 

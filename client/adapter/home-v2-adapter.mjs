@@ -51,7 +51,7 @@ export class Adapter {
   const name=options.platform||process.platform;this.platform=PLATFORMS[name];
   if(!this.platform)throw Error(`Unsupported platform ${name}`);
   this.opt={...defaults,lab:path.join(os.homedir(),...this.platform.lab),...options};
-  this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,error:''};
+  this.current={phase:'IDLE',videoId:null,epoch:-1,volume:0.05,muted:false,balance:50,error:''};
   this.renderer=null;this.standby=null;this.busy=Promise.resolve();this.observationSequence=0;this.observedPlaying=false;
   this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
   this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,[...args,...this.deviceArgs],{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
@@ -159,7 +159,7 @@ export class Adapter {
   fs.mkdirSync(path.dirname(logFile),{recursive:true});
   const renderer=this.spawnRenderer(args);renderer.logFile=logFile;this.renderer=renderer;
   renderer.exited.then(code=>this.rendererEnded(renderer,code));
-  try{await renderer.send('gain',{value:this.gain},5000);}catch(error){renderer.kill();throw error;}
+  try{await renderer.send('gain',{value:this.gain,balance:this.current.balance},5000);}catch(error){renderer.kill();throw error;}
   return renderer;
  }
  async persistentLoad(renderer,videoId,positionMs){
@@ -297,9 +297,11 @@ export class Adapter {
    if(typeof vol.level!=='number'||!Number.isFinite(vol.level)||vol.level<0||vol.level>100||typeof vol.muted!=='boolean')throw Error('Invalid volume');
    // HOME's 0..100 level is the share of the song's own amplitude: 100 plays it
    // unchanged.
-   this.current.volume=vol.level/100;this.current.muted=vol.muted;
+   const balance=vol.balance??50;
+   if(!Number.isInteger(balance)||balance<0||balance>100)throw Error('Invalid balance');
+   this.current.volume=vol.level/100;this.current.muted=vol.muted;this.current.balance=balance;
    const live=!!this.renderer?.alive;
-   if(live)await this.obey('gain',{value:this.gain},2000);
+   if(live)await this.obey('gain',{value:this.gain,balance},2000);
    return {ok:true,applied:live?'live':'next-prepare',gain:this.gain};
   }
   if(action==='prepare'){
@@ -323,7 +325,7 @@ export class Adapter {
    if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
    const renderer=loaded||this.launch(source,positionMs);this.renderer=renderer;
    try{
-    await renderer.send('gain',{value:this.gain},5000);
+    await renderer.send('gain',{value:this.gain,balance:this.current.balance},5000);
     // A later start position needs more of the song decoded before ready.
     if(!await renderer.until(()=>renderer.state?.state==='ready',PREPARE_LIMIT_MS))throw Error('PCM prebuffer timeout');
    }catch(error){

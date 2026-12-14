@@ -1,5 +1,7 @@
 import {selectReference} from './group-reporting.mjs';
 import {createListeningTracker,groupIsAudible} from './listening-tracker.mjs';
+import {createShutdown} from './shutdown.mjs';
+import {createResumePoint} from './resume-point.mjs';
 import {createPlayOutbox} from './play-outbox.mjs';
 import {fileURLToPath} from 'node:url';
 import {dataPaths} from './home-paths.mjs';
@@ -63,8 +65,10 @@ function validate(body){
     // Percent of the phone's volume.
     const volumeScale=c.volumeScale===undefined?scaleFromOffset(c.volumeOffset):c.volumeScale;
     const muted=c.muted===undefined?false:c.muted;
+    const balance=c.balance===undefined?50:c.balance;
+    if(!Number.isInteger(balance)||balance<0||balance>100)throw Error('Invalid balance (0 to 100)');
     if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>200||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 200)');
-    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted};
+    return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted,balance};
   })};
 }
 let config;
@@ -78,7 +82,7 @@ let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
 function clientVolume(c){
  const level=speakerLevel(playback.volume?.level,c.volumeScale??100);
- return {level,muted:Boolean(playback.volume?.muted||c.muted)};
+ return {level,muted:Boolean(playback.volume?.muted||c.muted),balance:c.balance??50};
 }
 // Each step is logged: what HOME sent, what the adapter applied and, from its
 // reports, the volume the renderer is using.
@@ -369,6 +373,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
   async doPlay(video,position){
     const callbackAt=Date.now();
     listening.start(video.id);
+    position=resume.claim(video.id,position);
     requestCache(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestSpeakerPlaying=null;referenceId=null;
@@ -402,6 +407,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
   async doGetVolume(){return playback.volume;}
 }
 const logger=new DefaultLogger();logger.setLevel('warn');
+const resume=createResumePoint(new URL('resume-point.json',stateDir));
 const store=new Store();store.setLogger(logger);
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   async getPreviousNextVideos(target,playlist){
@@ -558,6 +564,18 @@ const server=http.createServer(async(req,res)=>{
     }catch(e){json(res,502,{error:e.message});}
     return;
   }
+  if((req.method==='PUT'||req.method==='DELETE')&&/^\/api\/store\/songs\/[A-Za-z0-9_-]{11}(?:\/sticky)?$/.test(req.url)){
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(!process.env.NEXUS_STORE_URL){json(res,404,{error:'no song store'});return;}
+    try{
+      const request={method:req.method,signal:AbortSignal.timeout(10000)};
+      if(req.method==='PUT'){request.headers={'content-type':'application/json'};request.body=JSON.stringify(await body(req));}
+      const reply=await fetch(new URL(req.url.replace('/api/store',''),process.env.NEXUS_STORE_URL),request);
+      let result;try{result=await reply.json();}catch{result={error:`Datastore HTTP ${reply.status}`};}
+      json(res,reply.status,result);
+    }catch(e){json(res,502,{error:e.message});}
+    return;
+  }
   if(req.method==='POST'&&req.url==='/api/store/play'){
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
     const {videoId}=await body(req);
@@ -657,14 +675,14 @@ const server=http.createServer(async(req,res)=>{
     // What each save changed, so a press with no effect is visible too.
     for(const c of next.clients){
       const old=before.get(c.id);if(!old)continue;
-      const changes=['selected','delayMs','volumeScale','muted'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
+      const changes=['selected','delayMs','volumeScale','muted','balance'].filter(k=>old[k]!==c[k]).map(k=>`${k} ${old[k]} to ${c[k]}`);
       if(changes.length)eventLog.add(c.id,`setting changed: ${changes.join(', ')}`);
     }
     // Apply gain/mute immediately. The desired settings persist in home-config.json.
     // No restart/rejoin is necessary just to mute or calibrate volume.
     for(const c of next.clients){
       const old=before.get(c.id);
-      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeScale!==c.volumeScale)){
+      if(c.selected && old?.selected && (old.muted!==c.muted||old.volumeScale!==c.volumeScale||old.balance!==c.balance)){
         if(playback.videoId)void sendVolume(c).catch(e=>console.warn('Nexus volume:',c.id,e.message));
       }
     }
@@ -725,7 +743,11 @@ eventLog.add('HOME','HOME started');
 // A crash skips the shutdown that stops the speakers, and a restarted HOME does
 // not know what they are playing.
 void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
-let closing=false;
-async function shutdown(){if(closing)return;closing=true;receiverStatus.stop();pairing.stop();await receiver.stop().catch(()=>{});for(const s of subscribers)s.end();server.close();}
+const shutdown=createShutdown({
+ stopTimers:()=>{receiverStatus.stop();pairing.stop();},
+ stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition());}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
+ closeServer:()=>{for(const s of subscribers)s.end();server.close();},
+ exit:code=>process.exit(code),
+});
 process.once('SIGINT',()=>{void shutdown();});process.once('SIGTERM',()=>{void shutdown();});
 await receiverStatus.start();

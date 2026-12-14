@@ -39,7 +39,12 @@ test('imports a single song and serves its bytes and metadata',async()=>{
   assert.equal(songs.length,1);
   const {addedAt,...song}=songs[0];
   assert.ok(Date.parse(addedAt));
-  assert.deepEqual(song,{videoId:'abcdefghijk',title:'Example',artist:'Artist',artworkUrl:'https://example.test/a',duration:100,sizeBytes:10,plays:1,lastPlayedAt:'2026-01-01T00:00:00.000Z'});
+  assert.deepEqual(song,{videoId:'abcdefghijk',title:'Example',artist:'Artist',artworkUrl:'https://example.test/a',duration:100,sizeBytes:10,plays:1,lastPlayedAt:'2026-01-01T00:00:00.000Z',sticky:false});
+  const sticky=await fetch('http://127.0.0.1:32139/songs/abcdefghijk/sticky',{method:'PUT',body:JSON.stringify({sticky:true})});assert.equal(sticky.status,200);
+  assert.equal((await (await fetch('http://127.0.0.1:32139/songs')).json())[0].sticky,true);
+  assert.equal((await fetch('http://127.0.0.1:32139/songs/abcdefghijk',{method:'DELETE'})).status,200);
+  assert.equal((await (await fetch('http://127.0.0.1:32139/songs')).json()).length,0);
+  assert.equal((await (await fetch('http://127.0.0.1:32139/songs/abcdefghijk/plays')).json()).count,1);
   const bad=await fetch('http://127.0.0.1:32139/plays',{method:'POST',body:'{}'});assert.equal(bad.status,400);
 
  }finally{server.kill();await new Promise(r=>server.once('exit',r));fs.rmSync(dir,{recursive:true,force:true});}

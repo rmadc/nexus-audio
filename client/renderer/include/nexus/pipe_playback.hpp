@@ -28,6 +28,7 @@ class PipePlayback {
 
   // The adapter sets the gain. It changes amplitude only, never the cursor.
   void set_gain(double gain) { live_gain_ = gain; }
+  void set_balance(double balance) { balance_ = balance; }
 
   // The song's loudness correction. A new cursor starts with it; a change while
   // the song plays moves there at 6 dB per second.
@@ -95,9 +96,14 @@ class PipePlayback {
     const double step = (live_gain_ - applied_gain_) / static_cast<double>(frames);
     for (size_t i = 0; i < frames; ++i) {
       const float gain = static_cast<float>(applied_gain_ + step * static_cast<double>(i + 1));
-      for (unsigned c = 0; c < channels; ++c) dst[i * channels + c] *= gain;
+      const double balance = applied_balance_ + (balance_ - applied_balance_) * static_cast<double>(i + 1) / frames;
+      for (unsigned c = 0; c < channels; ++c) {
+        const double channel_gain = channels < 2 || c > 1 ? 1.0 : c == 0 ? std::min(1.0, (100.0 - balance) / 50.0) : std::min(1.0, balance / 50.0);
+        dst[i * channels + c] *= gain * static_cast<float>(channel_gain);
+      }
     }
     applied_gain_ = live_gain_;
+    applied_balance_ = balance_;
     apply_song_gain(dst, frames, channels);
   }
 
@@ -208,6 +214,7 @@ class PipePlayback {
   StreamingPcm* stream_;
   std::unique_ptr<ContinuousSongRenderer> song_;
   double volume_;
+  double balance_ = 50.0, applied_balance_ = 50.0;
   int64_t home_ns_, position_ms_;
   double live_gain_, applied_gain_ = 1.0;
   bool held_ = false, fade_out_ = false;

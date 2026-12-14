@@ -57,6 +57,7 @@ template<class Decoder,class Link> class PersistentSession {
       link_.send("{\"type\":\"trackReady\",\"trackId\":"+std::to_string(item.first)+"}");
   }
   void set_gain(double gain){if(playback_)playback_->set_gain(gain);}
+  void set_balance(double balance){if(playback_)playback_->set_balance(balance);}
   void render(float* dst,size_t frames,unsigned channels,double home_ns,bool clock_ready,
               int64_t wake_ns,uint64_t queued,std::ostream& log){
     if(playback_)playback_->render(dst,frames,channels,home_ns,clock_ready,wake_ns,queued,log);

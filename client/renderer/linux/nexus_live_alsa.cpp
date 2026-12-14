@@ -82,7 +82,7 @@ int render_persistent(const nexus::RendererArgs& a) {
         const int read=snd_pcm_avail_delay(output.pcm(),&room,&delay);
         if(read<0){recover(read,"delay");continue;}
         const int64_t now=nexus::steady_ns();const auto snap=net.snapshot();
-        const bool valid=nexus::usable(snap,now);commands(valid);session.set_gain(adapter->gain());
+        const bool valid=nexus::usable(snap,now);commands(valid);session.set_gain(adapter->gain());session.set_balance(adapter->balance());
         if(room<static_cast<snd_pcm_sframes_t>(period)){std::this_thread::sleep_for(std::chrono::milliseconds(1));continue;}
         const size_t fill=std::min(static_cast<size_t>(room),static_cast<size_t>(buffer));
         if(delay<0)delay=0;
@@ -208,7 +208,7 @@ int render(const nexus::RendererArgs& a) {
         const size_t fill = std::min(static_cast<size_t>(room), static_cast<size_t>(buffer));
         const auto snap = net.snapshot();
         const bool valid = nexus::usable(snap, now);
-        playback.set_gain(adapter->gain());
+        playback.set_gain(adapter->gain());playback.set_balance(adapter->balance());
         nexus::PipeCommand command;
         if (adapter->take(command)) apply(command);
         if (delay < 0) delay = 0;

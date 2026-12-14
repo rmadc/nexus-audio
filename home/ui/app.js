@@ -75,6 +75,8 @@ document.addEventListener('selectionchange',()=>{
 
 const DELAY_STEP_MS=10;
 const VOLUME_STEP=3; // the phone's own step, in percentage points
+const BALANCE_STEP=5;
+const expandedClients=new Set();
 let saveChain=Promise.resolve();
 function adjustDelay(id, delta){
  saveChain=saveChain.catch(()=>{}).then(()=>{
@@ -94,23 +96,24 @@ function renderClients(data){
  const root=$('clients');root.replaceChildren();
  for(const c of current){
   const row=document.createElement('div');row.className='client';
-  const check=document.createElement('input');check.type='checkbox';check.className='client-check';
-  check.checked=c.selected;check.title=`Enable ${c.id}`;check.setAttribute('aria-label',`Enable ${c.id}`);
-  check.onchange=()=>setClientField(c.id,'selected',check.checked);
-  const name=document.createElement('span');name.className='client-name';name.textContent=c.id;name.title=c.url||c.id;
-  const mute=document.createElement('button');mute.type='button';mute.className='client-mute';
+  const name=document.createElement('button');name.type='button';name.className='client-name client-toggle';
+  name.dataset.enabled=String(c.selected);name.textContent=c.id;
   const isMuted=Boolean(c.muted);
+  name.setAttribute('aria-label',`${c.id}: ${c.selected?'enabled':'disabled'}`);
+  name.setAttribute('aria-pressed',String(c.selected));
+  name.onclick=()=>setClientField(c.id,'selected',!c.selected);
+  const mute=document.createElement('button');mute.type='button';mute.className='client-mute';
   mute.textContent=isMuted?'🔇':'♪';mute.classList.toggle('is-muted',isMuted);
   mute.setAttribute('aria-pressed',String(isMuted));mute.setAttribute('aria-label',`${isMuted?'Unmute':'Mute'} ${c.id}`);
-  mute.title=`${isMuted?'Unmute':'Mute'} ${c.id} (does not disconnect speaker)`;
   mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
   const makeControl=(field,value,step,min,max,unit)=>{
-   const group=document.createElement('div');group.className=`bias-control ${field==='volumeScale'?'gain-bias':'delay-bias'}`;
-   group.title=`${c.id} ${field==='volumeScale'?'volume':'delay'} (${unit})`;
+   const group=document.createElement('div');group.className=`bias-control ${field==='volumeScale'?'gain-bias':field==='balance'?'balance-bias':'delay-bias'}`;
+   const description=field==='volumeScale'?'volume':field==='balance'?'balance':'delay';
+   group.title=`${c.id} ${description} (${unit})`;
    const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
    const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
    const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
-   input.setAttribute('aria-label',`${c.id} ${field==='volumeScale'?'volume in percent of the phone':'delay in ms'}`);
+   input.setAttribute('aria-label',`${c.id} ${description} in ${unit}`);
    const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
     if(!Number.isFinite(bounded)){input.value=String(value);return;}
     setClientField(c.id,field,bounded);
@@ -140,23 +143,20 @@ function renderClients(data){
    box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
   }
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
-  const details=document.createElement('div');details.className='client-detail-fields';details.hidden=true;
-  const label=document.createElement('label');label.textContent='Address';
-  const url=document.createElement('input');url.type='url';url.value=c.url||'';url.placeholder='http://192.168.1.37:32128';url.setAttribute('aria-label',`${c.id} address`);
-  url.addEventListener('change',()=>setClientField(c.id,'url',url.value.trim()));label.append(url);
-  const remove=document.createElement('button');remove.className='remove-client';remove.textContent='Remove';remove.onclick=()=>{if(confirm(`Remove ${c.id} from Nexus?`))saveChain=saveChain.catch(()=>{}).then(()=>save(current.filter(x=>x.id!==c.id)));};
-  details.append(label,remove);
-  const more=document.createElement('button');more.type='button';more.className='client-details-toggle';more.title=c.url||'Connection settings';more.textContent='⋯';
-  more.setAttribute('aria-label',`${c.id} connection details`);more.setAttribute('aria-expanded','false');
-  more.onclick=()=>{details.hidden=!details.hidden;more.setAttribute('aria-expanded',String(!details.hidden));};
-  name.onclick=()=>{if(window.matchMedia('(max-width:650px)').matches){details.hidden=!details.hidden;more.setAttribute('aria-expanded',String(!details.hidden));}};
-  row.append(check,name,mute,gain,delay,more,details);root.append(row);
+  const balance=makeControl('balance',c.balance??50,BALANCE_STEP,0,100,'%');
+  const details=document.createElement('div');details.className='client-extra-controls';details.hidden=!expandedClients.has(c.id);
+  for(const [text,control] of [['BALANCE · %',balance],['DELAY · ms',delay]]){const section=document.createElement('div');const title=document.createElement('div');title.className='client-extra-label';title.textContent=text;section.append(title,control);details.append(section);}
+  const more=document.createElement('button');more.type='button';more.className='client-details-toggle';more.textContent='⋯';
+  more.setAttribute('aria-label',`${c.id} balance and delay`);more.setAttribute('aria-expanded',String(!details.hidden));
+  more.onclick=()=>{details.hidden=!details.hidden;if(details.hidden)expandedClients.delete(c.id);else expandedClients.add(c.id);more.setAttribute('aria-expanded',String(!details.hidden));};
+  row.append(name,mute,gain,more,details);root.append(row);
  }
 }
 
 // NEXUS_METADATA_V4_2: the artwork URL needs only the ID. Title and artist come
 // from one bounded oEmbed lookup for public tracks.
 const trackMetaCache=new Map();
+let storedSongs=new Map();
 const trackMetaInFlight=new Set();
 let currentTrackId='';
 function requestTrackMetadata(id){
@@ -190,6 +190,7 @@ function renderTrackInfo(playback){
  if(titleNode.textContent!==title)titleNode.textContent=title;
  titleNode.title=id||'';
  const artistNode=$('artist');if(artistNode && artistNode.textContent!==artist)artistNode.textContent=artist;
+ const stored=storedSongs.get(id);$('track-store').textContent=stored?[storeSize(stored.sizeBytes),`${stored.plays} ${stored.plays===1?'play':'plays'}`,stored.lastPlayedAt?`played ${songAge(stored.lastPlayedAt)}`:`added ${songAge(stored.addedAt)}`].join(' · '):'';
 }
 let homeStart=null;
 function render(data){
@@ -417,13 +418,37 @@ let storeShown='';
 function songRow(song,mark){
  const row=document.createElement('li');if(mark)row.className='is-marked';
  const play=document.createElement('button');play.type='button';play.onclick=()=>playSong(song);
+ let timer=null,held=false,startX=0,startY=0;
+ play.addEventListener('pointerdown',event=>{held=false;startX=event.clientX;startY=event.clientY;timer=setTimeout(()=>{held=true;songActions(song);},600);});
+ play.addEventListener('pointermove',event=>{if(Math.abs(event.clientX-startX)>10||Math.abs(event.clientY-startY)>10)clearTimeout(timer);});
+ for(const event of ['pointerup','pointercancel','pointerleave'])play.addEventListener(event,()=>clearTimeout(timer));
+ play.addEventListener('click',event=>{if(held){event.preventDefault();event.stopImmediatePropagation();}},true);
+ play.addEventListener('contextmenu',event=>{event.preventDefault();clearTimeout(timer);held=true;songActions(song);});
  const art=document.createElement('img');art.alt='';art.loading='lazy';if(song.artworkUrl)art.src=song.artworkUrl;
  const text=document.createElement('span');
  const title=document.createElement('span');title.className='store-title';title.textContent=song.title||song.videoId;
+ if(song.sticky){const pin=document.createElement('span');pin.className='store-mark';pin.textContent='Sticky';title.prepend(pin);}
  if(mark){const badge=document.createElement('span');badge.className='store-mark';badge.textContent=mark;title.prepend(badge);}
  const detail=document.createElement('span');detail.className='subtle';
  detail.textContent=[song.artist,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
  text.append(title,detail);play.append(art,text);row.append(play);return row;
+}
+function songActions(song){
+ if(document.querySelector('.song-actions'))return;
+ const dialog=document.createElement('dialog');dialog.className='song-actions';
+ const heading=document.createElement('strong');heading.textContent=song.title||song.videoId;
+ const sticky=document.createElement('button');sticky.type='button';sticky.textContent=song.sticky?'Remove sticky':'Make sticky';
+ const remove=document.createElement('button');remove.type='button';remove.textContent='Delete from datastore and archives';
+ const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();
+ const act=async(method,url,body)=>{sticky.disabled=remove.disabled=true;
+  try{const response=await fetch(url,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
+   if(!response.ok){let error;try{error=(await response.json()).error;}catch{}throw Error(error||`HTTP ${response.status}`);}
+   dialog.close();storeShown='';await pollStoreSongs();void pollStore();
+  }catch(e){$('store-note').hidden=false;$('store-note').textContent=`Could not update song: ${e.message}`;dialog.close();}
+ };
+ sticky.onclick=()=>act('PUT',`/api/store/songs/${song.videoId}/sticky`,{sticky:!song.sticky});
+ remove.onclick=()=>{if(confirm(`Delete ${song.title||song.videoId} from the datastore and its archives?`))void act('DELETE',`/api/store/songs/${song.videoId}`);};
+ dialog.append(heading,sticky,remove,cancel);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
 }
 async function playSong(song){
  const note=$('store-note'),name=song.title||song.videoId;note.hidden=false;note.textContent=`Starting ${name}…`;
@@ -447,11 +472,11 @@ $('store-resize').onkeydown=event=>{
  event.preventDefault();setStoreHeight($('store-songs').getBoundingClientRect().height+step);saveStoreHeight();
 };
 async function pollStoreSongs(){
- if(!$('store').open)return;
  try{
   const r=await fetch('/api/store/songs',{cache:'no-store',signal:AbortSignal.timeout(3000)});
   if(!r.ok)throw Error();
   const data=await r.json();
+  storedSongs=new Map(data.songs.map(song=>[song.videoId,song]));if(latestDiagnostics?.playback)renderTrackInfo(latestDiagnostics.playback);
   const mark=song=>song.videoId===data.current?(data.paused?'Paused':'Playing'):song.videoId===data.next?'Next':'';
   // The current and next songs lead; the rest keep the store's order.
   const rank=song=>song.videoId===data.current?0:song.videoId===data.next?1:2;

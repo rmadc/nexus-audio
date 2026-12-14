@@ -5,7 +5,9 @@
 export function normalizeHomeVolume(value){
  const raw=typeof value==='number'?{level:value,muted:false}:value;
  if(!raw||typeof raw.level!=='number'||!Number.isFinite(raw.level)||raw.level<0||raw.level>100||typeof raw.muted!=='boolean')throw new GroupStartError('Invalid HOME volume');
- return {level:raw.level,muted:raw.muted};
+ const balance=raw.balance??50;
+ if(!Number.isInteger(balance)||balance<0||balance>100)throw new GroupStartError('Invalid balance');
+ return {level:raw.level,muted:raw.muted,balance};
 }
 // Speakers play a song at 0 dB unless told otherwise.
 const songGain=gainDb=>gainDb?{gainDb}:{};

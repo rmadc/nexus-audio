@@ -51,13 +51,14 @@ adding state, find the fact here; add a row when it is new.
 
 | Fact | Owner | Written by | Read by |
 |---|---|---|---|
-| Which speakers are selected, their delay, volume share and mute | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
+| Which speakers are selected, their delay, volume share, mute and balance | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
 | What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, speaker reports | Commands, dashboard, phone |
 | Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
 | What a speaker's adapter is doing | `speaker-state.mjs` | `/status` polls | Joining |
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
 | The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
 | Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
+| Where the song was before a restart | `resume-point.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
 
 ## Rules
 
@@ -125,7 +126,7 @@ poll of each selected speaker's `/status` every 3 s.
 | A selected speaker is not reporting the running song | Brings it in, unless it is unreachable or its adapter is already playing this epoch |
 | Just selected | Brings it in at once |
 | Deselected | Pauses it, so selecting it again is quick. With none left selected, stops it |
-| HOME restarts | Stops all speakers. The phone has to connect again |
+| HOME restarts | Stops all speakers and loses the queue. HOME does not tell YouTube it is leaving; the phone stays connected, but Play starts the song from the beginning (tested 2026-12-14) |
 
 Bringing a speaker in means `prepare`, `volume` and `startAt` with the running
 song's start time. HOME waits 8 s after a start before it counts a speaker as
@@ -143,6 +144,12 @@ about 10 s and 30 s later, while the song is still wanted. It downloads one song
 at a time with `yt-dlp`, at most
 100 MiB each. It keeps up to 2 GiB and evicts songs not played for longest,
 favouring those played often. Evicting keeps the metadata and history.
+Sticky songs are evicted only after non-sticky candidates; if only sticky songs
+remain they can still be evicted to make room. The dashboard exposes sticky and
+delete actions by holding a song. Explicit deletion removes its local audio and
+queues deletion from every archive, including archives currently offline; song
+metadata and listen history remain. Current, queued and streaming songs cannot
+be deleted until they are no longer in use.
 
 HOME tells the speakers to preload the next song only once the store has it, so
 YouTube is asked once. If the store does not answer, or lacks the song after
@@ -164,6 +171,7 @@ This is replication by the store, not by Garage: each node is independent.
 
 After a download, and every 5 minutes, the store makes each archive hold the
 songs most worth keeping that fit its limit, scored as for local eviction. It
+prioritizes sticky songs, but may evict them when the archive fills. It
 also uploads a dated copy of the database and keeps the last seven. A song
 missing locally is taken from the archive before YouTube is asked. An archive
 that does not answer is skipped within a few seconds and caught up later, so the
@@ -257,6 +265,8 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
+| `home/shutdown.mjs` | Stops the speakers and ends HOME without telling YouTube it is leaving |
+| `home/resume-point.mjs` | Saves the song position at shutdown, so the first Play after a restart resumes |
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
 | `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/player-state.mjs` | Selects the position for a queue entry pending playback |

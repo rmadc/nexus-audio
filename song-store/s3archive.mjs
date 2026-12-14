@@ -23,15 +23,16 @@ export function createS3Archive({db,dataDir,targets,log=console.log,now=Date.now
  // Which songs this archive should hold: the freshest and most played that fit.
  // Deciding first, then copying, stops a song from being uploaded and evicted in turn.
  function plan(listed,limit){
-  const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
-  FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id GROUP BY s.video_id`).all();
+  const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
+  FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id`).all();
+  const deleted=new Set(db.prepare('SELECT filename FROM deleted_audio').all().map(row=>'audio/'+row.filename));
   const known=new Set(rows.map(row=>'audio/'+row.filename));
   const songs=rows.map(row=>{
    const key='audio/'+row.filename,local=localSize(row.filename);
-   return {key,filename:row.filename,local,size:local??listed.get(key),score:staleness(row,now())};
-  }).filter(song=>song.size!=null).sort((a,b)=>a.score-b.score||a.key.localeCompare(b.key));
+   return {key,filename:row.filename,local,size:local??listed.get(key),sticky:row.sticky,score:staleness(row,now())};
+  }).filter(song=>song.size!=null&&!deleted.has(song.key)).sort((a,b)=>b.sticky-a.sticky||a.score-b.score||a.key.localeCompare(b.key));
   // Audio the catalog does not know is kept only while there is room for it.
-  for(const [key,size] of listed)if(key.startsWith('audio/')&&!known.has(key))songs.push({key,local:null,size});
+  for(const [key,size] of listed)if(key.startsWith('audio/')&&!known.has(key)&&!deleted.has(key))songs.push({key,local:null,size});
   const keep=new Map();let used=0;
   for(const song of songs)if(used+song.size<=limit){keep.set(song.key,song);used+=song.size;}
   return {keep,used};
@@ -72,10 +73,12 @@ export function createS3Archive({db,dataDir,targets,log=console.log,now=Date.now
    if(state.reachable===false)log(`s3archive ${name} is back`);
    if(copied)log(`s3archive ${name}: copied ${copied} song(s)`);
    Object.assign(state,{reachable:true,songs:keep.size,usedBytes:used,syncedAt:new Date(now()).toISOString()});
+   return true;
   }catch(e){
    // Said once per outage, not on every retry.
    if(state.reachable!==false)log(`s3archive ${name} failed: ${e.message}`);
    state.reachable=false;
+   return false;
   }
  }
 
@@ -84,7 +87,9 @@ export function createS3Archive({db,dataDir,targets,log=console.log,now=Date.now
   sync(){
    again=true;
    running??=(async()=>{
-    try{while(again){again=false;for(const target of targets)await syncTarget(target);}}
+    try{while(again){again=false;const deleted=db.prepare('SELECT video_id,filename FROM deleted_audio').all();let ok=true;for(const target of targets)if(!await syncTarget(target))ok=false;
+     if(ok)for(const row of deleted)db.prepare('DELETE FROM deleted_audio WHERE video_id=? AND filename=?').run(row.video_id,row.filename);
+    }}
     finally{running=null;}
    })();
    return running;

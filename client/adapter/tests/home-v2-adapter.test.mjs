@@ -52,6 +52,16 @@ test('volume reaches a paused renderer and a new one starts with it',async()=>{
   assert.equal(muted.applied,'live');assert.deepEqual([r.children[0].commands.at(-1).cmd,r.children[0].commands.at(-1).value],['gain',0]);
  }finally{r.clean();}
 });
+test('balance reaches a new renderer and updates live',async()=>{
+ const r=rig();try{
+  await r.adapter.command('volume',{volume:{level:50,muted:false,balance:35}});
+  await r.adapter.command('prepare',prepare);
+  assert.equal(r.children[0].commands[0].balance,35);
+  await r.adapter.command('volume',{volume:{level:50,muted:false,balance:75}});
+  assert.equal(r.children[0].commands.at(-1).balance,75);
+  await assert.rejects(r.adapter.command('volume',{volume:{level:50,muted:false,balance:101}}),/Invalid balance/);
+ }finally{r.clean();}
+});
 test('a renderer that does not answer a hold is killed',async()=>{
  const r=rig({silent:['hold']});try{
   await r.adapter.command('prepare',prepare);

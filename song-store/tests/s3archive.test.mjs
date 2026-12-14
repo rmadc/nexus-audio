@@ -33,6 +33,27 @@ const audioKeys=bucket=>[...bucket.objects.keys()].filter(k=>k.startsWith('audio
 const key=id=>`audio/${id}.webm`;
 const wait=async manager=>{for(let i=0;i<100&&manager.isBusy();i++)await new Promise(r=>setTimeout(r,10));assert.equal(manager.isBusy(),false);};
 
+test('sticky songs take priority in a full archive',async()=>{
+ const f=fixture();try{
+  add(f,ids[0],'aaaa',30);add(f,ids[1],'bbbb',1);
+  f.db.prepare('INSERT INTO song_preferences VALUES (?,1)').run(ids[0]);
+  const bucket=memoryBucket();const a=createS3Archive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'a',bucket,limit:4}]});
+  await a.sync();assert.deepEqual(audioKeys(bucket),[key(ids[0])]);
+ }finally{f.close();}
+});
+
+test('deleted audio is removed when an offline archive returns',async()=>{
+ const f=fixture();try{
+  add(f,ids[0],'aaaa',1);const bucket=memoryBucket();
+  const a=createS3Archive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'a',bucket,limit:100}]});
+  await a.sync();bucket.down=true;fs.unlinkSync(path.join(f.audio,ids[0]+'.webm'));
+  f.db.prepare('INSERT INTO deleted_audio VALUES (?,?)').run(ids[0],ids[0]+'.webm');
+  await a.sync();assert.equal(f.db.prepare('SELECT count(*) n FROM deleted_audio').get().n,1);
+  bucket.down=false;await a.sync();assert.deepEqual(audioKeys(bucket),[]);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM deleted_audio').get().n,0);
+ }finally{f.close();}
+});
+
 test('each archive keeps the freshest songs up to its own limit, without re-uploading',async()=>{
  const f=fixture();try{
   add(f,ids[0],'aaaa',30);add(f,ids[1],'bbbb',20);add(f,ids[2],'cccc',10);
