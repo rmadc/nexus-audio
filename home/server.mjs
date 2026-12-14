@@ -469,7 +469,11 @@ async function naturalAdvance(sourceVideoId,eventName){
 receiver.on('senderConnect',()=>{
  connected=receiver.connectedSenders.length;emit('sender-connect',{connected});
  const saved=resume.take();
- if(saved)void homePlayer.restart(saved.kept,saved.playing).catch(e=>eventLog.add('HOME',`resume after restart failed: ${e.message}`,'error'));
+ if(!saved)return;
+ eventLog.add('HOME',`resume after restart: was playing ${Boolean(saved.playing)}, saved queue ${Boolean(saved.kept)}, queue already loaded ${Boolean(homePlayer.queue.current)}`);
+ void homePlayer.restart(saved.kept,saved.playing).then(
+  started=>eventLog.add('HOME',`resume after restart: ${started?'started':'did not start'}`),
+  e=>eventLog.add('HOME',`resume after restart failed: ${e.message}`,'error'));
 });
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
