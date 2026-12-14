@@ -108,7 +108,7 @@ if (!$Rollback -and !$Runtime -and !$BuildLocally) {
     $targetHost = $Target -replace '^.*@', ''
     $closure = @(ssh -o BatchMode=yes "root@$builderHost" "nix-store --query --requisites $Runtime")
     Assert-Success 'Reading builder runtime closure'
-    $missing = @($closure | ssh -o BatchMode=yes "root@$targetHost" 'xargs -r nix-store --check-validity --print-invalid')
+    $missing = @($closure | ssh -o BatchMode=yes "root@$targetHost" "tr -d '\r' | xargs -r nix-store --check-validity --print-invalid")
     Assert-Success 'Checking target runtime closure'
     if ($missing) {
       if (@($missing | Where-Object { $_ -notmatch '^/nix/store/[a-z0-9]{32}-[A-Za-z0-9+._?=-]+$' }).Count) { throw 'Invalid Nix store path from target' }
