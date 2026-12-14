@@ -3,7 +3,7 @@
 # Run it in PowerShell: Git Bash's ssh cannot reach the Windows ssh-agent.
 # It does not check health. A current commit does not prove that anything works.
 [CmdletBinding()]
-param([string]$ServiceHost = 'octoprint', [string]$Raptop = 'raptop', [string]$Thinkpad = 'thinkpad', [int]$Max = 8)
+param([string]$ServiceHost = 'octoprint', [int]$Max = 8)
 $root = Split-Path $PSScriptRoot -Parent
 $head = (git -C $root rev-parse HEAD).Trim()
 $ssh = '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8'
@@ -34,7 +34,18 @@ foreach ($svc in 'home', 'song-store', 'clock') {
   Write-Part $svc $m.Groups[1].Value $svc
 }
 
-$intel = Join-Path $HOME 'Code/nexus-wasapi-lab/installed.json'
-Write-Part 'INTEL' $(if (Test-Path $intel) { Get-InstalledCommit (Get-Content $intel) }) 'client'
-Write-Part 'THINKPAD' (Get-InstalledCommit (ssh @ssh $Thinkpad 'powershell -NoProfile -Command "Get-Content $HOME\Code\nexus-wasapi-lab\installed.json"' 2>$null)) 'client'
-Write-Part 'RAPTOP' (Get-InstalledCommit (ssh @ssh $Raptop 'cat ~/nexus-client/installed.json' 2>$null)) 'client'
+# Every speaker the client config names. Its SSH alias is its ID in lower case;
+# the speaker this script runs on is read directly. Its client.json says which.
+$lab = Join-Path $HOME 'Code/nexus-wasapi-lab'
+$here = try { (Get-Content (Join-Path $lab 'client.json') -Raw -ErrorAction Stop | ConvertFrom-Json).clientId } catch { $null }
+$clients = (Get-Content (Join-Path $root 'client/client-config.json') -Raw | ConvertFrom-Json).clients
+foreach ($id in $clients.windows) {
+  $file = if ($id -eq $here) {
+    $local = Join-Path $lab 'installed.json'
+    if (Test-Path $local) { Get-Content $local }
+  } else { ssh @ssh $id.ToLower() 'powershell -NoProfile -Command "Get-Content $HOME\Code\nexus-wasapi-lab\installed.json"' 2>$null }
+  Write-Part $id (Get-InstalledCommit $file) 'client'
+}
+foreach ($id in $clients.linux) {
+  Write-Part $id (Get-InstalledCommit (ssh @ssh $id.ToLower() 'cat ~/nexus-client/installed.json' 2>$null)) 'client'
+}
