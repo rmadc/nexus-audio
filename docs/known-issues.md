@@ -23,6 +23,9 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
   plays, and HOME cannot wake it (RDP port and Wake-on-LAN tried). HOME waits
   for it once, then stops waiting until it answers again. The phone once showed
   0:00 and ignored updates during such a stall; why is unknown.
+- **Deploying TAPEPI:** use `-Target ra@tapepi`. The `tapepi` alias logs in as
+  `root`, so a plain deploy installs into `/root/nexus-client`, which no service
+  runs, and still reports success.
 - **Adapter process:** stopping its scheduled task does not end it.
 - **Unconfirmed scenarios:** Windows standby, fresh-PC installation, speaker
   rollback and a Linux host reboot. See [operations](operations.md) and
