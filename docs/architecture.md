@@ -126,7 +126,7 @@ poll of each selected speaker's `/status` every 3 s.
 | A selected speaker is not reporting the running song | Brings it in, unless it is unreachable or its adapter is already playing this epoch |
 | Just selected | Brings it in at once |
 | Deselected | Pauses it, so selecting it again is quick. With none left selected, stops it |
-| HOME restarts | Stops all speakers and loses the queue. HOME does not tell YouTube it is leaving; the phone stays connected, but the first Play within 5 minutes resumes the song. Until that Play, the phone can show the cursor at the end (tested 2026-12-14) |
+| HOME restarts | Stops all speakers and loses the queue. HOME does not tell YouTube it is leaving; the phone stays connected, but a song that was playing continues by itself when the phone is back, within 5 minutes; a paused one waits for Play |
 
 Bringing a speaker in means `prepare`, `volume` and `startAt` with the running
 song's start time. HOME waits 8 s after a start before it counts a speaker as

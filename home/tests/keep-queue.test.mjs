@@ -43,3 +43,14 @@ test('Next and Previous work after a reset',async t=>{
  await s.player.previous();
  assert.deepEqual(s.played.map(([id])=>id),['c','b']);
 });
+
+test('a saved queue plays again in a new player, only if it was playing',async t=>{
+ const s=await setup(t);if(!s)return;
+ const saved=JSON.parse(JSON.stringify(s.player.kept));
+ const other=(await setup(t)).player,paused=(await setup(t)).player;
+ other.kept=paused.kept=undefined;
+ assert.equal(await other.restart(saved,true),true);
+ assert.equal(other.queue.current.id,'b');
+ assert.equal(await paused.restart(saved,false),false);
+ assert.equal(paused.queue.current,null);
+});

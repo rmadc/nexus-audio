@@ -466,7 +466,11 @@ async function naturalAdvance(sourceVideoId,eventName){
   }
   finally{naturalAdvanceInFlight=false;}
 }
-receiver.on('senderConnect',()=>{connected=receiver.connectedSenders.length;emit('sender-connect',{connected});});
+receiver.on('senderConnect',()=>{
+ connected=receiver.connectedSenders.length;emit('sender-connect',{connected});
+ const saved=resume.take();
+ if(saved)void homePlayer.restart(saved.kept,saved.playing).catch(e=>eventLog.add('HOME',`resume after restart failed: ${e.message}`,'error'));
+});
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
 const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level),onStarted:()=>{
@@ -745,7 +749,7 @@ eventLog.add('HOME','HOME started');
 void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
 const shutdown=createShutdown({
  stopTimers:()=>{receiverStatus.stop();pairing.stop();},
- stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition());}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
+ stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition(),{playing:!playback.paused,kept:homePlayer.snapshot()});}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
  closeServer:()=>{for(const s of subscribers)s.end();server.close();},
  exit:code=>process.exit(code),
 });
