@@ -4,6 +4,8 @@
 # Windows counterpart is deploy-client.ps1.
 # Usage: pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
 # Roll back the last install: add -Rollback.
+# ARM targets build on octoprint by default. Override with -ArmBuilder or use
+# -BuildLocally. Both machines need matching nixpkgs and root SSH access.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
@@ -12,7 +14,9 @@ param(
   [switch]$SkipTests,
   [ValidateRange(1, 256)][int]$MaxJobs,
   [ValidateRange(1, 256)][int]$BuildCores,
-  [ValidatePattern('^/nix/store/[a-z0-9]{32}-nexus-client-runtime$')][string]$Runtime
+  [ValidatePattern('^/nix/store/[a-z0-9]{32}-nexus-client-runtime$')][string]$Runtime,
+  [ValidatePattern('^[\w.@-]+$')][string]$ArmBuilder = 'octoprint',
+  [switch]$BuildLocally
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -74,6 +78,49 @@ $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach
 [IO.File]::WriteAllText((Join-Path $release 'FILES.sha256'), (($hashes -join "`n") + "`n"))
 [IO.File]::WriteAllText((Join-Path $release 'COMMIT'), "$commit`n")
 Write-Host "Release $commit for $ClientId ($($hashes.Count) files) in $release"
+
+# Build ARM releases on Octopi by default; the target never evaluates the build.
+# Both hosts must use the same nixpkgs source. Nix store export/import is a
+# native byte stream (PowerShell 7.4+), and each side needs root SSH access.
+if (!$Rollback -and !$Runtime -and !$BuildLocally) {
+  $arch = (ssh -o BatchMode=yes $Target 'uname -m').Trim()
+  Assert-Success 'Reading target architecture'
+  if ($arch -eq 'aarch64') {
+    if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'ARM builder transfers require PowerShell 7.4 or newer' }
+    $targetPkgs = (ssh -o BatchMode=yes $Target 'nix-instantiate --find-file nixpkgs').Trim()
+    Assert-Success 'Reading target nixpkgs'
+    $builderPkgs = (ssh -o BatchMode=yes $ArmBuilder 'nix-instantiate --find-file nixpkgs').Trim()
+    Assert-Success 'Reading builder nixpkgs'
+    if ($targetPkgs -ne $builderPkgs) { throw "Nixpkgs differs: target $targetPkgs; builder $builderPkgs" }
+    $buildDir = "nexus-audio/client-builds/$commit-$ClientId"
+    ssh -o BatchMode=yes $ArmBuilder "mkdir -p $buildDir"
+    Assert-Success 'Creating builder release folder'
+    scp -o BatchMode=yes -q -r "$release/." "${ArmBuilder}:$buildDir/"
+    Assert-Success 'Copying release to builder'
+    $jobs = if ($MaxJobs) { $MaxJobs } else { 1 }
+    $cores = if ($BuildCores) { $BuildCores } else { 1 }
+    $checks = if ($SkipTests) { 'false' } else { 'true' }
+    $built = @(ssh -o BatchMode=yes $ArmBuilder "cd $buildDir && sha256sum --quiet -c FILES.sha256 && nix-build runtime.nix --no-out-link --arg runChecks $checks --max-jobs $jobs --cores $cores")
+    Assert-Success 'Building ARM runtime'
+    $Runtime = [string]($built | Select-Object -Last 1)
+    if ($Runtime -notmatch '^/nix/store/[a-z0-9]{32}-nexus-client-runtime$') { throw 'Builder returned an invalid runtime path' }
+    $builderHost = $ArmBuilder -replace '^.*@', ''
+    $targetHost = $Target -replace '^.*@', ''
+    $closure = @(ssh -o BatchMode=yes "root@$builderHost" "nix-store --query --requisites $Runtime")
+    Assert-Success 'Reading builder runtime closure'
+    $missing = @($closure | ssh -o BatchMode=yes "root@$targetHost" 'xargs -r nix-store --check-validity --print-invalid')
+    Assert-Success 'Checking target runtime closure'
+    if ($missing) {
+      if (@($missing | Where-Object { $_ -notmatch '^/nix/store/[a-z0-9]{32}-[A-Za-z0-9+._?=-]+$' }).Count) { throw 'Invalid Nix store path from target' }
+      $paths = $missing -join ' '
+      ssh -o BatchMode=yes "root@$builderHost" "nix-store --export $paths" |
+        ssh -o BatchMode=yes "root@$targetHost" 'nix-store --import' | Out-Null
+      Assert-Success 'Importing runtime on target'
+    }
+    ssh -o BatchMode=yes "root@$targetHost" "nix-store --check-validity $Runtime"
+    Assert-Success 'Checking imported runtime'
+  }
+}
 
 # 3. Copy to a new folder on the machine and install there. apply-client.sh
 #    verifies the hashes before it changes anything.
