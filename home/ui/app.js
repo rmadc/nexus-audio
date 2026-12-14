@@ -156,6 +156,7 @@ function renderClients(data){
 // NEXUS_METADATA_V4_2: the artwork URL needs only the ID. Title and artist come
 // from one bounded oEmbed lookup for public tracks.
 const trackMetaCache=new Map();
+let storedSongs=new Map();
 const trackMetaInFlight=new Set();
 let currentTrackId='';
 function requestTrackMetadata(id){
@@ -189,6 +190,7 @@ function renderTrackInfo(playback){
  if(titleNode.textContent!==title)titleNode.textContent=title;
  titleNode.title=id||'';
  const artistNode=$('artist');if(artistNode && artistNode.textContent!==artist)artistNode.textContent=artist;
+ const stored=storedSongs.get(id);$('track-store').textContent=stored?[storeSize(stored.sizeBytes),`${stored.plays} ${stored.plays===1?'play':'plays'}`,stored.lastPlayedAt?`played ${songAge(stored.lastPlayedAt)}`:`added ${songAge(stored.addedAt)}`].join(' · '):'';
 }
 let homeStart=null;
 function render(data){
@@ -416,13 +418,37 @@ let storeShown='';
 function songRow(song,mark){
  const row=document.createElement('li');if(mark)row.className='is-marked';
  const play=document.createElement('button');play.type='button';play.onclick=()=>playSong(song);
+ let timer=null,held=false,startX=0,startY=0;
+ play.addEventListener('pointerdown',event=>{held=false;startX=event.clientX;startY=event.clientY;timer=setTimeout(()=>{held=true;songActions(song);},600);});
+ play.addEventListener('pointermove',event=>{if(Math.abs(event.clientX-startX)>10||Math.abs(event.clientY-startY)>10)clearTimeout(timer);});
+ for(const event of ['pointerup','pointercancel','pointerleave'])play.addEventListener(event,()=>clearTimeout(timer));
+ play.addEventListener('click',event=>{if(held){event.preventDefault();event.stopImmediatePropagation();}},true);
+ play.addEventListener('contextmenu',event=>{event.preventDefault();clearTimeout(timer);held=true;songActions(song);});
  const art=document.createElement('img');art.alt='';art.loading='lazy';if(song.artworkUrl)art.src=song.artworkUrl;
  const text=document.createElement('span');
  const title=document.createElement('span');title.className='store-title';title.textContent=song.title||song.videoId;
+ if(song.sticky){const pin=document.createElement('span');pin.className='store-mark';pin.textContent='Sticky';title.prepend(pin);}
  if(mark){const badge=document.createElement('span');badge.className='store-mark';badge.textContent=mark;title.prepend(badge);}
  const detail=document.createElement('span');detail.className='subtle';
  detail.textContent=[song.artist,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
  text.append(title,detail);play.append(art,text);row.append(play);return row;
+}
+function songActions(song){
+ if(document.querySelector('.song-actions'))return;
+ const dialog=document.createElement('dialog');dialog.className='song-actions';
+ const heading=document.createElement('strong');heading.textContent=song.title||song.videoId;
+ const sticky=document.createElement('button');sticky.type='button';sticky.textContent=song.sticky?'Remove sticky':'Make sticky';
+ const remove=document.createElement('button');remove.type='button';remove.textContent='Delete from datastore and archives';
+ const cancel=document.createElement('button');cancel.type='button';cancel.textContent='Cancel';cancel.onclick=()=>dialog.close();
+ const act=async(method,url,body)=>{sticky.disabled=remove.disabled=true;
+  try{const response=await fetch(url,{method,headers:body?{'content-type':'application/json'}:{},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(12000)});
+   if(!response.ok){let error;try{error=(await response.json()).error;}catch{}throw Error(error||`HTTP ${response.status}`);}
+   dialog.close();storeShown='';await pollStoreSongs();void pollStore();
+  }catch(e){$('store-note').hidden=false;$('store-note').textContent=`Could not update song: ${e.message}`;dialog.close();}
+ };
+ sticky.onclick=()=>act('PUT',`/api/store/songs/${song.videoId}/sticky`,{sticky:!song.sticky});
+ remove.onclick=()=>{if(confirm(`Delete ${song.title||song.videoId} from the datastore and its archives?`))void act('DELETE',`/api/store/songs/${song.videoId}`);};
+ dialog.append(heading,sticky,remove,cancel);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
 }
 async function playSong(song){
  const note=$('store-note'),name=song.title||song.videoId;note.hidden=false;note.textContent=`Starting ${name}…`;
@@ -446,11 +472,11 @@ $('store-resize').onkeydown=event=>{
  event.preventDefault();setStoreHeight($('store-songs').getBoundingClientRect().height+step);saveStoreHeight();
 };
 async function pollStoreSongs(){
- if(!$('store').open)return;
  try{
   const r=await fetch('/api/store/songs',{cache:'no-store',signal:AbortSignal.timeout(3000)});
   if(!r.ok)throw Error();
   const data=await r.json();
+  storedSongs=new Map(data.songs.map(song=>[song.videoId,song]));if(latestDiagnostics?.playback)renderTrackInfo(latestDiagnostics.playback);
   const mark=song=>song.videoId===data.current?(data.paused?'Paused':'Playing'):song.videoId===data.next?'Next':'';
   // The current and next songs lead; the rest keep the store's order.
   const rank=song=>song.videoId===data.current?0:song.videoId===data.next?1:2;

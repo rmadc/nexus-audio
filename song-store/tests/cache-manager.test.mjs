@@ -1,7 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import fs from 'node:fs';import os from 'node:os';import path from 'node:path';
 import {EventEmitter} from 'node:events';import {PassThrough} from 'node:stream';
-import {openStore} from '../store.mjs';import {createCacheManager} from '../cache-manager.mjs';import {usedBytes} from '../capacity.mjs';
+import {openStore} from '../store.mjs';import {createCacheManager} from '../cache-manager.mjs';import {usedBytes,makeRoom} from '../capacity.mjs';
 const ids=['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc','ddddddddddd'];
 function fixture(){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-cache-'));const db=openStore(dir);return {dir,db,audio:path.join(dir,'audio'),close(){db.close();fs.rmSync(dir,{recursive:true,force:true});}};}
 function add(f,id,content,date){fs.writeFileSync(path.join(f.audio,id+'.webm'),content);f.db.prepare('INSERT INTO songs VALUES (?,?,?,?,?,?,?,?)').run(id,id,null,null,null,null,id+'.webm',date);}
@@ -13,6 +13,17 @@ function fakeDownload(bytes,record){return id=>{
 };}
 const wait=async(manager)=>{for(let i=0;i<100&&manager.isBusy();i++)await new Promise(r=>setTimeout(r,10));assert.equal(manager.isBusy(),false);};
 const metadata=async id=>({id,ext:'webm',title:'track'});
+test('sticky songs are evicted only after non-sticky songs',()=>{
+ const f=fixture();try{
+  add(f,ids[0],'aaa','2020-01-01T00:00:00Z');add(f,ids[1],'bbb','2025-01-01T00:00:00Z');
+  f.db.prepare('INSERT INTO song_preferences VALUES (?,1)').run(ids[0]);
+  let used=makeRoom({db:f.db,audioDir:f.audio,protectedIds:new Set(),needed:3,used:6,limit:6});
+  assert.equal(fs.existsSync(path.join(f.audio,ids[0]+'.webm')),true);
+  assert.equal(fs.existsSync(path.join(f.audio,ids[1]+'.webm')),false);
+  used=makeRoom({db:f.db,audioDir:f.audio,protectedIds:new Set(),needed:6,used,limit:6});
+  assert.equal(used,0);assert.equal(fs.existsSync(path.join(f.audio,ids[0]+'.webm')),false);
+ }finally{f.close();}
+});
 test('evicts the highest age/frequency score and preserves history and protected files',async()=>{
  const f=fixture();try{
   const now=Date.now();add(f,ids[0],'aaa',new Date(now-30*86400000).toISOString());add(f,ids[1],'bbb',new Date(now-60*86400000).toISOString());

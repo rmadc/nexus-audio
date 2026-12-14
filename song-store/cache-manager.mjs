@@ -42,6 +42,7 @@ export function createCacheManager({db,dataDir,limit=LIMIT_BYTES,getMetadata=cre
  }
  // True when an archive still had a song this store has evicted.
  async function fromArchive(id){
+  if(db.prepare('SELECT 1 FROM deleted_audio WHERE video_id=?').get(id))return false;
   const row=restore&&db.prepare('SELECT filename FROM songs WHERE video_id=?').get(id);
   if(!row)return false;
   const copy=await restore(row.filename);
@@ -82,6 +83,7 @@ export function createCacheManager({db,dataDir,limit=LIMIT_BYTES,getMetadata=cre
    for(const id of retries.keys())if(!protectedIds.has(id))retries.delete(id);
    start();},
   streamStart(id){activeStreams.set(id,(activeStreams.get(id)||0)+1);},streamEnd(id){const n=(activeStreams.get(id)||1)-1;if(n)activeStreams.set(id,n);else activeStreams.delete(id);},
+  inUse(id){return protectedIds.has(id)||activeStreams.has(id)||wanted.includes(id)||fs.existsSync(path.join(audioDir,id+'.partial'));},
   isBusy(){return busy;}
  };
 }

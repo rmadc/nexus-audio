@@ -143,6 +143,12 @@ about 10 s and 30 s later, while the song is still wanted. It downloads one song
 at a time with `yt-dlp`, at most
 100 MiB each. It keeps up to 2 GiB and evicts songs not played for longest,
 favouring those played often. Evicting keeps the metadata and history.
+Sticky songs are evicted only after non-sticky candidates; if only sticky songs
+remain they can still be evicted to make room. The dashboard exposes sticky and
+delete actions by holding a song. Explicit deletion removes its local audio and
+queues deletion from every archive, including archives currently offline; song
+metadata and listen history remain. Current, queued and streaming songs cannot
+be deleted until they are no longer in use.
 
 HOME tells the speakers to preload the next song only once the store has it, so
 YouTube is asked once. If the store does not answer, or lacks the song after
@@ -164,6 +170,7 @@ This is replication by the store, not by Garage: each node is independent.
 
 After a download, and every 5 minutes, the store makes each archive hold the
 songs most worth keeping that fit its limit, scored as for local eviction. It
+prioritizes sticky songs, but may evict them when the archive fills. It
 also uploads a dated copy of the database and keeps the last seven. A song
 missing locally is taken from the archive before YouTube is asked. An archive
 that does not answer is skipped within a few seconds and caught up later, so the

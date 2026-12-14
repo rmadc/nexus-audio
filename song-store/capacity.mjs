@@ -10,12 +10,12 @@ export function storeStats(db,audioDir,limit=LIMIT_BYTES){
 // The stored songs for the dashboard, most recently played first. A song that was
 // never played is placed by the time it was added.
 export function storeSongs(db,audioDir){
- return db.prepare(`SELECT s.video_id,s.title,s.artist,s.artwork_url,s.duration,s.filename,s.added_at,
+ return db.prepare(`SELECT s.video_id,s.title,s.artist,s.artwork_url,s.duration,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,
  COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
- FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id GROUP BY s.video_id
+ FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id
  ORDER BY COALESCE(MAX(p.played_at),s.added_at) DESC,s.video_id`).all().flatMap(row=>{
   let size;try{size=fs.statSync(path.join(audioDir,row.filename)).size;}catch(e){if(e.code==='ENOENT')return [];throw e;}
-  return [{videoId:row.video_id,title:row.title,artist:row.artist,artworkUrl:row.artwork_url,duration:row.duration,sizeBytes:size,addedAt:row.added_at,plays:row.plays,lastPlayedAt:row.last_played}];
+  return [{videoId:row.video_id,title:row.title,artist:row.artist,artworkUrl:row.artwork_url,duration:row.duration,sizeBytes:size,addedAt:row.added_at,plays:row.plays,lastPlayedAt:row.last_played,sticky:!!row.sticky}];
  });
 }
 export function lockWriter(dir){
@@ -31,10 +31,10 @@ export function staleness(row,now=Date.now()){
 // history; a missing file is a cache miss and may be downloaded again later.
 export function makeRoom({db,audioDir,protectedIds,needed,used,limit=LIMIT_BYTES,now=Date.now()}){
  if(used+needed<=limit)return used;
- const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
- FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id GROUP BY s.video_id`).all();
+ const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
+ FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id`).all();
  const candidates=rows.filter(row=>!protectedIds.has(row.video_id)).map(row=>({...row,score:staleness(row,now)}))
-  .sort((a,b)=>b.score-a.score||a.video_id.localeCompare(b.video_id));
+  .sort((a,b)=>a.sticky-b.sticky||b.score-a.score||a.video_id.localeCompare(b.video_id));
  for(const row of candidates){
   if(used+needed<=limit)break;
   const file=path.join(audioDir,row.filename);

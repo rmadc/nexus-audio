@@ -18,7 +18,9 @@ export function openStore(dir=dataDir){
   listened_seconds REAL NOT NULL
  ); CREATE TABLE IF NOT EXISTS loudness (
   video_id TEXT PRIMARY KEY, loudness_db REAL NOT NULL
- ); CREATE INDEX IF NOT EXISTS play_events_video_id ON play_events(video_id);
+ ); CREATE TABLE IF NOT EXISTS song_preferences (video_id TEXT PRIMARY KEY, sticky INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS deleted_audio (video_id TEXT PRIMARY KEY, filename TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS play_events_video_id ON play_events(video_id);
  `);
  return db;
 }

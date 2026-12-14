@@ -26,6 +26,26 @@ const server=http.createServer((req,res)=>{
   let body;try{body=JSON.stringify(storeSongs(db,path.join(dataDir,'audio')));}catch(e){console.error(`songs: ${e.message}`);res.writeHead(500);return res.end();}
   res.writeHead(200,{'content-type':'application/json'});return res.end(body);
  }
+ const manage=/^\/songs\/([A-Za-z0-9_-]{11})(?:\/(sticky))?$/.exec(pathname);
+ if(manage && req.method==='PUT' && manage[2]==='sticky'){
+  let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy();});
+  req.on('end',()=>{let value;try{value=JSON.parse(body);}catch{res.writeHead(400);return res.end();}
+   if(typeof value?.sticky!=='boolean'){res.writeHead(400);return res.end();}
+   if(!db.prepare('SELECT 1 FROM songs WHERE video_id=?').get(manage[1])){res.writeHead(404);return res.end();}
+   db.prepare('INSERT INTO song_preferences(video_id,sticky) VALUES (?,?) ON CONFLICT(video_id) DO UPDATE SET sticky=excluded.sticky').run(manage[1],Number(value.sticky));
+   void archive?.sync();res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({ok:true,sticky:value.sticky}));});return;
+ }
+ if(manage && req.method==='DELETE' && !manage[2]){
+  const song=db.prepare('SELECT filename FROM songs WHERE video_id=?').get(manage[1]);
+  if(!song){res.writeHead(404);return res.end();}
+  if(cache.inUse(manage[1])){res.writeHead(409,{'content-type':'application/json'});return res.end(JSON.stringify({error:'Song is currently playing, queued, or being downloaded'}));}
+  try{
+   if(archive)db.prepare('INSERT INTO deleted_audio VALUES (?,?) ON CONFLICT(video_id) DO UPDATE SET filename=excluded.filename').run(manage[1],song.filename);
+   fs.rmSync(path.join(dataDir,'audio',song.filename),{force:true});
+   db.prepare('DELETE FROM song_preferences WHERE video_id=?').run(manage[1]);
+   void archive?.sync();res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify({ok:true,archivePending:!!archive}));
+  }catch(e){console.error(`delete ${manage[1]}: ${e.message}`);res.writeHead(500);return res.end();}
+ }
  if(pathname==='/cache' && req.method==='POST'){
   let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy();});
   req.on('end',()=>{let request;try{request=JSON.parse(body);}catch{res.writeHead(400);return res.end();}

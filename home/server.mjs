@@ -560,6 +560,18 @@ const server=http.createServer(async(req,res)=>{
     }catch(e){json(res,502,{error:e.message});}
     return;
   }
+  if((req.method==='PUT'||req.method==='DELETE')&&/^\/api\/store\/songs\/[A-Za-z0-9_-]{11}(?:\/sticky)?$/.test(req.url)){
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(!process.env.NEXUS_STORE_URL){json(res,404,{error:'no song store'});return;}
+    try{
+      const request={method:req.method,signal:AbortSignal.timeout(10000)};
+      if(req.method==='PUT'){request.headers={'content-type':'application/json'};request.body=JSON.stringify(await body(req));}
+      const reply=await fetch(new URL(req.url.replace('/api/store',''),process.env.NEXUS_STORE_URL),request);
+      let result;try{result=await reply.json();}catch{result={error:`Datastore HTTP ${reply.status}`};}
+      json(res,reply.status,result);
+    }catch(e){json(res,502,{error:e.message});}
+    return;
+  }
   if(req.method==='POST'&&req.url==='/api/store/play'){
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
     const {videoId}=await body(req);
