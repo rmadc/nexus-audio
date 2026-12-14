@@ -34,13 +34,13 @@ test('monitor reports an unreachable speaker and its return',async()=>{
   assert.deepEqual(log.since(0).events.map(e=>e.text),['adapter unreachable: refused','adapter reachable','adapter IDLE, renderer not running']);
 });
 
-test('monitor announces each time a speaker goes away or comes back',async()=>{
-  let up=true;const back=[];
+test('monitor hands every poll result to its caller',async()=>{
+  let up=true;const polls=[];
   const fetcher=async()=>{if(!up)throw Error('refused');return {ok:true,json:async()=>({adapter:{phase:'IDLE'}})};};
-  const stop=startMonitor({log:createEventLog(),clients:()=>[{id:'A',url:'http://a'}],clockAddress:null,intervalMs:5,fetcher,onReach:(c,ok)=>back.push(ok)});
+  const stop=startMonitor({log:createEventLog(),clients:()=>[{id:'A',url:'http://a'}],clockAddress:null,intervalMs:5,fetcher,onPoll:(c,status)=>polls.push(status?.adapter.phase??null)});
   const wait=()=>new Promise(r=>setTimeout(r,30));
   await wait();up=false;await wait();up=true;await wait();stop();
-  assert.deepEqual(back,[true,false,true]);
+  assert.deepEqual(polls.filter((x,i)=>x!==polls[i-1]),['IDLE',null,'IDLE']);
 });
 
 test('clock ping accepts an NCLK1 reply and times out without one',async()=>{

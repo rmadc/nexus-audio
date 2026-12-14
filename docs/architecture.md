@@ -84,7 +84,8 @@ cross-speaker synchronization must be checked after deployment.
    late speaker starts at the point the song should have reached, so it may
    miss the beginning rather than delay the group.
 4. A speaker that fails a step is stopped; the others keep playing. HOME then
-   tries to bring it into the running song. A newer playback cancels pending
+   tries to bring it into the running song. A speaker that is already
+   unreachable is left out of the start and joins when it answers. A newer playback cancels pending
    starts so an obsolete song cannot be started afterwards.
 
 **In sync or silent.** Each renderer compares its position with that schedule.
@@ -136,6 +137,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 |---|---|
 | `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
 | `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
+| `home/speaker-state.mjs` | What HOME knows about each speaker: reachable, and what its adapter is doing |
 | `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
 | `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
 | `home/loudness.mjs` | The gain for each song, from YouTube's loudness value in the song store |

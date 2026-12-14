@@ -15,12 +15,14 @@ import {createNativeGroup} from './home-native-group.mjs';
 import {createSongGains} from './loudness.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createSpeakerWait} from './speaker-wait.mjs';
+import {createSpeakerState} from './speaker-state.mjs';
 import {waitForStore} from './store-wait.mjs';
 import {pickSong} from './pick-song.mjs';
 import {speakerLevel,scaleFromOffset} from './volume.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
-const speakerWait=createSpeakerWait();
+const speakers=createSpeakerState();
+const speakerWait=createSpeakerWait(speakers);
 const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,args),clockNs:()=>{
   const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
   return readClockNs(host,Number(port||48790));
@@ -127,6 +129,7 @@ async function preloadNext(epoch,ids){
  if(playback.epoch!==epoch)return;
  const videoId=nextVideoId();
  if(!videoId||videoId===playback.videoId)return;
+ if(runningGroup?.epoch===epoch)runningGroup.nextSent=videoId;
  requestCache(playback.videoId,videoId);
  void songGain(videoId); // known before the next song starts
  if(process.env.NEXUS_STORE_URL){
@@ -138,6 +141,16 @@ async function preloadNext(epoch,ids){
  for(const c of selectedClients().filter(c=>ids.includes(c.id)))
   apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
    e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
+}
+
+// A song added or moved after the preload changes which one is next.
+function followQueue(){
+ const session=runningGroup;
+ if(!session?.nextSent||playback.epoch!==session.epoch)return;
+ const next=nextVideoId();
+ if(!next||next===session.nextSent)return;
+ session.nextSent=next;
+ void preloadNext(session.epoch,selectedClients().filter(c=>speakers.reachable(c.id)).map(c=>c.id));
 }
 
 let groupHealth={ok:true,phase:'idle',failures:[],epoch:0};
@@ -155,18 +168,23 @@ const stopRetries=new Map();
 function retryStop(c){
  const token={};stopRetries.set(c.id,token);
  void (async()=>{
-   for(let attempt=0;attempt<126&&stopRetries.get(c.id)===token;attempt++){
-     try{await apiClient(c,'stop',{epoch:playback.epoch});if(stopRetries.get(c.id)===token){stopRetries.delete(c.id);if(attempt)eventLog.add(c.id,'stop reached the speaker after retrying');}return;}
+   const pause=ms=>new Promise(done=>setTimeout(done,ms)),until=Date.now()+2*3600000;
+   let attempt=0,waited=false;
+   while(Date.now()<until&&stopRetries.get(c.id)===token){
+     // Only a selected speaker is polled, so only it can be waited for.
+     if(!speakers.reachable(c.id)&&selectedClients().some(x=>x.id===c.id)){waited=true;await pause(3000);continue;}
+     try{await apiClient(c,'stop',{epoch:playback.epoch});if(stopRetries.get(c.id)===token){stopRetries.delete(c.id);if(attempt||waited)eventLog.add(c.id,'stop reached the speaker after retrying');}return;}
      // Quick at first, then once a minute, for about two hours.
-     catch{await new Promise(done=>setTimeout(done,attempt<6?5000:60000));}
+     catch{await pause(attempt++<6?5000:60000);}
    }
  })();
 }
 // Succeeds when at least one speaker did it; the others are told to stop.
-function partial(action,phase,epoch,selected,done){
+// `away` were already unreachable: they still get the stop, without a new error.
+function partial(action,phase,epoch,selected,done,away=[]){
  const missed=selected.filter((c,i)=>!done[i]);
  if(missed.length===selected.length){for(const c of missed)retryStop(c);return groupFailure(action,selected,missed.map(c=>`${c.id} ${action} failed`));}
- const failures=missed.map(c=>`${c.id} ${action} failed`);
+ const failures=missed.filter(c=>!away.includes(c)).map(c=>`${c.id} ${action} failed`);
  groupHealth={ok:!failures.length,phase,epoch,failures,at:Date.now()};
  if(failures.length)emit(`speaker-${action}-failed`,{failures});
  for(const c of missed)retryStop(c);
@@ -203,23 +221,28 @@ function queueDispatch(action,args={}) {
     eventLog.add('HOME',`sending ${action} to speakers (waited ${dispatchStartedAt-receivedAt} ms in queue)`);
     const selected=selectedClients();
     if(!selected.length)return true;
+    const away=selected.filter(c=>!speakers.reachable(c.id));
     if(action==='stop'){
       const results=await speakerWait.settle(selected,c=>apiClient(c,'stop'));
-      return partial(action,'stopped',args.epoch,selected,results.map(r=>r.status==='fulfilled'&&r.value?.ok===true));
+      return partial(action,'stopped',args.epoch,selected,results.map(r=>r.status==='fulfilled'&&r.value?.ok===true),away);
     }
     if(action==='pause'){
       const results=await speakerWait.settle(selected,c=>apiClient(c,'pause',{epoch:args.epoch}));
-      return partial(action,'paused',args.epoch,selected,results.map(r=>r.status==='fulfilled'));
+      return partial(action,'paused',args.epoch,selected,results.map(r=>r.status==='fulfilled'),away);
     }
     if(action==='volume'){
       const results=await speakerWait.settle(selected,sendVolume);
       // A missed volume change leaves that speaker playing; only report it.
-      const missed=selected.filter((c,i)=>results[i].status==='rejected').map(c=>`${c.id} volume failed`);
-      if(missed.length)emit('volume-failed',{failures:missed});
+      const missed=selected.filter((c,i)=>results[i].status==='rejected');
+      const failures=missed.filter(c=>!away.includes(c)).map(c=>`${c.id} volume failed`);
+      if(failures.length)emit('volume-failed',{failures});
       return missed.length<selected.length;
     }
     try{
-      for(const c of selected)stopRetries.delete(c.id);
+      // With none reachable, try them all: one may be back.
+      const starting=away.length<selected.length?selected.filter(c=>!away.includes(c)):selected;
+      for(const c of starting)stopRetries.delete(c.id);
+      for(const c of selected)if(!starting.includes(c)){eventLog.add(c.id,'not reachable, left out of this start; it joins when it answers','warn');retryStop(c);}
       const controller=new AbortController();groupStartAbort=controller;
       const pendingEvents=[];let session=null;
       // The same song gain for every speaker. One that arrives after the start
@@ -244,14 +267,14 @@ function queueDispatch(action,args={}) {
         }
       };
       const nativeResult=await nativeGroup.start({
-        clients:selected,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
-        volumeById:Object.fromEntries(selected.map(c=>[c.id,clientVolume(c)])),
-        fixedDelayMsById:Object.fromEntries(selected.map(c=>[c.id,c.delayMs||0])),
+        clients:starting,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
+        volumeById:Object.fromEntries(starting.map(c=>[c.id,clientVolume(c)])),
+        fixedDelayMsById:Object.fromEntries(starting.map(c=>[c.id,c.delayMs||0])),
         stillCurrent:c=>args.epoch===playback.epoch&&(!c||selectedClients().some(x=>x.id===c.id)),onMember,signal:controller.signal,gainDb
       });
       if(args.epoch!==playback.epoch)return false;
       groupHealth={ok:true,phase:'starting',epoch:args.epoch,failures:[],at:nativeResult.at};
-      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,gainDb:nativeResult.gainDb,since:Date.now(),attempts:new Map(),joining:new Set(selected.map(c=>c.id)),started:new Set()};
+      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,gainDb:nativeResult.gainDb,since:Date.now(),attempts:new Map(),joining:new Set(starting.map(c=>c.id)),started:new Set()};
       for(const event of pendingEvents)onMember(event);
       void gainDb.then(gain=>{
         if(gain===null||gain===session.gainDb||runningGroup!==session||playback.epoch!==args.epoch)return;
@@ -410,7 +433,6 @@ const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
  // A phone with its screen off drops the link; only a tap on disconnect stops the music.
  resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
-const unreachable=new Set();
 let naturalAdvanceInFlight=false;
 let lastNaturalAdvanceKey='';
 let naturalAdvanceRetryKey='';
@@ -660,8 +682,8 @@ const server=http.createServer(async(req,res)=>{
 });
 const port=Number(process.env.HOME_PORT||32127);
 server.listen(port,'0.0.0.0',()=>console.log(`HOME v2 preview http://<pi-ip>:${port}/ (separate from legacy coordinator)`));
-// A selected speaker that is not reporting a running playback (just selected,
-// or it failed) is brought in, at most three times per start. One just selected
+// A selected speaker that is not in a running playback (just selected, back
+// again, or it failed) is brought in, at most three times per start. One just selected
 // does not wait: its old report may still look fresh.
 async function keepGroupComplete(justSelected=new Set()){
  const session=runningGroup;
@@ -678,7 +700,7 @@ async function keepGroupComplete(justSelected=new Set()){
  for(const c of selected){
   const now=justSelected.has(c.id);
   // One just selected is tried anyway: it was not being polled until now.
-  if(session.joining.has(c.id)||(!now&&(early||reporting(c)||unreachable.has(c.id))))continue;
+  if(session.joining.has(c.id)||(!now&&(early||reporting(c)||!speakers.reachable(c.id)||speakers.playing(c.id,session.epoch))))continue;
   // Selecting a speaker again starts its three attempts over.
   const tried=(!now&&session.attempts.get(c.id))||{count:0,at:0};
   if(tried.count>=3||Date.now()-tried.at<15000)continue;
@@ -687,18 +709,18 @@ async function keepGroupComplete(justSelected=new Set()){
   lastObservationSequence.delete(c.id);
   eventLog.add(c.id,`joining the running playback, attempt ${tried.count+1} of 3`);
   nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:()=>current()&&selectedClients().some(x=>x.id===c.id)})
-   .then(()=>eventLog.add(c.id,'joined the running playback'),e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))
+   .then(()=>{eventLog.add(c.id,'joined the running playback');schedulePreload(session.epoch,[c.id]);},e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))
    .finally(()=>session.joining.delete(c.id));
  }
 }
-setInterval(()=>void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error')),3000).unref();
+setInterval(()=>{
+ followQueue();
+ void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error'));
+},3000).unref();
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
-// A speaker that is away is not tried, and on return gets its three attempts again.
+// A speaker back from being away gets its three join attempts again.
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null,
- onReach:(c,up)=>{
-  if(!up){unreachable.add(c.id);return;}
-  unreachable.delete(c.id);runningGroup?.attempts.delete(c.id);
- }});
+ onPoll:(c,status)=>{if(speakers.polled(c.id,status))runningGroup?.attempts.delete(c.id);}});
 eventLog.add('HOME','HOME started');
 // A crash skips the shutdown that stops the speakers, and a restarted HOME does
 // not know what they are playing.
