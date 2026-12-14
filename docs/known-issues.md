@@ -12,6 +12,10 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
   ([cast record](measurements/2026-11-29-first-cast-home-container.md)).
 - **Slow starts:** a new song can take several seconds, depending on the song,
   network and `yt-dlp` (historical item 4).
+- **Songs over 10 minutes** outgrow the decoded-audio reservation. Each regrowth
+  copies the song under the renderer's lock, which can mute a slow Pi briefly.
+- **Joining mid-song** decodes from the song's start. A Pi 1B+ (2x realtime)
+  missed HOME's 30 s limit; a Pi 2B decodes at 14x.
 - **Phone with the screen off** can drop the cast link; why is unproven. HOME
   keeps playing unless someone taps disconnect, so a phone that leaves the
   network leaves the music on until it is stopped.
