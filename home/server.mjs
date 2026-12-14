@@ -469,6 +469,7 @@ async function naturalAdvance(sourceVideoId,eventName){
 receiver.on('senderConnect',()=>{
  connected=receiver.connectedSenders.length;emit('sender-connect',{connected});
  const saved=resume.take();
+ eventLog.add('HOME',`resume after restart: ${resume.found}, ${saved?'using it':'nothing to use'}`);
  if(!saved)return;
  eventLog.add('HOME',`resume after restart: was playing ${Boolean(saved.playing)}, saved queue ${Boolean(saved.kept)}, queue already loaded ${Boolean(homePlayer.queue.current)}`);
  void homePlayer.restart(saved.kept,saved.playing).then(
