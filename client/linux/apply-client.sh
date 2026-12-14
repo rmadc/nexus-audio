@@ -12,6 +12,7 @@ restart=yes
 checks=true
 max_jobs=
 cores=
+prebuilt_runtime=
 while [ $# -gt 0 ]; do
   case $1 in
     --rollback) rollback=yes ;;
@@ -20,6 +21,7 @@ while [ $# -gt 0 ]; do
     --skip-tests) checks=false ;;
     --max-jobs) max_jobs=$2; shift ;;
     --cores) cores=$2; shift ;;
+    --runtime) prebuilt_runtime=$2; shift ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -52,7 +54,13 @@ else
   set --
   if [ -n "$max_jobs" ]; then set -- "$@" --max-jobs "$max_jobs"; fi
   if [ -n "$cores" ]; then set -- "$@" --cores "$cores"; fi
-  runtime=$(nix-build "$release/runtime.nix" --no-out-link --arg runChecks "$checks" "$@") || fail 'Building the runtime failed'
+  if [ -n "$prebuilt_runtime" ]; then
+    case "$prebuilt_runtime" in /nix/store/*-nexus-client-runtime) ;; *) fail 'Invalid prebuilt runtime path' ;; esac
+    nix-store --check-validity "$prebuilt_runtime" || fail 'Prebuilt runtime is missing'
+    runtime=$prebuilt_runtime
+  else
+    runtime=$(nix-build "$release/runtime.nix" --no-out-link --arg runChecks "$checks" "$@") || fail 'Building the runtime failed'
+  fi
   node="$runtime/bin/node"
   field() { "$node" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).clientId||"")' "$1"; }
   # A machine keeps its client ID. This catches a wrong -ClientId or -Target.

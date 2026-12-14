@@ -11,7 +11,8 @@ param(
   [switch]$Rollback,
   [switch]$SkipTests,
   [ValidateRange(1, 256)][int]$MaxJobs,
-  [ValidateRange(1, 256)][int]$BuildCores
+  [ValidateRange(1, 256)][int]$BuildCores,
+  [ValidatePattern('^/nix/store/[a-z0-9]{32}-nexus-client-runtime$')][string]$Runtime
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -84,6 +85,7 @@ Assert-Success 'scp'
 $switches = if ($Rollback) { '--rollback' } elseif ($SkipTests) { '--skip-tests' } else { '' }
 if ($PSBoundParameters.ContainsKey('MaxJobs')) { $switches += " --max-jobs $MaxJobs" }
 if ($PSBoundParameters.ContainsKey('BuildCores')) { $switches += " --cores $BuildCores" }
+if ($Runtime) { $switches += " --runtime $Runtime" }
 ssh -o BatchMode=yes $Target "sh $remote/apply-client.sh $switches"
 Assert-Success 'Installing'
 if (!$Rollback) { ssh -o BatchMode=yes $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
