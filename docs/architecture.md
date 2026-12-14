@@ -125,7 +125,7 @@ poll of each selected speaker's `/status` every 3 s.
 | A selected speaker is not reporting the running song | Brings it in, unless it is unreachable or its adapter is already playing this epoch |
 | Just selected | Brings it in at once |
 | Deselected | Pauses it, so selecting it again is quick. With none left selected, stops it |
-| HOME restarts | Stops all speakers. The phone has to connect again |
+| HOME restarts | Stops all speakers and loses the queue. HOME does not tell YouTube it is leaving; whether the phone stays connected is not yet tested |
 
 Bringing a speaker in means `prepare`, `volume` and `startAt` with the running
 song's start time. HOME waits 8 s after a start before it counts a speaker as
@@ -257,6 +257,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
+| `home/shutdown.mjs` | Stops the speakers and ends HOME without telling YouTube it is leaving |
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
 | `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/player-state.mjs` | Selects the position for a queue entry pending playback |
