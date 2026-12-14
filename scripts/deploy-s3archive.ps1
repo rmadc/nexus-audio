@@ -7,7 +7,6 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$StoreTarget,
   # This PC's address as the store's host reaches it.
   [string]$Address = '192.168.1.37',
-  [string]$DataDir = 'D:\NexusS3Archive\data',
   [ValidateRange(1, 1000)][int]$LimitGB = 20
 )
 $ErrorActionPreference = 'Stop'
@@ -58,11 +57,9 @@ $values = @{}
 foreach ($line in Get-Content $garageEnv) { $key, $value = $line -split '=', 2; if ($value) { $values[$key] = $value } }
 
 # 4. Start and wait for the healthcheck.
-New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
-$env:S3ARCHIVE_DATA = $DataDir
 docker compose --env-file $garageEnv -f (Join-Path $release 'compose.yaml') up -d --force-recreate --wait --wait-timeout 120
 Assert-Success 'docker compose up'
-Write-Host "Archive $commit is running, data in $DataDir"
+Write-Host "Archive $commit is running"
 
 # 5. The store's settings, readable by its owner only.
 $storeEnv = Join-Path $secrets 'store-s3archive.env'

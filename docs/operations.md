@@ -374,7 +374,8 @@ Failures leave playback to the existing YouTube fallback.
 ### Archive on INTEL
 
 A Garage node (`dxflrs/garage`, Compose project `nexus-s3archive`) keeps the
-store's songs and dated database copies, songs in `D:\NexusS3Archive\data`. It
+store's songs and dated database copies in Docker volumes. Docker Desktop's disk
+is at `D:\Docker`, moved there on 2026-12-14. It
 runs only while INTEL is awake with Docker Desktop started; the store catches up
 afterwards. Install it from committed code, then restart the store:
 
