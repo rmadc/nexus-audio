@@ -4,7 +4,7 @@ import {createInterface} from 'node:readline';
 export const PROTOCOL=1;
 
 export class RendererProcess {
- constructor(child,{now=()=>Date.now()}={}){
+ constructor(child,{now=()=>performance.now()}={}){
   this.child=child;this.now=now;this.nextId=0;this.waiting=new Map();
   this.state=null;this.telemetry=null;this.error='';this.peakMs=0;this.tracks=new Map();this.deviceReady=false;
   this.submitted=0;this.advancedAt=null;this.exitCode=undefined;this.requested=false;this.listeners=new Set();

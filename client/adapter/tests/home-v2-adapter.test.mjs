@@ -87,12 +87,20 @@ test('reports playing, progress and the end once; never the end of a failed down
 test('stops itself when audio no longer advances or HOME is lost',async()=>{
  const r=rig({},{observationUrl:'http://home'});try{
   await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
-  r.adapter.homeSeenAt=Date.now()-16000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  r.adapter.homeSeenAt=performance.now()-16000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
   assert.equal(r.adapter.current.phase,'IDLE');
   await r.adapter.command('prepare',{...prepare,epoch:3});r.children[1].say(telemetry({}));await new Promise(done=>setTimeout(done,20));
-  r.adapter.renderer.advancedAt=Date.now()-6000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  r.adapter.renderer.advancedAt=performance.now()-6000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
   assert.equal(r.children[1].killed,true);assert.equal(r.adapter.current.error,'Renderer stopped advancing');
  }finally{r.clean();}
+});
+test('a corrected wall clock does not look like a lost HOME or a stuck renderer',async()=>{
+ const r=rig({},{observationUrl:'http://home'}),real=Date.now;try{
+  await r.adapter.command('prepare',prepare);await r.adapter.command('startAt',{epoch:2,startHomeNs:'451000000000000001',position:93.5});
+  r.children[0].say(telemetry({}));await new Promise(done=>setTimeout(done,20));
+  Date.now=()=>real()+40000;r.adapter.watch();await new Promise(done=>setTimeout(done,50));
+  assert.equal(r.adapter.current.phase,'PLAYING');assert.ok(!r.children[0].killed);
+ }finally{Date.now=real;r.clean();}
 });
 test('capabilities declare only implemented native commands and what HOME requires',()=>{
  const c=new Adapter({}).capabilities;

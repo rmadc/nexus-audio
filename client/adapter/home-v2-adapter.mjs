@@ -23,6 +23,9 @@ const HEARTBEAT_LIMIT_MS=5000;
 // Without HOME nothing can pause or stop the speaker, so it stops itself.
 const HOME_LOST_LIMIT_MS=15000;
 const ms=()=>Date.now();
+// For measuring elapsed time: it never jumps when the wall clock is corrected,
+// as on a speaker that boots before it has the time.
+const elapsed=()=>performance.now();
 // One line per step of a start, with epoch milliseconds, the same clock as
 // HOME's traces. It shows where the time between play and sound is spent.
 const trace=(event,fields={})=>console.log(`TIMING ${JSON.stringify({event,at:ms(),...fields})}`);
@@ -97,9 +100,9 @@ export class Adapter {
   // it is the proof that it opens.
   if(this.platform.exclusiveOutput&&this.renderer?.alive&&(this.opt.persistent?this.renderer.deviceReady:['PLAYING','PAUSED'].includes(this.current.phase)))
    return {ok:true,detail:'in use by the renderer'};
-  if(this.probed&&(this.renderer?.alive||ms()-this.probed.at<60000))return this.probed;
+  if(this.probed&&(this.renderer?.alive||elapsed()-this.probed.at<60000))return this.probed;
   const result=spawnSync(this.exe,['--probe','--host','127.0.0.1',...this.deviceArgs],{encoding:'utf8',timeout:8000,windowsHide:true});
-  this.probed={at:ms(),ok:result.status===0,detail:result.status===0?'':String(result.error?.message||result.stderr||`exit ${result.status}`).trim().slice(-200)};
+  this.probed={at:elapsed(),ok:result.status===0,detail:result.status===0?'':String(result.error?.message||result.stderr||`exit ${result.status}`).trim().slice(-200)};
   return this.probed;
  }
  get preflight(){
@@ -236,10 +239,10 @@ export class Adapter {
  // lives, also while it is held; one that stops advancing is stuck.
  watch(){
   const renderer=this.renderer;
-  if(renderer?.alive&&renderer.advancedAt!==null&&ms()-renderer.advancedAt>HEARTBEAT_LIMIT_MS){
+  if(renderer?.alive&&renderer.advancedAt!==null&&elapsed()-renderer.advancedAt>HEARTBEAT_LIMIT_MS){
    this.current.phase='ERROR';this.current.error='Renderer stopped advancing';this.keepFailure(this.current.error);console.log(this.current.error);renderer.kill();
   }
-  if(this.observationUrl&&this.current.phase==='PLAYING'&&this.homeSeenAt&&ms()-this.homeSeenAt>HOME_LOST_LIMIT_MS){
+  if(this.observationUrl&&this.current.phase==='PLAYING'&&this.homeSeenAt&&elapsed()-this.homeSeenAt>HOME_LOST_LIMIT_MS){
    console.log(`HOME not heard for ${HOME_LOST_LIMIT_MS/1000} s while playing; stopping audio`);
    this.homeSeenAt=0;void this.command('stop',{}).catch(error=>console.log(error.message));
   }
@@ -258,7 +261,7 @@ export class Adapter {
   const complete=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0;
   // Telemetry comes once a second and the audio has moved on since. A timer
   // reports the end when it happens instead of at the next look.
-  const left=duration-position-(t.held?0:Math.min(ms()-renderer.telemetryAt,1500)/1000);
+  const left=duration-position-(t.held?0:Math.min(elapsed()-renderer.telemetryAt,1500)/1000);
   const ended=complete&&left<=0.05;
   clearTimeout(this.endTimer);
   if(complete&&!ended&&!t.held&&left<1.5){
@@ -276,7 +279,7 @@ export class Adapter {
   const r=await this.post(this.observationUrl,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload),signal:AbortSignal.timeout(3000)});
   if(!r.ok)throw Error(`HOME observation HTTP ${r.status}`);
   const answer=await r.json();if(!answer.ok)throw Error(answer.error||'HOME observation rejected');
-  this.homeSeenAt=ms();
+  this.homeSeenAt=elapsed();
   if(!answer.ignored){this.observedPlaying=true;if(renderer.peakMs===peak)renderer.peakMs=0;if(ended)this.endedStart=this.current.startHomeNs;}
   return {payload,answer};
   }finally{if(ended)this.endingStart=null;}
@@ -357,7 +360,7 @@ export class Adapter {
     await this.obey('start',{trackId,homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain},3000);
     this.activeTrackId=trackId;this.activeVideoId=this.current.videoId;if(old&&old!==trackId)void this.persistentRelease(this.renderer,old);
    }else await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain},3000);
-   this.current.phase='PLAYING';this.homeSeenAt=ms();
+   this.current.phase='PLAYING';this.homeSeenAt=elapsed();
    trace('start-acked',{videoId:this.current.videoId,startHomeNs:args.startHomeNs});
    return {ok:true,scheduled:true,homeNs:args.startHomeNs};
   }
