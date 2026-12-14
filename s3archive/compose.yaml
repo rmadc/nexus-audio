@@ -21,11 +21,9 @@ services:
       GARAGE_DEFAULT_BUCKET: ${GARAGE_DEFAULT_BUCKET:?}
     volumes:
       - ./garage.toml:/etc/garage.toml:ro
-      # The index stays on a Linux volume; the songs go to a Windows drive.
+      # Both are Linux volumes on Docker Desktop's disk, which on INTEL is on D:.
       - garage-meta:/var/lib/garage/meta
-      - type: bind
-        source: ${S3ARCHIVE_DATA:?}
-        target: /var/lib/garage/data
+      - garage-data:/var/lib/garage/data
     healthcheck:
       test: ["CMD", "/garage", "status"]
       interval: 30s
@@ -35,3 +33,4 @@ services:
 
 volumes:
   garage-meta:
+  garage-data:
