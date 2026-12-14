@@ -5,13 +5,13 @@ import os from 'node:os';
 import path from 'node:path';
 import {Readable} from 'node:stream';
 import {openStore} from '../store.mjs';
-import {createArchive} from '../archive.mjs';
+import {createS3Archive} from '../s3archive.mjs';
 import {createCacheManager} from '../cache-manager.mjs';
 
 const ids=['aaaaaaaaaaa','bbbbbbbbbbb','ccccccccccc'];
 const DAY=86400000;
 function fixture(){
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-archive-'));const db=openStore(dir);
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'nexus-s3archive-'));const db=openStore(dir);
  return {dir,db,audio:path.join(dir,'audio'),close(){db.close();fs.rmSync(dir,{recursive:true,force:true});}};
 }
 function add(f,id,content,daysAgo){
@@ -37,7 +37,7 @@ test('each archive keeps the freshest songs up to its own limit, without re-uplo
  const f=fixture();try{
   add(f,ids[0],'aaaa',30);add(f,ids[1],'bbbb',20);add(f,ids[2],'cccc',10);
   const small=memoryBucket(),large=memoryBucket();
-  const a=createArchive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'small',bucket:small,limit:8},{name:'large',bucket:large,limit:100}]});
+  const a=createS3Archive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'small',bucket:small,limit:8},{name:'large',bucket:large,limit:100}]});
   await a.sync();
   assert.deepEqual(audioKeys(small),[key(ids[1]),key(ids[2])]);
   assert.deepEqual(audioKeys(large),ids.map(key));
@@ -51,7 +51,7 @@ test('each archive keeps the freshest songs up to its own limit, without re-uplo
 test('a song gone from the store stays in an archive that has room for it',async()=>{
  const f=fixture();try{
   add(f,ids[0],'aaaa',1);const bucket=memoryBucket();
-  const a=createArchive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'intel',bucket,limit:100}]});
+  const a=createS3Archive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'intel',bucket,limit:100}]});
   await a.sync();fs.unlinkSync(path.join(f.audio,ids[0]+'.webm'));await a.sync();
   assert.deepEqual(audioKeys(bucket),[key(ids[0])]);
  }finally{f.close();}
@@ -60,21 +60,21 @@ test('a song gone from the store stays in an archive that has room for it',async
 test('an archive that is away does not stop the others and catches up',async()=>{
  const f=fixture();try{
   add(f,ids[0],'aaaa',1);const away=memoryBucket(),awake=memoryBucket(),logs=[];away.down=true;
-  const a=createArchive({db:f.db,dataDir:f.dir,log:x=>logs.push(x),targets:[{name:'intel',bucket:away,limit:100},{name:'thinkpad',bucket:awake,limit:100}]});
+  const a=createS3Archive({db:f.db,dataDir:f.dir,log:x=>logs.push(x),targets:[{name:'intel',bucket:away,limit:100},{name:'thinkpad',bucket:awake,limit:100}]});
   await a.sync();await a.sync();
   assert.deepEqual(audioKeys(awake),[key(ids[0])]);
   assert.equal(logs.filter(x=>x.includes('intel failed')).length,1);
   assert.equal((await a.restore(ids[0]+'.webm')).name,'thinkpad');
   away.down=false;await a.sync();
   assert.deepEqual(audioKeys(away),[key(ids[0])]);
-  assert.ok(logs.includes('archive intel is back'));
+  assert.ok(logs.includes('s3archive intel is back'));
  }finally{f.close();}
 });
 
 test('the database is copied by date, seven are kept, and an empty store writes none',async()=>{
  const f=fixture();try{
   const bucket=memoryBucket();let day=Date.parse('2026-01-01T12:00:00Z');
-  const a=createArchive({db:f.db,dataDir:f.dir,log:()=>{},now:()=>day,targets:[{name:'intel',bucket,limit:100}]});
+  const a=createS3Archive({db:f.db,dataDir:f.dir,log:()=>{},now:()=>day,targets:[{name:'intel',bucket,limit:100}]});
   await a.sync();assert.equal(bucket.objects.size,0);
   add(f,ids[0],'aaaa',1);
   for(let i=0;i<9;i++){await a.sync();day+=DAY;}
@@ -87,7 +87,7 @@ test('the database is copied by date, seven are kept, and an empty store writes 
 test('the store takes an evicted song from the archive instead of YouTube',async()=>{
  const f=fixture();try{
   add(f,ids[0],'aaaa',1);const bucket=memoryBucket(),logs=[],asked=[];
-  const a=createArchive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'intel',bucket,limit:100}]});
+  const a=createS3Archive({db:f.db,dataDir:f.dir,log:()=>{},targets:[{name:'intel',bucket,limit:100}]});
   await a.sync();fs.unlinkSync(path.join(f.audio,ids[0]+'.webm'));
   const manager=createCacheManager({db:f.db,dataDir:f.dir,limit:100,log:x=>logs.push(x),restore:a.restore,
    getMetadata:async id=>{asked.push(id);throw Error('offline');}});

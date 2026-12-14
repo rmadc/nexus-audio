@@ -42,14 +42,14 @@ export function createBucket({endpoint,region,bucket,accessKeyId,secretAccessKey
  };
 }
 
-// ARCHIVE_NAMES lists the archives, for example "intel,thinkpad". Each has its
-// own ARCHIVE_<NAME>_ENDPOINT, _BUCKET, _REGION and _LIMIT_GB, and may have its
+// S3ARCHIVE_NAMES lists the archives, for example "intel,thinkpad". Each has its
+// own S3ARCHIVE_<NAME>_ENDPOINT, _BUCKET, _REGION and _LIMIT_GB, and may have its
 // own keys. Otherwise the standard AWS variables apply.
-export function archiveTargets(env=process.env){
- return (env.ARCHIVE_NAMES||'').split(',').map(x=>x.trim()).filter(Boolean).map(name=>{
-  const get=key=>env[`ARCHIVE_${name.toUpperCase()}_${key}`];
+export function s3ArchiveTargets(env=process.env){
+ return (env.S3ARCHIVE_NAMES||'').split(',').map(x=>x.trim()).filter(Boolean).map(name=>{
+  const get=key=>env[`S3ARCHIVE_${name.toUpperCase()}_${key}`];
   const bucket=get('BUCKET'),limit=Number(get('LIMIT_GB'))*1024**3;
-  if(!bucket||!(limit>0))throw Error(`Archive ${name} needs BUCKET and LIMIT_GB`);
+  if(!bucket||!(limit>0))throw Error(`S3 archive ${name} needs BUCKET and LIMIT_GB`);
   return {name,limit,bucket:createBucket({bucket,
    endpoint:get('ENDPOINT'),region:get('REGION')||env.AWS_REGION||'garage',
    accessKeyId:get('ACCESS_KEY_ID')||env.AWS_ACCESS_KEY_ID,

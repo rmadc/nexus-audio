@@ -44,7 +44,7 @@ services:
     # Where the S3 archives are, and their keys. Kept on the host, never committed.
     # Without the file the store has no archive.
     env_file:
-      - path: ${HOME}/nexus-audio/store-archive.env
+      - path: ${HOME}/nexus-audio/store-s3archive.env
         required: false
     ports: ["32130:32130"]
     restart: unless-stopped

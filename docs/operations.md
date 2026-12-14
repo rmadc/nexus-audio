@@ -373,21 +373,21 @@ Failures leave playback to the existing YouTube fallback.
 
 ### Archive on INTEL
 
-A Garage node (`dxflrs/garage`, Compose project `nexus-archive`) keeps the
-store's songs and dated database copies, songs in `D:\NexusArchive\data`. It
+A Garage node (`dxflrs/garage`, Compose project `nexus-s3archive`) keeps the
+store's songs and dated database copies, songs in `D:\NexusS3Archive\data`. It
 runs only while INTEL is awake with Docker Desktop started; the store catches up
 afterwards. Install it from committed code, then restart the store:
 
 ```powershell
-pwsh scripts/deploy-archive.ps1 -StoreTarget octoprint
+pwsh scripts/deploy-s3archive.ps1 -StoreTarget octoprint
 ```
 
 ```powershell
 pwsh scripts/deploy.ps1 -Service song-store -Target octoprint
 ```
 
-Its keys are in `.home-state/archive/` in this repository and in
-`~/nexus-audio/store-archive.env` on octopi. Traffic is plain HTTP on the LAN,
+Its keys are in `.home-state/s3archive/` in this repository and in
+`~/nexus-audio/store-s3archive.env` on octopi. Traffic is plain HTTP on the LAN,
 and the port is open to the whole LAN. Losing the octopi volume loses no
 archived song; restoring the database means copying the newest
 `catalog/library-<date>.sqlite` back, which has not been rehearsed.

@@ -1,6 +1,6 @@
 # One Garage node holding the song store's S3 archive on a speaker PC.
-# Installed by scripts/deploy-archive.ps1, which supplies every variable.
-name: nexus-archive
+# Installed by scripts/deploy-s3archive.ps1, which supplies every variable.
+name: nexus-s3archive
 
 services:
   garage:
@@ -24,7 +24,7 @@ services:
       # The index stays on a Linux volume; the songs go to a Windows drive.
       - garage-meta:/var/lib/garage/meta
       - type: bind
-        source: ${ARCHIVE_DATA:?}
+        source: ${S3ARCHIVE_DATA:?}
         target: /var/lib/garage/data
     healthcheck:
       test: ["CMD", "/garage", "status"]
