@@ -37,9 +37,10 @@ Detailed earlier plans, ALSA tests and cache research are in the
   send audio. The historical roadmap records prior research.
 - **Windowed audio in the renderer (to do, before a 512 MB Raspberry Pi
   speaker):** today the whole decoded song stays in memory, about 23 MB per
-  minute, so a one-hour mix needs about 1.4 GB. Keep a window instead, set per
-  speaker: about 5 minutes each side on a PC, with 5 minutes of the next song;
-  about 1 minute ahead, 30 seconds behind and 30 seconds of the next on a Pi.
+  minute, so a one-hour mix needs about 1.4 GB. Keep a window instead, with one
+  setting for all speakers, changed on the dashboard, in minutes: current song
+  behind (default 1) and ahead (default 5), and next song preloaded (default 1).
+  That is about 161 MB, so it must suit the smallest speaker.
   Songs shorter than the window behave as now. Longer ones need a new source for
   duration and end of song, a new fetch for seeks outside the window, and a test
   of a download that stalls while the window is full.
