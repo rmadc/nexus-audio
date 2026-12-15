@@ -20,7 +20,7 @@ import {createSpeakerWait} from './speaker-wait.mjs';
 import {createSpeakerState} from './speaker-state.mjs';
 import {waitForStore} from './store-wait.mjs';
 import {pickSong} from './pick-song.mjs';
-import {speakerLevel,scaleFromOffset} from './volume.mjs';
+import {speakerLevel} from './volume.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 const speakers=createSpeakerState();
@@ -60,14 +60,12 @@ function validate(body){
   return {clients:body.clients.map(c=>{
     if(!validId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
     ids.add(c.id);
-    // A page loaded before an update would have its changes silently ignored.
-    if('volumeDb' in c||('volumeOffset' in c&&'volumeScale' in c))throw Error('This page is out of date. Reload it (Ctrl+F5) and try again.');
-    // Percent of the phone's volume.
-    const volumeScale=c.volumeScale===undefined?scaleFromOffset(c.volumeOffset):c.volumeScale;
+    // This speaker's factor: its percentage of the phone's volume.
+    const volumeScale=c.volumeScale===undefined?100:c.volumeScale;
     const muted=c.muted===undefined?false:c.muted;
     const balance=c.balance===undefined?50:c.balance;
     if(!Number.isInteger(balance)||balance<0||balance>100)throw Error('Invalid balance (0 to 100)');
-    if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>200||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 200)');
+    if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>100||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 100)');
     return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted,balance};
   })};
 }
@@ -319,7 +317,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,reference:referenceId,measurements};
 }
-function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId&&runningGroup?.epoch===playback.epoch?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId&&runningGroup?.epoch===playback.epoch?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;

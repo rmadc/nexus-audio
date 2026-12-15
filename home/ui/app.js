@@ -91,8 +91,9 @@ function setClientField(id, field, value){
 }
 function renderClients(data){
  if(data.revision===revision)return;
- revision=data.revision;current=data.clients||[];const volumes=data.volumes||{};
- $('client-count').textContent=`${current.filter(c=>c.selected).length}/${current.length} on`;
+ revision=data.revision;current=data.clients||[];
+ const phone=data.playback?.volume?.level;
+ $('client-count').textContent=`${Number.isFinite(phone)?`Phone ${phone} % · `:''}${current.filter(c=>c.selected).length}/${current.length} on`;
  const root=$('clients');root.replaceChildren();
  for(const c of current){
   const row=document.createElement('div');row.className='client';
@@ -124,24 +125,8 @@ function renderClients(data){
    const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
    group.append(minus,input,plus,suffix);return group;
   };
-  const gain=makeControl('volumeScale',c.volumeScale??100,VOLUME_STEP,0,200,'%');
-  // The box shows the volume the speaker gets: this speaker's percentage of the
-  // phone's volume, at most 100. At a phone volume of 0 it shows the percentage.
-  const level=volumes[c.id],master=Number(data.playback?.volume?.level);
-  if(Number.isFinite(level)&&master>0){
-   const [oldMinus,oldInput,oldPlus]=gain.children,scale=c.volumeScale??100;
-   const box=oldInput.cloneNode();box.value=String(level);box.min='0';box.max='100';
-   box.setAttribute('aria-label',`${c.id} volume in percent`);oldInput.replaceWith(box);
-   gain.title=`${c.id} volume ${level} % · ${scale} % of the phone's ${master} %${c.muted?' · muted':''}`;
-   // Every change starts from the volume shown, so no press is ever without effect.
-   const set=wanted=>{
-    if(!Number.isFinite(wanted)){box.value=String(level);return;}
-    setClientField(c.id,'volumeScale',Math.min(200,Math.round(Math.max(0,Math.min(100,Math.round(wanted)))*100/master)));
-   };
-   oldMinus.onclick=()=>set(level-VOLUME_STEP);oldPlus.onclick=()=>set(level+VOLUME_STEP);
-   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100||scale>=200;
-   box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
-  }
+  // The box is this speaker's factor: its share of the phone's volume.
+  const gain=makeControl('volumeScale',c.volumeScale,VOLUME_STEP,0,100,'%');
   const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
   const balance=makeControl('balance',c.balance??50,BALANCE_STEP,0,100,'%');
   const details=document.createElement('div');details.className='client-extra-controls';details.hidden=!expandedClients.has(c.id);

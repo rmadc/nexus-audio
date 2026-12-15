@@ -260,7 +260,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
 | `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
 | `home/loudness.mjs` | The gain for each song, from YouTube's loudness value in the song store |
-| `home/volume.mjs` | Each speaker's volume as a percentage of the phone's |
+| `home/volume.mjs` | Each speaker's volume: the phone's volume times the speaker's factor, 0 to 100 % |
 | `home/pick-song.mjs` | Plays a song chosen on the dashboard and keeps the phone's queue going after it |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
