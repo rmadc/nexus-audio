@@ -431,7 +431,7 @@ function songRow(song,mark){
  if(song.sticky){const pin=document.createElement('span');pin.className='store-mark';pin.textContent='Sticky';title.prepend(pin);}
  if(mark){const badge=document.createElement('span');badge.className='store-mark';badge.textContent=mark;title.prepend(badge);}
  const detail=document.createElement('span');detail.className='subtle';
- detail.textContent=[song.artist,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
+ detail.textContent=[song.artist,`gain ${Number.isFinite(song.gainDb)?`${song.gainDb>0?'+':''}${Number(song.gainDb.toFixed(1))} dB`:'–'}`,storeSize(song.sizeBytes),`${song.plays} ${song.plays===1?'play':'plays'}`,song.lastPlayedAt?`played ${songAge(song.lastPlayedAt)}`:`added ${songAge(song.addedAt)}`].filter(Boolean).join(' · ');
  text.append(title,detail);play.append(art,text);row.append(play);return row;
 }
 function songActions(song){

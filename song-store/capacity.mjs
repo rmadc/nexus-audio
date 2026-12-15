@@ -10,12 +10,12 @@ export function storeStats(db,audioDir,limit=LIMIT_BYTES){
 // The stored songs for the dashboard, most recently played first. A song that was
 // never played is placed by the time it was added.
 export function storeSongs(db,audioDir){
- return db.prepare(`SELECT s.video_id,s.title,s.artist,s.artwork_url,s.duration,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,
+ return db.prepare(`SELECT s.video_id,s.title,s.artist,s.artwork_url,s.duration,s.filename,s.added_at,l.loudness_db,COALESCE(pref.sticky,0) AS sticky,
  COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
- FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id
+ FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id LEFT JOIN loudness l ON l.video_id=s.video_id GROUP BY s.video_id
  ORDER BY COALESCE(MAX(p.played_at),s.added_at) DESC,s.video_id`).all().flatMap(row=>{
   let size;try{size=fs.statSync(path.join(audioDir,row.filename)).size;}catch(e){if(e.code==='ENOENT')return [];throw e;}
-  return [{videoId:row.video_id,title:row.title,artist:row.artist,artworkUrl:row.artwork_url,duration:row.duration,sizeBytes:size,addedAt:row.added_at,plays:row.plays,lastPlayedAt:row.last_played,sticky:!!row.sticky}];
+  return [{videoId:row.video_id,title:row.title,artist:row.artist,artworkUrl:row.artwork_url,duration:row.duration,sizeBytes:size,addedAt:row.added_at,plays:row.plays,lastPlayedAt:row.last_played,loudnessDb:row.loudness_db,sticky:!!row.sticky}];
  });
 }
 export function lockWriter(dir){
