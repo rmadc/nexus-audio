@@ -231,3 +231,5 @@ body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
 .track-detail{grid-template-rows:auto auto auto 1fr}.track-detail #song-gain{grid-column:1/-1;grid-row:3;font-size:12px}.track-detail #song-gain:empty{display:none}.track-detail #track-store{grid-row:4}.track-detail #status{grid-row:4}
 .client.is-off>*{opacity:.45}
 .client-master .client-toggle{display:grid;place-items:center;cursor:default;pointer-events:none}
+.client.client-master{border:2px solid #159380;border-radius:12px;background:#dff1ee;padding:8px 10px;margin:2px 0 8px;box-shadow:inset 0 0 0 1px #ffffff90}
+.client-master .client-toggle{background:#159380;border-color:#0d6b5c;color:#fff;letter-spacing:.08em}
