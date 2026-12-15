@@ -74,7 +74,7 @@ document.addEventListener('selectionchange',()=>{
 });
 
 const DELAY_STEP_MS=10;
-const VOLUME_STEP=3; // the phone's own step, in percentage points
+const VOLUME_STEP=5;
 const BALANCE_STEP=5;
 const expandedClients=new Set();
 let saveChain=Promise.resolve();

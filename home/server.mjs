@@ -399,7 +399,14 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
     if(playback.paused)return true;
     return (await restartAt(playback.position))==='started';
   }
-  async doSetVolume(volume){playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
+  async doSetVolume(volume){
+    // The phone's slider runs 0 to 100, so this should never happen. speakerLevel still clamps what is sent.
+    const level=volume?.level;
+    if(!Number.isFinite(level)||level<0||level>100){
+      const text=`DEFCON 1: the phone sent volume ${JSON.stringify(volume)}, outside 0 to 100. Speakers are clamped to 0 to 100.`;
+      console.error(text);eventLog.add('HOME',text,'error');
+    }
+    playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
   async doGetPosition(){return this.pendingSong()?.position??currentPosition();}
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
   async doGetVolume(){return playback.volume;}
