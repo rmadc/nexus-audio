@@ -676,6 +676,16 @@ const server=http.createServer(async(req,res)=>{
     else if(lengthArrived||now-(playback.lastSenderPositionAt||0)>=10000){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
     json(res,200,{ok:true});return;
   }
+  if(req.method==='PUT'&&req.url==='/api/volume'){
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    // The dashboard's master volume and mute: the library tells the phone, so its slider follows.
+    const incoming=await body(req);
+    const level=incoming.level===undefined?playback.volume.level:incoming.level;
+    const muted=incoming.muted===undefined?playback.volume.muted:incoming.muted;
+    if(!Number.isInteger(level)||level<0||level>100||typeof muted!=='boolean')throw Error('Invalid master volume (0 to 100) or mute');
+    await homePlayer.setVolume({level,muted});
+    json(res,200,state());return;
+  }
   if(req.method==='PUT'&&req.url==='/api/clients'){
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
     const incoming=await body(req),next=validate(incoming);

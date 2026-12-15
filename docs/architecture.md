@@ -52,7 +52,7 @@ adding state, find the fact here; add a row when it is new.
 | Fact | Owner | Written by | Read by |
 |---|---|---|---|
 | Which speakers are selected, their delay, volume share, mute and balance | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
-| What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, speaker reports | Commands, dashboard, phone |
+| What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, dashboard master (`PUT /api/volume`), speaker reports | Commands, dashboard, phone |
 | Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
 | What a speaker's adapter is doing | `speaker-state.mjs` | `/status` polls | Joining |
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
@@ -294,7 +294,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | Playback state and start | `playback`, `currentPosition`, `state`, `emit`, `startPlayback`, `restartAt` |
 | Phone side (`yt-cast-receiver`) | `HomePlayer`, `HomePlaylistRequestHandler`, `receiver`, `pairing` |
 | Automatic next song | `naturalAdvance` |
-| HTTP routes, including speaker reports (`/api/observation`) and settings (`/api/clients`) | `server` |
+| HTTP routes, including speaker reports (`/api/observation`), settings (`/api/clients`) and the master volume (`/api/volume`) | `server` |
 | Bringing a missing speaker into the running song | `keepGroupComplete` |
 
 ### Shared renderer headers

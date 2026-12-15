@@ -229,3 +229,5 @@ body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
 
 .speakers-card{padding-top:9px;padding-bottom:7px}.speakers-card .heading{margin-bottom:5px}.speakers-card #message{margin:6px 0 0}.speakers-card #message:empty{display:none}
 .track-detail{grid-template-rows:auto auto auto 1fr}.track-detail #song-gain{grid-column:1/-1;grid-row:3;font-size:12px}.track-detail #song-gain:empty{display:none}.track-detail #track-store{grid-row:4}.track-detail #status{grid-row:4}
+.client.is-off>*{opacity:.45}
+.client-master .client-toggle{display:grid;place-items:center;cursor:default;pointer-events:none}
