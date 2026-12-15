@@ -14,7 +14,7 @@ import {createUnplayableSkipper} from './skip-unplayable.mjs';
 import {pauseWhileStarting} from './pause-while-starting.mjs';
 import {keepQueue} from './keep-queue.mjs';
 import {createNativeGroup} from './home-native-group.mjs';
-import {createSongGains} from './loudness.mjs';
+import {createSongGains,gainFor} from './loudness.mjs';
 import {readClockNs} from './clock-time.mjs';
 import {createSpeakerWait} from './speaker-wait.mjs';
 import {createSpeakerState} from './speaker-state.mjs';
@@ -319,7 +319,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,reference:referenceId,measurements};
 }
-function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition()},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId&&runningGroup?.epoch===playback.epoch?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -575,7 +575,7 @@ const server=http.createServer(async(req,res)=>{
     try{
       const reply=await fetch(new URL('/songs',process.env.NEXUS_STORE_URL),{signal:AbortSignal.timeout(2000)});
       if(!reply.ok)throw Error(`HTTP ${reply.status}`);
-      json(res,200,{songs:await reply.json(),current:playback.videoId,paused:playback.paused,next:nextVideoId()??null});
+      json(res,200,{songs:(await reply.json()).map(song=>({...song,gainDb:gainFor(song.loudnessDb)})),current:playback.videoId,paused:playback.paused,next:nextVideoId()??null});
     }catch(e){json(res,502,{error:e.message});}
     return;
   }
