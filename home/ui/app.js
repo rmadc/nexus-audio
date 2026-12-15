@@ -2,7 +2,7 @@
 const $=id=>document.getElementById(id);
 let current=null,revision=-1;
 async function save(clients){
- try{const r=await fetch('/api/clients',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({clients})});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='Saved';render(data);}
+ try{const r=await fetch('/api/clients',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({clients})});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='';render(data);}
  catch(e){$('message').textContent=e.message;}
 }
 // Maintain stable text nodes, and freeze their updates while the user selects diagnostics.
@@ -190,6 +190,7 @@ function renderTrackInfo(playback){
  if(titleNode.textContent!==title)titleNode.textContent=title;
  titleNode.title=id||'';
  const artistNode=$('artist');if(artistNode && artistNode.textContent!==artist)artistNode.textContent=artist;
+ const songGain=playback?.gainDb;$('song-gain').textContent=Number.isFinite(songGain)?`Song gain: ${songGain>0?'+':''}${Number(songGain.toFixed(1))} dB`:'';
  const stored=storedSongs.get(id);$('track-store').textContent=stored?[storeSize(stored.sizeBytes),`${stored.plays} ${stored.plays===1?'play':'plays'}`,stored.lastPlayedAt?`played ${songAge(stored.lastPlayedAt)}`:`added ${songAge(stored.addedAt)}`].join(' · '):'';
 }
 let homeStart=null;
