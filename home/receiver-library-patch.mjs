@@ -40,3 +40,37 @@ export function patchReceiverCommands(source) {
  }
  return source;
 }
+
+// Since December 2026 YouTube refuses a screen id that has no secret. Ported by
+// hand from yt-cast-receiver PR #12 (unmerged); drop it when a release has it.
+const PRIVATE=name=>`__classPrivateFieldGet(this, ${name}, "f")`;
+const SCREEN=PRIVATE('_Session_screen'),BIND=PRIVATE('_Session_bindParams');
+const screenSecretPatches={
+ 'Session.js':[
+  // An id stored without a secret is useless, so a new one is generated.
+  [`if (storedMdxContext?.screenId) {\n                ${SCREEN}.id = storedMdxContext.screenId;`,
+   `if (storedMdxContext?.screenId && storedMdxContext.screenIdSecret) {\n                ${SCREEN}.id = storedMdxContext.screenId;\n                ${SCREEN}.secret = ${BIND}.screenIdSecret = storedMdxContext.screenIdSecret;`],
+  ['const url = URLS.GENERATE_SCREEN_ID;','const url = `${URLS.GENERATE_SCREEN_ID}?enable_screen_id_secret_generation=true`;'],
+  ['const screenId = await response.text();',
+   `const text = (await response.text()).trim();\n        const { screenId, screenIdSecret } = text.startsWith('{') ? JSON.parse(text) : { screenId: text };\n        if (!screenId) {\n            throw Error('No screen id in the response');\n        }\n        ${SCREEN}.secret = ${BIND}.screenIdSecret = screenIdSecret;`],
+  [`'screen_name': ${SCREEN}.name,\n            'device_id': ${BIND}.id\n`,
+   `'screen_name': ${SCREEN}.name,\n            'device_id': ${BIND}.id,\n            ...(${SCREEN}.secret ? { screenIdSecret: ${SCREEN}.secret, enforce_screen_id_secret_validation: 'true' } : {})\n`],
+  [`screenId: ${SCREEN}.id\n    };`,`screenId: ${SCREEN}.id,\n        screenIdSecret: ${SCREEN}.secret\n    };`],
+ ],
+ 'BindParams.js':[
+  ['            t: this.t\n        };',
+   "            t: this.t,\n            ...(this.screenIdSecret ? { screenIdSecret: this.screenIdSecret, enforce_screen_id_secret_validation: 'true' } : {})\n        };"],
+ ],
+ 'PairingCodeRequestService.js':[
+  [`'device_id': ${PRIVATE('_PairingCodeRequestService_bindParams')}.id\n`,
+   `'device_id': ${PRIVATE('_PairingCodeRequestService_bindParams')}.id,\n        ...(${PRIVATE('_PairingCodeRequestService_screen')}.secret ? { screenIdSecret: ${PRIVATE('_PairingCodeRequestService_screen')}.secret, screenId: ${PRIVATE('_PairingCodeRequestService_screen')}.id, enforce_screen_id_secret_validation: 'true' } : {})\n`],
+ ],
+};
+
+export function patchReceiverScreenSecret(file,source){
+ for(const [before,after] of screenSecretPatches[file]){
+  if(source.split(before).length!==2)throw Error(`Unsupported yt-cast-receiver ${file}; refusing to build`);
+  source=source.replace(before,()=>after);
+ }
+ return source;
+}
