@@ -2,9 +2,9 @@
 # them: the number of commits up to the last one that changed those paths.
 # Deploy scripts and status.ps1 dot-source this file.
 $Components = [ordered]@{
-  'home'           = @('home', 'compose.yaml')
-  'song-store'     = @('song-store', 'compose.yaml')
-  'clock'          = @('clock', 'compose.yaml')
+  'home'           = @('home')
+  'song-store'     = @('song-store')
+  'clock'          = @('clock')
   'client-windows' = @('client/adapter', 'client/renderer', 'client/windows', 'client/client-config.json')
   'client-linux'   = @('client/adapter', 'client/renderer', 'client/linux', 'client/client-config.json')
 }

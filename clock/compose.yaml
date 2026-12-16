@@ -1,0 +1,17 @@
+# The clock service of the nexus-audio Compose project on the Linux host.
+# scripts/deploy.ps1 builds and restarts only this service.
+name: nexus-audio
+
+services:
+  clock:
+    build: .
+    image: nexus-clock:${NEXUS_COMMIT:-dev}
+    # Host networking: no NAT between the speakers and the clock (ADR 0002).
+    network_mode: host
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]

@@ -77,7 +77,7 @@ Write-Host 'Hashes verified on the host'
 
 # 4. Build. For HOME, give an empty volume the client list from the commit. An
 #    existing home-config.json holds dashboard settings and is left alone.
-$compose = "NEXUS_COMMIT=$commit docker compose"
+$compose = "NEXUS_COMMIT=$commit docker compose -f $Service/compose.yaml"
 ssh -o BatchMode=yes $Target "cd $remote && $compose build $Service"
 Assert-Success 'docker compose build'
 if ($Service -eq 'home') {
