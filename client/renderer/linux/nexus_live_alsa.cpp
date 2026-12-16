@@ -104,7 +104,7 @@ int render_persistent(const nexus::RendererArgs& a) {
                      << " underruns=" << underruns << " clockReady=" << valid << " songPhaseErrorMs=" << stats.phase_error_ms
                      << " songPeakErrorMs=" << stats.peak_error_ms << " gateMutes=" << stats.gate_mutes << "\n";detail.flush();
               adapter->send(playback->telemetry(submitted,valid,track->decoder->received_samples(),track->decoder->done(),
-                track->decoder->yt_exit(),track->decoder->ff_exit()),true);
+                track->decoder->yt_exit(),track->decoder->ff_exit(),session.current_id(),track->decoder->duration_ms()),true);
             }
           }
           next_log=std::chrono::steady_clock::now()+std::chrono::seconds(1);

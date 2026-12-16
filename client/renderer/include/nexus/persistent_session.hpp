@@ -21,7 +21,7 @@ template<class Decoder,class Link> class PersistentSession {
     switch(command.type){
      case Type::Load:
       if(!command.track_id||requested_.count(command.track_id)){reply(command,"duplicate track id");break;}
-      requested_.insert(command.track_id);loader_.load(command.track_id,command.source,command.position_ms);reply(command);break;
+      requested_.insert(command.track_id);loader_.load(command.track_id,command.source,command.position_ms,command.behind_ms,command.ahead_ms);reply(command);break;
      case Type::Release:
       if(command.track_id==current_id_){reply(command,"cannot release current track");break;}
       requested_.erase(command.track_id);tracks_.erase(command.track_id);notified_.erase(command.track_id);
@@ -36,6 +36,8 @@ template<class Decoder,class Link> class PersistentSession {
         playback_=std::make_unique<PipePlayback>(found->second->pcm,std::move(song),1.0,command.home_ns,command.position_ms,1.0);
       }else if(current_id_!=command.track_id)playback_->replace_song(found->second->pcm,command.home_ns,command.position_ms);
       else playback_->apply(command);
+      // A song loaded ahead of time holds less until it is the one playing.
+      if(command.ahead_ms)found->second->pcm.set_window(found->second->behind,static_cast<uint64_t>(command.ahead_ms)*48);
       playback_->set_song_gain_db(command.gain_db);current_id_=command.track_id;reply(command);break;
      }
      case Type::Hold:

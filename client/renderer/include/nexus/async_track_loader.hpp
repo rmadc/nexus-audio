@@ -26,7 +26,7 @@ template<class Decoder> class AsyncTrackLoader {
     StreamingPcm pcm;
     std::unique_ptr<Decoder> decoder;
     std::string source;
-    uint64_t wanted=0,start=0;
+    uint64_t wanted=0,start=0,behind=0;
     bool retried=false,delivered=false;
     std::chrono::steady_clock::time_point deadline;
   };
@@ -40,8 +40,8 @@ template<class Decoder> class AsyncTrackLoader {
   }
   // IDs must be unique until released. Source and start position are validated
   // by the control protocol before reaching this worker.
-  void load(uint64_t id,std::string source,int64_t position_ms){
-    enqueue({id,std::move(source),position_ms,false});
+  void load(uint64_t id,std::string source,int64_t position_ms,int64_t behind_ms=0,int64_t ahead_ms=0){
+    enqueue({id,std::move(source),position_ms,false,behind_ms,ahead_ms});
   }
   // Call only after no audio callback or pending result can use this track.
   void release(uint64_t id){enqueue({id,{},0,true});}
@@ -51,7 +51,7 @@ template<class Decoder> class AsyncTrackLoader {
     result=std::move(results_.front());results_.pop_front();return true;
   }
  private:
-  struct Request{uint64_t id;std::string source;int64_t position_ms;bool release;};
+  struct Request{uint64_t id;std::string source;int64_t position_ms;bool release;int64_t behind_ms=0,ahead_ms=0;};
   void enqueue(Request request){
     {std::lock_guard<std::mutex> lock(mutex_);requests_.push_back(std::move(request));}
     wake_.notify_one();
@@ -77,6 +77,8 @@ template<class Decoder> class AsyncTrackLoader {
         try{
           auto track=std::make_unique<Track>();track->source=std::move(request.source);
           track->start=static_cast<uint64_t>(request.position_ms)*48;track->wanted=track->start+48000;
+          track->pcm.set_window(static_cast<uint64_t>(request.behind_ms)*48,static_cast<uint64_t>(request.ahead_ms)*48);
+          track->behind=static_cast<uint64_t>(request.behind_ms)*48;track->pcm.set_playhead(track->start);
           track->deadline=std::chrono::steady_clock::now()+std::chrono::seconds(120);
           track->decoder=make_(track->pcm,track->source,true);
           if(!track->decoder)throw std::runtime_error("decoder did not start");

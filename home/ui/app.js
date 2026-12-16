@@ -205,6 +205,19 @@ function renderTrackInfo(playback){
  const stored=storedSongs.get(id);$('track-store').textContent=stored?[storeSize(stored.sizeBytes),`${stored.plays} ${stored.plays===1?'play':'plays'}`,stored.lastPlayedAt?`played ${songAge(stored.lastPlayedAt)}`:`added ${songAge(stored.addedAt)}`].join(' · '):'';
 }
 let homeStart=null;
+function renderWindow(window){
+ if(!window)return;
+ // Both songs at once, at 23 MB a minute.
+ $('window-text').textContent=`up to ${Math.round((window.behind+window.ahead+window.next)*23)} MB per speaker`;
+ for(const input of $('window-form').elements)if(document.activeElement!==input)input.value=window[input.name];
+}
+$('window-form').addEventListener('submit',event=>event.preventDefault());
+$('window-form').addEventListener('change',async()=>{
+ const form=$('window-form');if(!form.reportValidity())return;
+ const window=Object.fromEntries([...form.elements].map(input=>[input.name,Number(input.value)]));
+ try{const r=await fetch('/api/window',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(window)});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='';}
+ catch(e){$('message').textContent=e.message;}
+});
 function render(data){
  // HOME was restarted, perhaps with new dashboard code.
  if(data.started){if(homeStart&&data.started!==homeStart){location.reload();return;}homeStart=data.started;}
@@ -223,7 +236,7 @@ function render(data){
  }
  const group=data.groupHealth||{};
  $('group-health').textContent=group.ok?(group.phase||'Ready'):(group.failures?.length?`FAILED: ${group.failures.join('; ')}`:(group.phase||'Idle'));
- updateSyncStats(data);feedScope(data);renderClients(data);
+ updateSyncStats(data);feedScope(data);renderClients(data);renderWindow(data.audioWindow);
 }
 $('copy-code').onclick=async()=>{
  const code=$('code').textContent;

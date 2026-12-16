@@ -60,6 +60,7 @@ adding state, find the fact here; add a row when it is new.
 | The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
 | Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
 | The master volume across a restart | `.home-state/master-volume.json` | `doSetVolume` | HOME's start |
+| How much of a song speakers hold | `audioWindow`, saved in `.home-state/audio-window.json` | Dashboard, `PUT /api/window` | `apiClient`, dashboard |
 | Where the song was before a restart | `resume-point.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
 
 ## Rules
@@ -245,6 +246,23 @@ Each line on the pipes is one JSON object. Large times travel as strings.
 
 Code that behaves the same on both systems goes in the shared folders.
 
+## Audio window
+
+A speaker holds only part of a song: by default 1 minute behind where it plays,
+5 minutes ahead, and 1 minute of the next song. HOME owns the setting, the
+dashboard changes it, and each prepare, preload and start carries it. A change
+applies from the next song a speaker loads. The memory is about 23 MB per minute.
+
+The decoder stops reading when enough is ahead, so `yt-dlp` and FFmpeg wait on
+their pipes. A source that ends with an error is restarted at the frame reached,
+at most three times without progress. A position outside what is held loads the
+song again from there. Until the whole song is decoded, its length comes from
+the song store, or from `yt-dlp` for YouTube.
+
+On 2026-12-16 a store source and a YouTube source each sat idle for 7 minutes
+behind a full window on Windows and then played to the end. Longer pauses, the
+Linux speakers and audio on real speakers have not been checked.
+
 ## Code layout
 
 One row for each source file in `home/` and `client/renderer/include/nexus/`,
@@ -273,6 +291,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
 | `home/shutdown.mjs` | Stops the speakers and ends HOME without telling YouTube it is leaving |
 | `home/resume-point.mjs` | Saves the song position at shutdown, so the first Play after a restart resumes |
+| `home/audio-window.mjs` | Limits of the speakers' audio window, and what each speaker command says about it |
 | `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
 | `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
 | `home/player-state.mjs` | Selects the position for a queue entry pending playback |
@@ -315,7 +334,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `client/renderer/include/nexus/persistent_session.hpp` | Track switching and silence for the persistent output |
 | `client/renderer/include/nexus/store_source.hpp` | Identifies direct store reads and their YouTube fallback |
 | `client/renderer/include/nexus/async_track_loader.hpp` | Persistent-renderer track loading on an owning worker |
-| `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, and the cursor that follows the schedule by resampling, or mutes and jumps |
+| `client/renderer/include/nexus/continuous_song_renderer.hpp` | Decoded audio buffer, whole or a window around the playhead, and the cursor that follows the schedule by resampling, or mutes and jumps |
 | `client/renderer/include/nexus/live_clock.hpp` | Talks `NCLK1` to the clock server and says whether the result is usable |
 | `client/renderer/include/nexus/sync.hpp` | Clock math: estimates the offset and rate between local and clock server time, and converts to it |
 | `client/renderer/include/nexus/failure_log.hpp` | Failure file that survives a restart |

@@ -17,6 +17,9 @@ struct PipeCommand {
   Type type = Type::Invalid;
   uint64_t id = 0, track_id = 0;
   int64_t home_ns = -1, position_ms = 0;
+  // How much of the song to hold around the playhead. Ahead 0: all of it on a
+  // load, unchanged on a start.
+  int64_t behind_ms = 0, ahead_ms = 0;
   double gain = -1;
   double balance = 50;
   double gain_db = 0;  // the song's loudness correction, on start
@@ -50,6 +53,13 @@ inline bool pipe_integer(const std::string& text, int64_t& out) {
   return out >= 0;
 }
 
+// An optional length of time, at most 12 hours.
+inline bool pipe_span(const std::string& line, const std::string& key, int64_t& out) {
+  std::string text;
+  if (!pipe_field(line, key, text)) return true;
+  return pipe_integer(text, out) && out <= 43200000;
+}
+
 inline PipeCommand parse_pipe_command(const std::string& line) {
   PipeCommand command;
   std::string text, name;
@@ -78,6 +88,8 @@ inline PipeCommand parse_pipe_command(const std::string& line) {
         command.error = "invalid source";
       else if (!pipe_field(line, "positionMs", text) || !pipe_integer(text, position) || position > 43200000)
         command.error = "invalid positionMs";
+      else if (!pipe_span(line, "behindMs", command.behind_ms) || !pipe_span(line, "aheadMs", command.ahead_ms))
+        command.error = "invalid window";
       else {command.track_id = static_cast<uint64_t>(track);command.position_ms = position;command.type = PipeCommand::Type::Load;}
     }
   } else if (name == "hold") command.type = PipeCommand::Type::Hold;
@@ -111,6 +123,7 @@ inline PipeCommand parse_pipe_command(const std::string& line) {
     else {
       int64_t track = 0;
       if (pipe_field(line, "trackId", text) && (!pipe_integer(text, track) || track <= 0)) command.error = "invalid trackId";
+      else if (!pipe_span(line, "aheadMs", command.ahead_ms)) command.error = "invalid window";
       else {
         command.type = PipeCommand::Type::Start;
         command.home_ns = home;

@@ -31,6 +31,7 @@ const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,ar
   return readClockNs(host,Number(port||48790));
 },startLeadMs:0});
 import http from 'node:http';
+import {DEFAULT_WINDOW,parseWindow,windowArgs} from './audio-window.mjs';
 import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
 import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
 
@@ -201,6 +202,7 @@ function partial(action,phase,epoch,selected,done,away=[]){
 // them for long. A missed stop is retried (retryStop).
 function apiClient(c,action,args={}) {
   const started=Date.now();
+  args={...args,...windowArgs(audioWindow,action)};
   return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(action==='stop'?4000:30000)}).then(async r=>{
     speakerWait.answered(c.id,true);
     let x;try{x=await r.json();}catch{throw Error(`Invalid JSON response (HTTP ${r.status})`);}
@@ -322,7 +324,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,reference:referenceId,measurements};
 }
-function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,audioWindow,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -421,6 +423,9 @@ const logger=new DefaultLogger();logger.setLevel('warn');
 const resume=createResumePoint(new URL('resume-point.json',stateDir));
 const store=new Store();store.setLogger(logger);
 // The master volume survives a restart, or the phone would be told 100 %.
+let audioWindow=DEFAULT_WINDOW;
+try{const saved=await store.get('audio-window');if(saved)audioWindow=parseWindow(saved);}
+catch(e){eventLog.add('HOME',`Could not read the audio window: ${e.message}`,'warn');}
 const savedLevel=(await store.get('master-volume').catch(()=>null))?.level;
 if(Number.isInteger(savedLevel)&&savedLevel>=0&&savedLevel<=100)playback.volume={level:savedLevel,muted:false};
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
@@ -710,6 +715,14 @@ const server=http.createServer(async(req,res)=>{
     if(typeof paused!=='boolean')throw Error('Invalid pause value');
     await (paused?homePlayer.pause():homePlayer.resume());
     json(res,200,state());return;
+  }
+  if(req.method==='PUT'&&req.url==='/api/window'){
+    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    // Takes effect from the next song each speaker loads.
+    const next=parseWindow(await body(req));
+    await store.set('audio-window',next);audioWindow=next;
+    eventLog.add('HOME',`audio window: ${next.behind} min behind, ${next.ahead} ahead, ${next.next} of the next song`);
+    emit('window-changed');json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
     if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}

@@ -119,7 +119,7 @@ class PipePlayback {
 
   // One telemetry line for the adapter. The next one reports a new peak.
   std::string telemetry(uint64_t submitted_frames, bool clock_ready, uint64_t samples, bool stream_done,
-                        unsigned long yt_exit, unsigned long ff_exit) {
+                        unsigned long yt_exit, unsigned long ff_exit, uint64_t track_id = 0, int64_t duration_ms = 0) {
     const auto s = song_->stats();
     std::ostringstream m;
     m << std::fixed << std::setprecision(3)
@@ -132,7 +132,8 @@ class PipePlayback {
       << ",\"muted\":" << (s.muted ? "true" : "false")
       << ",\"muteReason\":\"" << s.mute_reason << "\",\"mutes\":" << s.gate_mutes << ",\"liveGain\":" << live_gain_
       << ",\"appliedGain\":" << applied_gain_
-      << ",\"traceMute\":" << trace_mute_ << ",\"trace\":\"" << trace_ << "\"}";
+      << ",\"trackId\":" << track_id << ",\"durationMs\":" << duration_ms << ",\"bufferStart\":" << stream_->base()
+      << ",\"traceMute\":" << trace_mute_ << ",\"trace\":\"" << trace_ << "\"" << "}";
     song_->reset_peak();
     return m.str();
   }

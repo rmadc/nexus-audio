@@ -42,6 +42,15 @@
   <summary><span class="heading"><h2>Versions</h2><span id="versions-text" class="subtle"></span></span></summary>
   <ul id="versions-list" class="versions-list"></ul>
 </details>
+<details class="card store-card" id="window">
+  <summary><span class="heading"><h2>Speaker memory</h2><span id="window-text" class="subtle"></span></span></summary>
+  <p class="subtle">How much of a song each speaker holds. A change applies from the next song loaded.</p>
+  <form id="window-form" class="window-form">
+    <label>Behind · min <input type="number" name="behind" min="1" max="30" step="1" required></label>
+    <label>Ahead · min <input type="number" name="ahead" min="1" max="60" step="1" required></label>
+    <label>Next song · min <input type="number" name="next" min="1" max="60" step="1" required></label>
+  </form>
+</details>
 <section class="card sync-card" aria-labelledby="sync-title">
   <div class="heading"><h2 id="sync-title">Synchronization</h2><span id="group-health" class="status-pill">Waiting…</span></div>
   <div class="sync-head"><span class="subtle">Live software timing</span><button type="button" id="copy-sync-diagnostics" class="subtle-button">Copy diagnostics</button></div>

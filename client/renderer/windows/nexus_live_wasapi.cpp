@@ -131,7 +131,7 @@ int render_persistent(const nexus::RendererArgs& a) {
               next=std::chrono::steady_clock::now();timing.log_format_ms=elapsed_ms(mark,next);mark=next;
               detail.flush();next=std::chrono::steady_clock::now();timing.log_flush_ms=elapsed_ms(mark,next);mark=next;
               adapter->send(playback->telemetry(submitted_before+submitted,valid,track->decoder->received_samples(),
-                track->decoder->done(),track->decoder->yt_exit(),track->decoder->ff_exit()),true);
+                track->decoder->done(),track->decoder->yt_exit(),track->decoder->ff_exit(),session.current_id(),track->decoder->duration_ms()),true);
               next=std::chrono::steady_clock::now();timing.telemetry_ms=elapsed_ms(mark,next);mark=next;
             }
           }

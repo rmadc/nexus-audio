@@ -85,6 +85,40 @@ static void store_reads_skip_yt_dlp() {
   CHECK(access((folder+"/unexpected-yt").c_str(),F_OK)!=0);
 }
 
+// A download that breaks off goes on from the frame it reached.
+static void resumes_a_broken_source() {
+  std::remove((folder + "/second").c_str());
+  script("yt-dlp", "if [ -e " + folder + "/second ]; then head -c 384000 /dev/zero; exit 0; fi\n"
+                   "touch " + folder + "/second\nhead -c 768000 /dev/zero\nexit 1");
+  script("ffmpeg", "printf '%s\\n' \"$@\" > " + folder + "/ff.args\nexec cat");
+  nexus::StreamingPcm pcm;
+  StreamDecoder decoder(pcm, "abcdefghijk");
+  CHECK(eventually([&] { return decoder.done(); }));
+  CHECK(decoder.received_samples() == 3 * 48000);
+  CHECK(text_of("ff.args").find("-ss\n2.000000\n") != std::string::npos);
+  CHECK(eventually([&] { return decoder.yt_exit() == 0 && decoder.ff_exit() == 0; }));
+}
+
+// With a window the source starts behind the start position, waits while enough
+// is decoded ahead, and goes on when the playhead moves.
+static void waits_while_the_window_is_full() {
+  script("yt-dlp", "while [ $# -gt 1 ]; do [ \"$1\" = --print-to-file ] && echo 3600 > \"$3\"; shift; done\n"
+                   "exec cat /dev/zero");
+  script("ffmpeg", "printf '%s\\n' \"$@\" > " + folder + "/ff.args\nexec cat");
+  nexus::StreamingPcm pcm;
+  pcm.set_window(10 * 48000, 5 * 48000);
+  pcm.set_playhead(100 * 48000);
+  StreamDecoder decoder(pcm, "abcdefghijk", true, folder + "/errors.log");
+  CHECK(eventually([&] { return pcm.size() >= 105 * 48000; }));
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK(pcm.size() < 106 * 48000);
+  CHECK(!decoder.done() && decoder.duration_ms() == 3600000);
+  CHECK(text_of("ff.args").find("-ss\n90.000000\n") != std::string::npos);
+  pcm.set_playhead(130 * 48000);
+  CHECK(eventually([&] { return pcm.size() >= 135 * 48000; }));
+  CHECK(pcm.base() >= 119 * 48000);
+}
+
 // Both stand-ins run on, and each has a child of its own.
 static void endless_scripts() {
   script("yt-dlp", "sleep 60 &\necho $! > " + folder + "/yt.grandchild\necho $$ > " + folder + "/yt.pid\nwait");
@@ -178,6 +212,8 @@ int main() {
   CHECK(setenv("PATH", (folder + ":" + shell_path).c_str(), 1) == 0);
   decodes_to_the_end();
   store_reads_skip_yt_dlp();
+  resumes_a_broken_source();
+  waits_while_the_window_is_full();
   reports_a_failure();
   stops_everything_it_started();
   programs_die_with_the_renderer();

@@ -1,8 +1,10 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <vector>
 #include <shared_mutex>
 #include <mutex>
@@ -10,27 +12,71 @@
 #include <string>
 
 namespace nexus {
-// Continuous, stereo-frame-indexed renderer. Clock observations steer its resampling
-// rate but never directly reposition an already running song.
+// The decoded audio of one song, addressed by frame from the song's start. With
+// a window set it holds only what is near the playhead: the decoder waits while
+// enough is decoded ahead, and what has fallen far enough behind is dropped.
+// One-second blocks, so nothing is ever copied or moved while the audio waits.
 class StreamingPcm {
  public:
-  void reset(){std::unique_lock<std::shared_mutex> lock(mutex_);pcm_.clear();finished_=false;}
-  void append(const float* input,size_t count){
-    if(!count)return;
-    std::unique_lock<std::shared_mutex> lock(mutex_);
-    // Room for ten minutes at once. A growing vector copies the whole song under
-    // this lock, which stalled a Raspberry Pi's audio for up to a second.
-    constexpr size_t reserved=48000*2*600;
-    if(pcm_.capacity()<reserved)pcm_.reserve(reserved);
-    pcm_.insert(pcm_.end(),input,input+count);
+  static constexpr size_t block_frames=48000,block_samples=block_frames*2;
+  // Forgets the audio and keeps the window and the playhead.
+  void reset(){std::unique_lock<std::shared_mutex> lock(mutex_);blocks_.clear();samples_=0;base_=0;finished_=false;}
+  // Frames kept behind the playhead and decoded ahead of it. Ahead 0: no window,
+  // the whole song is kept.
+  void set_window(uint64_t behind,uint64_t ahead){behind_=behind;ahead_=ahead;}
+  void set_playhead(uint64_t frame){playhead_=frame;}
+  // Where a decoder for this buffer starts. Call before the first append.
+  uint64_t begin(){
+    const uint64_t at=playhead_,behind=behind_;
+    const uint64_t first=ahead_&&at>behind?at-behind:0;
+    std::unique_lock<std::shared_mutex> lock(mutex_);base_=first;return first;
   }
-  size_t size() const {std::shared_lock<std::shared_mutex> lock(mutex_);return pcm_.size()/2;} // complete stereo frames
+  // The first frame still held.
+  uint64_t base() const {std::shared_lock<std::shared_mutex> lock(mutex_);return base_;}
+  // Asked by the decoder before it reads more. Drops what is behind the window.
+  bool wants_more(){
+    const uint64_t ahead=ahead_;
+    if(!ahead)return true;
+    const uint64_t at=playhead_,behind=behind_;
+    std::deque<std::vector<float>> dropped;  // freed after the lock
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    while(blocks_.size()>1&&base_+block_frames+behind<=at){
+      dropped.push_back(std::move(blocks_.front()));blocks_.pop_front();
+      base_+=block_frames;samples_-=block_samples;
+    }
+    return base_+samples_/2<at+ahead;
+  }
+  void append(const float* input,size_t count){
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    while(count){
+      if(blocks_.empty()||blocks_.back().size()==block_samples){blocks_.emplace_back();blocks_.back().reserve(block_samples);}
+      auto& block=blocks_.back();
+      const size_t part=std::min(count,block_samples-block.size());
+      block.insert(block.end(),input,input+part);
+      input+=part;count-=part;samples_+=part;
+    }
+  }
+  // Drops half a frame left by a source that broke off, before another resumes.
+  void drop_partial_frame(){
+    std::unique_lock<std::shared_mutex> lock(mutex_);
+    if(samples_%2){blocks_.back().pop_back();--samples_;}
+  }
+  // The frame after the last complete one decoded.
+  size_t size() const {std::shared_lock<std::shared_mutex> lock(mutex_);return static_cast<size_t>(base_)+samples_/2;}
   void finish(){std::unique_lock<std::shared_mutex> lock(mutex_);finished_=true;}
   bool finished() const {std::shared_lock<std::shared_mutex> lock(mutex_);return finished_;}
  private:
   friend class ContinuousSongRenderer;
+  // With the lock held, for a frame from base_ up to size().
+  float sample(size_t frame,size_t channel) const {
+    const size_t at=frame-static_cast<size_t>(base_);
+    return blocks_[at/block_frames][(at%block_frames)*2+channel];
+  }
   mutable std::shared_mutex mutex_;
-  std::vector<float> pcm_;
+  std::deque<std::vector<float>> blocks_;
+  size_t samples_=0;
+  uint64_t base_=0;
+  std::atomic<uint64_t> behind_{0},ahead_{0},playhead_{0};
   bool finished_=false;
 };
 
@@ -116,19 +162,21 @@ class ContinuousSongRenderer {
     // One shared lock per WASAPI block, not per sample. The decoder only
     // contends while appending, never does network I/O under this lock.
     const std::shared_lock<std::shared_mutex> stream_lock(stream_.mutex_);
-    const auto& samples=stream_.pcm_;
-    const size_t available_frames=samples.size()/2;
+    const size_t first_frame=static_cast<size_t>(stream_.base_);
+    const size_t available_frames=first_frame+stream_.samples_/2;
+    if(position_>0)stream_.playhead_=static_cast<uint64_t>(std::max(position_,offset_));
     for(size_t i=0;i<frames;++i){
       float left=0, right=0;
       envelope_=std::clamp(envelope_+(hold_frames_>0?-1.L:1.L)/480.L,0.L,1.L);
-      if(position_>=offset_ && position_<static_cast<long double>(available_frames)){
+      if(position_>=offset_ && position_>=static_cast<long double>(first_frame) && position_<static_cast<long double>(available_frames)){
         const size_t index=static_cast<size_t>(position_);
         const size_t next=std::min(index+1,available_frames-1);
         const long double frac=position_-static_cast<long double>(index);
         const long double fade=std::clamp((position_-offset_)/480.L,0.L,1.L);
         const auto channel=[&](size_t ch){
-          const float a=std::isfinite(samples[index*2+ch])?samples[index*2+ch]:0;
-          const float b=std::isfinite(samples[next*2+ch])?samples[next*2+ch]:a;
+          float a=stream_.sample(index,ch),b=stream_.sample(next,ch);
+          if(!std::isfinite(a))a=0;
+          if(!std::isfinite(b))b=a;
           return static_cast<float>((a+(b-a)*frac)*gain_*fade*envelope_);
         };
         left=channel(0);right=channel(1);

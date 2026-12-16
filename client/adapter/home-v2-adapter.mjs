@@ -58,6 +58,7 @@ export class Adapter {
   this.observationUrl=options.observationUrl||null;this.post=options.post||fetch;
   this.spawnRenderer=options.spawnRenderer||(args=>new RendererProcess(spawn(this.exe,[...args,...this.deviceArgs],{stdio:['pipe','pipe','pipe'],windowsHide:true,env:this.rendererEnvironment})));
   this.preparedAtMs=0;this.homeSeenAt=0;this.probed=null;this.cancelled=0;
+  this.durations=new Map(); // seconds, of songs the store knows
   this.trackSerial=0;this.activeTrackId=null;this.activeVideoId=null;this.preparedTrackId=null;this.warmTimer=null;this.expiring=null;
  }
  get capabilities(){return {...NATIVE_CAPABILITIES,output:this.platform.output};}
@@ -88,9 +89,15 @@ export class Adapter {
   if(!this.storeUrl)return videoId;
   try{const url=new URL(`/songs/${videoId}/audio`,this.storeUrl).href;
    const response=await fetch(url,{method:'HEAD',signal:AbortSignal.timeout(1000)});
-   if(response.ok){console.log(`Audio source: store (${videoId})`);return url.startsWith('http://')?`store:${url}`:url;}
+   if(response.ok){console.log(`Audio source: store (${videoId})`);await this.learnDuration(videoId);return url.startsWith('http://')?`store:${url}`:url;}
   }catch{}
   console.log(`Audio source: YouTube (${videoId})`);return videoId;
+ }
+ // A speaker that holds only part of a song cannot measure its length.
+ async learnDuration(videoId){
+  try{const response=await fetch(new URL(`/songs/${videoId}/metadata`,this.storeUrl),{signal:AbortSignal.timeout(1000)});
+   const {duration}=response.ok?await response.json():{};if(duration>0)this.durations.set(videoId,duration);
+  }catch{}
  }
  // The renderer opens its output as it would to play. That fails without an
  // audio device it may use.
@@ -164,20 +171,27 @@ export class Adapter {
   try{await renderer.send('gain',{value:this.gain,balance:this.current.balance},5000);}catch(error){renderer.kill();throw error;}
   return renderer;
  }
- async persistentLoad(renderer,videoId,positionMs){
+ async persistentLoad(renderer,videoId,positionMs,window){
   const trackId=++this.trackSerial;const t0=ms();const source=await this.sourceFor(videoId);
   trace('source',{videoId,trackId,from:source===videoId?'youtube':'store',ms:ms()-t0});
-  await renderer.send('load',{trackId,source,positionMs},5000);
+  await renderer.send('load',{trackId,source,positionMs,...window},5000);
   trace('load-sent',{videoId,trackId,ms:ms()-t0});return trackId;
  }
  async persistentRelease(renderer,trackId){
   if(!trackId||!renderer?.alive)return;
   try{await renderer.send('release',{trackId},2000);renderer.tracks.delete(trackId);}catch(error){this.keepFailure(`track release failed: ${error.message}`);}
  }
+ // Whether the playing song can start there without being loaded again. With a
+ // window, the speaker holds only the part around where it plays.
+ holds(renderer,positionMs,window){
+  if(!window)return true;
+  const t=renderer.telemetry,frame=positionMs*48;
+  return t?.trackId===this.activeTrackId&&frame>=t.bufferStart&&(t.streamDone?frame<t.samples:frame+48000<=t.samples);
+ }
  async persistentPrepare(args,positionMs){
   const cancelled=this.cancelled;const renderer=await this.ensurePersistent();
   if(cancelled!==this.cancelled)throw Error('Stopped during prepare');
-  if(this.activeVideoId===args.videoId&&this.activeTrackId&&['READY','PLAYING','PAUSED','IDLE'].includes(this.current.phase)){
+  if(this.activeVideoId===args.videoId&&this.activeTrackId&&['READY','PLAYING','PAUSED','IDLE'].includes(this.current.phase)&&this.holds(renderer,positionMs,args.window)){
    await this.obey('hold',{},2000);
    const old=this.preparedTrackId;if(old&&old!==this.activeTrackId)await this.persistentRelease(renderer,old);
    this.preparedTrackId=this.activeTrackId;
@@ -192,7 +206,7 @@ export class Adapter {
   else if(this.standby){const stale=this.standby;this.standby=null;await this.persistentRelease(renderer,stale.trackId);}
   const previous=this.preparedTrackId;this.preparedTrackId=null;
   if(previous&&previous!==this.activeTrackId&&previous!==loaded?.trackId)await this.persistentRelease(renderer,previous);
-  const trackId=loaded?.trackId||await this.persistentLoad(renderer,args.videoId,positionMs);
+  const trackId=loaded?.trackId||await this.persistentLoad(renderer,args.videoId,positionMs,args.window);
   this.preparedTrackId=trackId;
   if(cancelled!==this.cancelled){await this.persistentRelease(renderer,trackId);if(this.preparedTrackId===trackId)this.preparedTrackId=null;throw Error('Stopped during prepare');}
   try{
@@ -206,13 +220,13 @@ export class Adapter {
    if(this.preparedTrackId===trackId)this.preparedTrackId=null;this.current.phase='ERROR';this.current.error=error.message;this.scheduleWarmExpiry();throw error;}
   this.current.phase='READY';return {ok:true,ready:true,preloaded:!!loaded};
  }
- async persistentPreload(videoId){
+ async persistentPreload(videoId,window){
   if(videoId===this.current.videoId)return {ok:true,loading:false};
   if(this.standby?.videoId===videoId&&!this.renderer?.tracks.get(this.standby.trackId)?.error)return {ok:true,loading:false};
   const renderer=await this.ensurePersistent(),old=this.standby;this.standby=null;
   try{
    if(old)await this.persistentRelease(renderer,old.trackId);
-   const trackId=await this.persistentLoad(renderer,videoId,0);this.standby={videoId,trackId};return {ok:true,loading:true};
+   const trackId=await this.persistentLoad(renderer,videoId,0,window);this.standby={videoId,trackId};return {ok:true,loading:true};
   }finally{if(['IDLE','PAUSED'].includes(this.current.phase))this.scheduleWarmExpiry();}
  }
  rendererEnded(renderer,code){
@@ -259,7 +273,8 @@ export class Adapter {
   // The end is reported once, and only for a song that was downloaded and
   // decoded without errors: a cut-off download must not skip to the next song.
   if(this.endedStart===this.current.startHomeNs)return null;
-  const position=Math.max(0,t.cursorFrames/48000),duration=t.streamDone?t.samples/48000:0;
+  // Until the whole song is decoded, its length comes from where it was fetched.
+  const position=Math.max(0,t.cursorFrames/48000),duration=t.streamDone?t.samples/48000:t.durationMs/1000||this.durations.get(this.current.videoId)||0;
   const complete=this.observedPlaying&&t.streamDone&&t.ytExit===0&&t.ffExit===0&&duration>0;
   // Telemetry comes once a second and the audio has moved on since. A timer
   // reports the end when it happens instead of at the next look.
@@ -342,7 +357,7 @@ export class Adapter {
    // Silent until it is prepared and started. A stop leaves it: the receiver
    // stops the old song just before it asks for the new one.
    if(!/^[\w-]{11}$/.test(args.videoId||''))throw Error('Invalid videoId');
-   if(this.opt.persistent)return this.persistentPreload(args.videoId);
+   if(this.opt.persistent)return this.persistentPreload(args.videoId,args.window);
    if(args.videoId===this.current.videoId||(this.standby?.videoId===args.videoId&&this.standby.renderer.alive))return {ok:true,loading:false};
    const old=this.standby;this.standby=null;if(old)await old.renderer.quit();
    const source=await this.sourceFor(args.videoId);
@@ -361,7 +376,7 @@ export class Adapter {
    const gain=Number.isFinite(args.gainDb)&&Math.abs(args.gainDb)<=24?{gainDb:args.gainDb}:{};
    if(this.opt.persistent){
     const old=this.activeTrackId,trackId=this.preparedTrackId;
-    await this.obey('start',{trackId,homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain},3000);
+    await this.obey('start',{trackId,homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain,...args.window},3000);
     this.activeTrackId=trackId;this.activeVideoId=this.current.videoId;if(old&&old!==trackId)void this.persistentRelease(this.renderer,old);
    }else await this.obey('start',{homeNs:args.startHomeNs,positionMs:this.current.positionMs||0,...gain},3000);
    this.current.phase='PLAYING';this.homeSeenAt=elapsed();

@@ -235,3 +235,4 @@ body{background:#d9e0e8;color:#06111f}.card{border:1.5px solid #5a6b7e}
 .client-master .client-toggle{background:#159380;border-color:#0d6b5c;color:#fff;letter-spacing:.08em}
 .versions-list{list-style:none;margin:8px 0 0;padding:0}.versions-list li{display:flex;justify-content:space-between;gap:12px;padding:4px 0}.versions-list li.is-outdated{color:#a4480d;font-weight:700}
 .log-column.is-off{order:1;opacity:.45}
+.window-form{display:flex;flex-wrap:wrap;gap:12px 24px;margin-top:10px}.window-form label{display:flex;align-items:center;gap:8px;font:700 11px Consolas,monospace;color:#233643}.window-form input{width:5em;padding:6px 8px;border:1px solid #4c658b;border-radius:8px;background:#f2f6fb;font:inherit;font-size:13px}

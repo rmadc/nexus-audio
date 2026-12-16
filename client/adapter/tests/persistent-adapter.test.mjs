@@ -80,3 +80,20 @@ test('preflight uses the warm renderer device state without opening it again',as
   assert.equal(a.audioProbe().ok,true);a.renderer.deviceReady=false;assert.equal(a.audioProbe().ok,false);
  }finally{await r.clean();}
 });
+
+test('with a window, a position outside what is held loads the song again',async()=>{
+ const r=rig();try{const a=r.adapter,window={behindMs:60000,aheadMs:300000};
+  await a.command('prepare',{videoId:'abcdefghijk',epoch:1,position:0,window});await a.command('startAt',{...start(1),window:{aheadMs:300000}});
+  const child=r.children[0],loads=()=>child.commands.filter(x=>x.cmd==='load');
+  assert.deepEqual([loads()[0].behindMs,loads()[0].aheadMs],[60000,300000]);
+  assert.equal(child.commands.find(x=>x.cmd==='start').aheadMs,300000);
+  // Minutes 10 to 16 of the song are held.
+  child.say({type:'telemetry',trackId:1,bufferStart:600*48000,samples:960*48000,streamDone:false,submittedFrames:1});await pause(10);
+  assert.equal((await a.command('prepare',{videoId:'abcdefghijk',epoch:2,position:700,window})).reused,true);
+  for(const [epoch,position] of [[3,100],[4,2000]]){
+   assert.notEqual((await a.command('prepare',{videoId:'abcdefghijk',epoch,position,window})).reused,true);
+   assert.equal(loads().at(-1).positionMs,position*1000);
+   await a.command('startAt',{epoch,startHomeNs:'123456789',position});
+  }
+ }finally{await r.clean();}
+});

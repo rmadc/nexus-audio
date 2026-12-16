@@ -32,4 +32,31 @@ int main(){
  require(stream.finished(),"stream finished");
  require(stream.size()==21*48000,"all chunks appended");
  std::cout<<"Streaming renderer checks passed\n";
+ // A window: the decoder waits when enough is ahead, and old audio is dropped.
+ {
+  nexus::StreamingPcm window;window.set_window(48000,3*48000);
+  require(window.begin()==0,"window starts at the beginning");
+  std::vector<float> second(48000,0.25f);
+  int written=0;while(window.wants_more()&&written<60){append_mono(window,second.data(),second.size());++written;}
+  require(written==3,"stops when the window is full");
+  window.set_playhead(2*48000+100);
+  while(window.wants_more()&&written<60){append_mono(window,second.data(),second.size());++written;}
+  require(written==6&&window.base()==48000&&window.size()==6*48000,"moves with the playhead");
+  // A seek far ahead: decoding goes on and only the latest audio is kept.
+  window.set_playhead(20*48000);
+  while(window.wants_more()&&written<60){append_mono(window,second.data(),second.size());++written;}
+  require(written==23&&window.base()==19*48000,"catches up after a jump ahead");
+ }
+ // A window opened late in a song starts its source behind the start.
+ {
+  nexus::StreamingPcm late;late.set_window(60*48000,300*48000);late.set_playhead(600*48000);
+  require(late.begin()==540*48000&&late.base()==540*48000&&late.size()==540*48000,"source starts behind the start");
+  std::vector<float> minute(70*48000,0.5f);append_mono(late,minute.data(),minute.size());
+  nexus::ContinuousSongRenderer r(late,500000000000,1.0);r.set_start_position(600.0*48000);
+  float out[960]{};r.render(out,480,2,500000000000.0+20000000.0,true);r.render(out,480,2,500000000000.0+30000000.0,true);
+  require(out[950]>.45f&&out[950]<.51f,"plays across blocks at its position");
+  late.reset();require(late.size()==0&&late.begin()>=540*48000,"reset keeps the window");
+ }
+ // Without a window the whole song is kept.
+ {nexus::StreamingPcm whole;whole.set_playhead(600*48000);require(whole.begin()==0&&whole.wants_more(),"no window");}
 }

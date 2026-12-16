@@ -35,15 +35,6 @@ Detailed earlier plans, ALSA tests and cache research are in the
   speakers. Automatic current/next caching passed a live check; the 2 GiB
   eviction policy was tested with small fixtures, not a full real disk. Backups and playlist/likes integration are later work. HOME must not
   send audio. The historical roadmap records prior research.
-- **Windowed audio in the renderer (to do, before a 512 MB Raspberry Pi
-  speaker):** today the whole decoded song stays in memory, about 23 MB per
-  minute, so a one-hour mix needs about 1.4 GB. Keep a window instead, with one
-  setting for all speakers, changed on the dashboard, in minutes: current song
-  behind (default 1) and ahead (default 5), and next song preloaded (default 1).
-  That is about 161 MB, so it must suit the smallest speaker.
-  Songs shorter than the window behave as now. Longer ones need a new source for
-  duration and end of song, a new fetch for seeks outside the window, and a test
-  of a download that stalls while the window is full.
 - **Speaker management:** add, remove and re-address clients in the dashboard,
   validating a new URL against `/capabilities`; then consider discovery. Host
   names or DHCP reservations are alternatives to fixed IPs where supported.

@@ -16,6 +16,10 @@ int main() {
   require(nexus::parse_pipe_command(R"({"id":2,"cmd":"quit"})").type == Type::Quit, "quit");
   const auto load = nexus::parse_pipe_command(R"({"id":9,"cmd":"load","trackId":3,"source":"store:http://192.168.1.81:32130/songs/abcdefghijk/audio","positionMs":5})");
   require(load.type==Type::Load && load.track_id==3 && load.position_ms==5 && !load.source.empty(), "load carries a track source");
+  require(load.behind_ms==0 && load.ahead_ms==0, "no window unless asked");
+  const auto windowed=nexus::parse_pipe_command(R"({"id":9,"cmd":"load","trackId":3,"source":"abcdefghijk","positionMs":0,"behindMs":60000,"aheadMs":300000})");
+  require(windowed.type==Type::Load && windowed.behind_ms==60000 && windowed.ahead_ms==300000, "load carries a window");
+  require(nexus::parse_pipe_command(R"({"id":9,"cmd":"load","trackId":3,"source":"abcdefghijk","positionMs":0,"aheadMs":-1})").type==Type::Invalid, "bad window refused");
   const auto store=nexus::parse_store_source(load.source);
   require(store.url=="http://192.168.1.81:32130/songs/abcdefghijk/audio" && store.id=="abcdefghijk", "trusted store marker parsed");
   require(nexus::decoder_source(load.source,false)=="abcdefghijk", "failed store read retries YouTube ID");
