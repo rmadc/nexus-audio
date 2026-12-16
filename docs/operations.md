@@ -447,6 +447,6 @@ Reference failover and the real 1 GiB limit have not been tested on hardware. HO
 ## Dashboard over HTTPS
 
 `pwsh scripts/deploy.ps1 -Service https -Target octoprint` serves the dashboard at
-`https://192.168.1.81:32443`. A phone trusts it after installing the host's
+`https://192.168.1.81`. A phone trusts it after installing the host's
 `~/nexus-audio/https/ca.crt` as a CA certificate; Chrome can then install the
 dashboard as an app. The certificate lasts five years.
