@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {patchReceiverLibrary,patchReceiverCommands} from '../receiver-library-patch.mjs';
+import {patchReceiverLibrary,patchReceiverCommands,patchReceiverScreenSecret} from '../receiver-library-patch.mjs';
 
 test('rejects unknown library source',()=>{
  assert.throws(()=>patchReceiverLibrary('unexpected dependency version'),/refusing to build/);
@@ -75,4 +75,16 @@ test('a session started after a failed refresh sends again',async(t)=>{
  queue.push({run:async()=>sent.push('state'),cancel(){}});
  await new Promise(resolve=>setImmediate(resolve));
  assert.deepEqual(sent,['state']);
+});
+
+test('adds the screen id secret to the real library, after the other patches',async(t)=>{
+ let app;
+ try{app=new URL('./lib/app/',import.meta.resolve('yt-cast-receiver'));}catch{t.skip('pinned dependency is not installed');return;}
+ for(const file of ['Session.js','BindParams.js','PairingCodeRequestService.js']){
+  let source=await readFile(new URL(file,app),'utf8');
+  if(file==='Session.js')source=patchReceiverLibrary(source);
+  const patched=patchReceiverScreenSecret(file,source);
+  assert.match(patched,/screenIdSecret/);
+  assert.throws(()=>patchReceiverScreenSecret(file,patched),/refusing to build/);
+ }
 });
