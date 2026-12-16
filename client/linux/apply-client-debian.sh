@@ -1,17 +1,15 @@
 #!/bin/sh
 # Installs a release on a speaker without Nix (Raspberry Pi OS or Debian). It
-# uses the system's Node, FFmpeg and Python, and builds the renderer with CMake.
-# Needs: nodejs ffmpeg python3 cmake g++ libasound2-dev, and the nexus-adapter
-# service. Usage: sh apply-client-debian.sh [--rollback] [--skip-tests]
+# uses the system's Node, FFmpeg and Python, and the renderer CI built.
+# Needs: nodejs ffmpeg python3 libasound2, and the nexus-adapter service.
+# Usage: sh apply-client-debian.sh [--rollback]
 set -eu
 release=$(cd "$(dirname "$0")" && pwd)
 lab="${HOME:?}/nexus-client"
 rollback=
-checks=yes
 for arg in "$@"; do
   case $arg in
     --rollback) rollback=yes ;;
-    --skip-tests) checks= ;;
     *) echo "Unknown option: $arg" >&2; exit 2 ;;
   esac
 done
@@ -36,13 +34,6 @@ else
     old_id=$(field "$lab/client.json")
     [ "$old_id" = "$new_id" ] || fail "This machine is client $old_id, but the release is for $new_id"
   fi
-  # Build and test first. A failure leaves the installation alone. 32-bit ARM
-  # needs libatomic.
-  build="${release:?}/build"
-  cmake -S "$release/renderer" -B "$build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD_LIBRARIES=-latomic >/dev/null
-  cmake --build "$build" -j 1
-  if [ -n "$checks" ]; then (cd "$build" && ctest --output-on-failure); fi
-  [ -x "$build/nexus-live-alsa" ] || fail 'The renderer was not built (is libasound2-dev installed?)'
 
   mkdir -p "$lab/tools" "$lab/logs" "$lab/bin"
   save="$lab/nexus-backups/$(date +%Y%m%d-%H%M%S%N)"
@@ -56,7 +47,7 @@ else
     cp "$release/$name" "$lab/$name"
     cmp -s "$release/$name" "$lab/$name" || fail "Copy does not match: $name"
   done
-  install -m 755 "$build/nexus-live-alsa" "$lab/bin/nexus-live-alsa"
+  install -m 755 "$release/nexus-live-alsa" "$lab/bin/nexus-live-alsa"
   sum=$(sha256sum "$release/yt-dlp" | cut -d ' ' -f 1)
   folder="yt-dlp-$(printf %s "$sum" | cut -c 1-12)"
   mkdir -p "$lab/tools/$folder"
@@ -74,10 +65,15 @@ fi
 sudo -n systemctl restart nexus-adapter.service
 node -e '
   (async()=>{let problem="No reply";
+    // The version the files say, which the running adapter must report: an adapter
+    // that runs from another folder would answer as ready all the same.
+    const wanted=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).commit;
     for(let i=0;i<25;i++){await new Promise(r=>setTimeout(r,1000));
       try{const health=await (await fetch("http://127.0.0.1:32129/preflight",{signal:AbortSignal.timeout(12000)})).json();
+        const running=(await (await fetch("http://127.0.0.1:32129/status",{signal:AbortSignal.timeout(3000)})).json()).version?.commit;
+        if(running!==wanted){problem=`The running adapter is ${running}, not ${wanted}`;continue;}
         if(health.readyForIntegration){console.log("The new adapter is ready");return;}
         problem="The new adapter is not ready: "+JSON.stringify(health.items);
       }catch(e){problem="The new adapter does not answer: "+e.message;}}
     console.error(problem+". To go back, run again with -Rollback.");process.exit(1);})();
-'
+' "$lab/version.json"

@@ -78,13 +78,36 @@ The Windows logs are in `logs\` under the client folder
   first time always takes the YouTube path. A preloaded next track is ready in
   5 to 18 ms.
 
+## Builds
+
+`.github/workflows/build.yml` builds and tests every push on GitHub's runners.
+It reaches nothing on the home network.
+
+| Artifact | For | Toolchain pin |
+| --- | --- | --- |
+| `nexus-windows-x64` | INTEL, THINKPAD | `windows-2025` runner; the C++ runtime is linked in |
+| `nexus-nixos-x86_64` | RAPTOP | nixpkgs revision in `client/linux/runtime.nix` |
+| `nexus-nixos-aarch64` | TAPEPI | the same revision |
+| `nexus-debian-armhf` | BEDDY | Debian image digest and snapshot date in `ci/build-debian.sh` |
+
+The Windows runner image is updated by GitHub, so its compiler is not pinned.
+Each artifact records its commit and file hashes, and GitHub keeps it for 90
+days; push or re-run the workflow to build an older commit again. A deploy
+downloads the artifact of the current commit with the GitHub CLI and refuses a
+commit without a green build. To install on every speaker at once:
+
+```powershell
+pwsh scripts/deploy-speakers.ps1
+```
+
+HOME, the song store and the clock server are still built on their host.
+
 ## Speaker PCs
 
 - Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
   `client.json` and the renderer `bin\nexus-live-wasapi.exe` come from this
   repository. `installed.json` records the commit and hashes.
-  `deploy-client.ps1` builds the renderer on the PC that runs it, so that PC
-  needs CMake and the MSVC build tools.
+  `deploy-client.ps1` installs the renderer [CI built](#builds).
 - On 2026-11-30 the lab files, old renderer builds, all but the two newest
   backups and, on THINKPAD, all but the two newest folders in
   `~\nexus-audio\client-releases\` were moved, not deleted, into the folder
@@ -194,16 +217,16 @@ That was a short listen; it was not measured.
 pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
 ```
 
-The script builds a release from the commit, with the pinned `yt-dlp`. On the
-speaker, `apply-client.sh` checks the hashes, builds and tests the renderer with
-Nix from that machine's nixpkgs, installs into `~/nexus-client` and restarts the
-`nexus-adapter` service. `installed.json` records the commit, hashes, Nix store
-path and nixpkgs version. Add `-Rollback` to restore the previous install.
-The normal deployment runs the Nix test phase; `-SkipTests` skips that phase
-when explicitly needed. It still builds the renderer and test binaries. The
-service and other system settings come from [NixOS settings](raptop-nixos.md).
-A speaker without Nix (BEDDY, Raspberry Pi OS) gets `apply-client-debian.sh`
-instead, which builds with the system's CMake and packages.
+The script makes a release from the commit, with the pinned `yt-dlp` and the
+runtime [CI built](#builds). On a NixOS speaker it fetches the public packages,
+imports CI's store paths, and `apply-client.sh` checks the hashes, installs into
+`~/nexus-client` of the service's user and restarts `nexus-adapter`.
+`installed.json` records the commit, hashes and Nix store path. Add `-Rollback`
+to restore the previous install. The service and other system settings come
+from [NixOS settings](raptop-nixos.md). A speaker without Nix (BEDDY, Raspberry
+Pi OS) gets `apply-client-debian.sh` instead, with the renderer built for Debian
+and the system's Node, FFmpeg and Python. Every installer fails unless the
+running adapter reports the installed commit.
 Without the service, an install only copies files. The adapter logs to the
 journal (`journalctl -u nexus-adapter`); renderer logs are in
 `~/nexus-client/logs/`. Successful installs retain two client backups and two copied releases.

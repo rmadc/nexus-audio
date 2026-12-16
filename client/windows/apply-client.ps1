@@ -126,11 +126,15 @@ Start-ScheduledTask -TaskName NexusNativeSyncAdapter
 # 3. The new adapter must listen and report ready: renderer present, yt-dlp and
 # ffmpeg found, and the audio device opens from its desktop session.
 $problem = 'No new adapter process listens on 32129'
+# The running adapter must report the installed version.
+$wanted = (Get-Content -LiteralPath (Join-Path $Lab 'version.json') -Raw | ConvertFrom-Json).commit
 for ($try = 0; $try -lt 25; $try++) {
   Start-Sleep -Seconds 1
   $listener = Get-NetTCPConnection -LocalPort 32129 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
   if (!$listener -or (Get-Process -Id $listener.OwningProcess).StartTime -lt $restartedAt) { continue }
   try {
+    $running = (Invoke-RestMethod http://127.0.0.1:32129/status -TimeoutSec 3).version.commit
+    if ($running -ne $wanted) { $problem = "The running adapter is $running, not $wanted"; continue }
     $health = Invoke-RestMethod http://127.0.0.1:32129/preflight -TimeoutSec 12
     if ($health.readyForIntegration) { Write-Host 'The new adapter is ready'; return }
     $problem = "The new adapter is not ready: $($health.items | ConvertTo-Json -Compress)"

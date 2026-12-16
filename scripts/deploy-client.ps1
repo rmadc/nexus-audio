@@ -1,7 +1,7 @@
 # Builds a speaker client release from the current commit and installs it on one
-# Windows PC. The installed files are never edited by hand. The renderer is
-# built here from the same commit, so this PC needs CMake and the MSVC build
-# tools. The client folder and the scheduled tasks must already exist.
+# Windows PC. The installed files are never edited by hand. The renderer is the
+# one CI built from the same commit (get-build.ps1). The client folder and the
+# scheduled tasks must already exist.
 # Usage: pwsh scripts/deploy-client.ps1 -ClientId INTEL        (this PC)
 #        pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target <ssh host>
 #        If its name does not resolve: -Target <user>@<ip> -HostKeyAlias <ssh name>
@@ -16,6 +16,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'component-version.ps1')
+. (Join-Path $PSScriptRoot 'get-build.ps1')
 $paths = $Components['client-windows']
 
 function Assert-Success([string]$What) {
@@ -32,8 +33,8 @@ Assert-Success 'git rev-parse'
 # 2. Build a flat release folder from the commit, add this client's
 #    configuration and record hashes.
 $release = Join-Path $root "release/nexus-client-$ClientId"
-$source = Join-Path $root 'release/nexus-client-source'
-$archive = Join-Path $root 'release/nexus-client.tar'
+$source = Join-Path $root "release/nexus-client-$ClientId.source"
+$archive = Join-Path $root "release/nexus-client-$ClientId.tar"
 foreach ($old in $release, $source) { if (Test-Path $old) { Remove-Item -LiteralPath $old -Recurse -Force } }
 New-Item -ItemType Directory -Path $release, $source -Force | Out-Null
 git -C $root archive --format=tar --output=$archive $commit -- $paths
@@ -50,13 +51,7 @@ if ($ClientId -cnotin $config.clients.windows) { throw "Unknown Windows client I
 Get-ChildItem $windows -File | Where-Object Name -notlike '*install*' |
   Copy-Item -Destination $release
 Get-ChildItem (Join-Path $source 'client/adapter') -File | Copy-Item -Destination $release
-# Build the renderer from the committed source, outside the working tree.
-$build = Join-Path $source 'renderer-build'
-cmake -S (Join-Path $source 'client/renderer') -B $build -A x64 | Out-Null
-Assert-Success 'Renderer configure'
-cmake --build $build --config Release --target nexus-live-wasapi | Out-Null
-Assert-Success 'Renderer build'
-Copy-Item (Join-Path $build 'Release/nexus-live-wasapi.exe') $release
+if (!$Rollback) { Get-Build $root $commit 'nexus-windows-x64' $release }
 Remove-Item -LiteralPath $archive, $source -Recurse -Force
 
 # The pinned yt-dlp, from its official release. The unpacked build starts faster

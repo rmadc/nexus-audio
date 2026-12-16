@@ -9,19 +9,11 @@ release=$(cd "$(dirname "$0")" && pwd)
 lab="$HOME/nexus-client"
 rollback=
 restart=yes
-checks=true
-max_jobs=
-cores=
-prebuilt_runtime=
 while [ $# -gt 0 ]; do
   case $1 in
     --rollback) rollback=yes ;;
     --lab) lab=$2; shift ;;
     --no-restart) restart= ;;  # files only; for testing against a scratch folder
-    --skip-tests) checks=false ;;
-    --max-jobs) max_jobs=$2; shift ;;
-    --cores) cores=$2; shift ;;
-    --runtime) prebuilt_runtime=$2; shift ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
   shift
@@ -50,17 +42,10 @@ else
   # 1. The whole release must match its recorded hashes before anything changes.
   (cd "$release" && sha256sum --quiet -c FILES.sha256) || fail 'The release does not match its hashes'
   commit=$(cat "$release/COMMIT")
-  # 2. Build and test the renderer. A failure leaves the installation alone.
-  set --
-  if [ -n "$max_jobs" ]; then set -- "$@" --max-jobs "$max_jobs"; fi
-  if [ -n "$cores" ]; then set -- "$@" --cores "$cores"; fi
-  if [ -n "$prebuilt_runtime" ]; then
-    case "$prebuilt_runtime" in /nix/store/*-nexus-client-runtime) ;; *) fail 'Invalid prebuilt runtime path' ;; esac
-    nix-store --check-validity "$prebuilt_runtime" || fail 'Prebuilt runtime is missing'
-    runtime=$prebuilt_runtime
-  else
-    runtime=$(nix-build "$release/runtime.nix" --no-out-link --arg runChecks "$checks" "$@") || fail 'Building the runtime failed'
-  fi
+  # 2. CI built and tested the runtime; the deploy script imported it.
+  runtime=$(cat "$release/runtime.path")
+  case "$runtime" in /nix/store/*-nexus-client-runtime) ;; *) fail 'Invalid runtime path' ;; esac
+  nix-store --check-validity "$runtime" || fail 'The runtime is missing'
   node="$runtime/bin/node"
   field() { "$node" -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).clientId||"")' "$1"; }
   # A machine keeps its client ID. This catches a wrong -ClientId or -Target.
@@ -93,13 +78,12 @@ else
   install -m 755 "$release/yt-dlp" "$lab/tools/$folder/yt-dlp"
   echo "$folder" > "$lab/tools/yt-dlp.txt"
   use_runtime "$runtime"
-  nixpkgs=$(nix-instantiate --eval -E '(import <nixpkgs> { }).lib.version' | tr -d '"')
   "$node" -e '
-    const fs=require("fs");const [release,commit,runtime,nixpkgs,out]=process.argv.slice(1);
+    const fs=require("fs");const [release,commit,runtime,out]=process.argv.slice(1);
     const files={};
     for(const line of fs.readFileSync(release+"/FILES.sha256","utf8").trim().split("\n")){const [hash,name]=line.split("  ");files[name]=hash;}
-    fs.writeFileSync(out,JSON.stringify({commit,installedAt:new Date().toISOString(),runtime,nixpkgs,files},null,1)+"\n");
-  ' "$release" "$commit" "$runtime" "$nixpkgs" "$lab/installed.json"
+    fs.writeFileSync(out,JSON.stringify({commit,installedAt:new Date().toISOString(),runtime,files},null,1)+"\n");
+  ' "$release" "$commit" "$runtime" "$lab/installed.json"
   echo "Installed $commit as $new_id into $lab"
 fi
 
@@ -114,10 +98,15 @@ sudo -n systemctl restart "$service.service"
 # audio device opens from the service.
 "$lab/runtime/bin/node" -e '
   (async()=>{let problem="No reply";
+    // The version the files say, which the running adapter must report: an adapter
+    // that runs from another folder would answer as ready all the same.
+    const wanted=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).commit;
     for(let i=0;i<25;i++){await new Promise(r=>setTimeout(r,1000));
       try{const health=await (await fetch("http://127.0.0.1:32129/preflight",{signal:AbortSignal.timeout(12000)})).json();
+        const running=(await (await fetch("http://127.0.0.1:32129/status",{signal:AbortSignal.timeout(3000)})).json()).version?.commit;
+        if(running!==wanted){problem=`The running adapter is ${running}, not ${wanted}`;continue;}
         if(health.readyForIntegration){console.log("The new adapter is ready");return;}
         problem="The new adapter is not ready: "+JSON.stringify(health.items);
       }catch(e){problem="The new adapter does not answer: "+e.message;}}
     console.error(problem+". To go back, run again with -Rollback.");process.exit(1);})();
-'
+' "$lab/version.json"

@@ -284,6 +284,9 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `scripts/https-cert.sh` | Makes the dashboard's certificate on the host and deletes its CA key |
 | `https/` | Caddy, which serves the dashboard over HTTPS on port 443 |
 | `scripts/component-version.ps1` | Which paths build each part, and its version: the commit count up to their last change |
+| `.github/workflows/build.yml`, `ci/` | Builds and tests every platform from a commit, and keeps the binaries with their hashes |
+| `scripts/get-build.ps1` | Fetches and verifies what CI built from a commit, for the deploy scripts |
+| `scripts/deploy-speakers.ps1` | Installs one commit on all speakers at once |
 | `home/volume.mjs` | Each speaker's volume: the phone's volume times the speaker's factor, 0 to 100 % |
 | `home/pick-song.mjs` | Plays a song chosen on the dashboard and keeps the phone's queue going after it |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |

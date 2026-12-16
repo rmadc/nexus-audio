@@ -1,26 +1,21 @@
 # Builds a Linux speaker release from the current commit, copies it to one
 # machine and installs it there. The installed files are never edited by hand.
-# The renderer is built on that machine with Nix, from the release's source. The
-# Windows counterpart is deploy-client.ps1.
+# The renderer and runtime are the ones CI built from the same commit
+# (get-build.ps1); nothing is compiled here or on the speaker. The Windows
+# counterpart is deploy-client.ps1.
 # Usage: pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
 # Roll back the last install: add -Rollback.
-# ARM targets build on octoprint by default. Override with -ArmBuilder or use
-# -BuildLocally. Both machines need matching nixpkgs and root SSH access.
+# A NixOS speaker needs sudo without a password, to import what CI built.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target,
-  [switch]$Rollback,
-  [switch]$SkipTests,
-  [ValidateRange(1, 256)][int]$MaxJobs,
-  [ValidateRange(1, 256)][int]$BuildCores,
-  [ValidatePattern('^/nix/store/[a-z0-9]{32}-nexus-client-runtime$')][string]$Runtime,
-  [ValidatePattern('^[\w.@-]+$')][string]$ArmBuilder = 'octoprint',
-  [switch]$BuildLocally
+  [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'component-version.ps1')
+. (Join-Path $PSScriptRoot 'get-build.ps1')
 $paths = $Components['client-linux']
 
 function Assert-Success([string]$What) {
@@ -37,8 +32,8 @@ Assert-Success 'git rev-parse'
 # 2. Build the release folder from the commit, add this client's configuration
 #    and record hashes.
 $release = Join-Path $root "release/nexus-client-$ClientId"
-$source = Join-Path $root 'release/nexus-client-source'
-$archive = Join-Path $root 'release/nexus-client.tar'
+$source = Join-Path $root "release/nexus-client-$ClientId.source"
+$archive = Join-Path $root "release/nexus-client-$ClientId.tar"
 foreach ($old in $release, $source) { if (Test-Path $old) { Remove-Item -LiteralPath $old -Recurse -Force } }
 New-Item -ItemType Directory -Path $release, $source -Force | Out-Null
 git -C $root archive --format=tar --output=$archive $commit -- $paths
@@ -53,7 +48,6 @@ $config = Get-Content (Join-Path $source 'client/client-config.json') -Raw | Con
 if ($ClientId -cnotin $config.clients.linux) { throw "Unknown Linux client ID. Known: $($config.clients.linux -join ', ')" }
 Get-ChildItem (Join-Path $source 'client/linux'), (Join-Path $source 'client/adapter') -File |
   Copy-Item -Destination $release
-Copy-Item (Join-Path $source 'client/renderer') $release -Recurse
 Remove-Item -LiteralPath $archive, $source -Recurse -Force
 
 # The pinned yt-dlp, from its official release: the platform-independent file,
@@ -62,13 +56,31 @@ $pin = $config.ytDlp.linux
 $cached = Join-Path $root "release/cache/yt-dlp-linux-$($pin.version)"
 if (!(Test-Path -LiteralPath $cached)) {
   New-Item -ItemType Directory -Path (Split-Path $cached) -Force | Out-Null
-  Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($pin.version)/yt-dlp" -OutFile $cached
+  # Downloaded aside: deploys run side by side and share this cache.
+  Invoke-WebRequest "https://github.com/yt-dlp/yt-dlp/releases/download/$($pin.version)/yt-dlp" -OutFile "$cached.$PID"
+  Move-Item -LiteralPath "$cached.$PID" -Destination $cached -Force
 }
 if ((Get-FileHash -LiteralPath $cached -Algorithm SHA256).Hash.ToLower() -ne $pin.sha256) {
   Remove-Item -LiteralPath $cached
   throw "yt-dlp $($pin.version) does not match its committed checksum"
 }
 Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp')
+
+# The service decides which user's folder is installed, whatever user the SSH
+# alias logs in as.
+$user = ssh -o BatchMode=yes $Target 'systemctl show --property=User --value nexus-adapter'
+Assert-Success 'Reading the service user'
+$as = @(if ($user) { '-o', "User=$($user.Trim())" })
+$nix = (ssh -o BatchMode=yes @as $Target 'command -v nix-store >/dev/null && echo yes || echo no') -eq 'yes'
+Assert-Success 'Checking for Nix'
+if (!$Rollback) {
+  $arch = (ssh -o BatchMode=yes $Target 'uname -m').Trim()
+  Assert-Success 'Reading target architecture'
+  $artifact = if ($nix -and $arch -in 'x86_64', 'aarch64') { "nexus-nixos-$arch" }
+    elseif (!$nix -and $arch -eq 'armv7l') { 'nexus-debian-armhf' }
+    else { throw "CI builds nothing for this speaker: $arch, Nix $nix" }
+  Get-Build $root $commit $artifact $release
+}
 
 $client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost; storeUrl = $config.storeUrl }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
@@ -81,64 +93,24 @@ $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach
 [IO.File]::WriteAllText((Join-Path $release 'COMMIT'), "$commit`n")
 Write-Host "Release $commit for $ClientId ($($hashes.Count) files) in $release"
 
-# Build ARM releases on Octopi by default; the target never evaluates the build.
-# Both hosts must use the same nixpkgs source. Nix store export/import is a
-# native byte stream (PowerShell 7.4+), and each side needs root SSH access.
-if (!$Rollback -and !$Runtime -and !$BuildLocally) {
-  $arch = (ssh -o BatchMode=yes $Target 'uname -m').Trim()
-  Assert-Success 'Reading target architecture'
-  if ($arch -eq 'aarch64') {
-    if ($PSVersionTable.PSVersion -lt [version]'7.4') { throw 'ARM builder transfers require PowerShell 7.4 or newer' }
-    $targetPkgs = (ssh -o BatchMode=yes $Target 'nix-instantiate --find-file nixpkgs').Trim()
-    Assert-Success 'Reading target nixpkgs'
-    $builderPkgs = (ssh -o BatchMode=yes $ArmBuilder 'nix-instantiate --find-file nixpkgs').Trim()
-    Assert-Success 'Reading builder nixpkgs'
-    if ($targetPkgs -ne $builderPkgs) { throw "Nixpkgs differs: target $targetPkgs; builder $builderPkgs" }
-    $buildDir = "nexus-audio/client-builds/$commit-$ClientId"
-    ssh -o BatchMode=yes $ArmBuilder "mkdir -p $buildDir"
-    Assert-Success 'Creating builder release folder'
-    scp -o BatchMode=yes -q -r "$release/." "${ArmBuilder}:$buildDir/"
-    Assert-Success 'Copying release to builder'
-    $jobs = if ($MaxJobs) { $MaxJobs } else { 1 }
-    $cores = if ($BuildCores) { $BuildCores } else { 1 }
-    $checks = if ($SkipTests) { 'false' } else { 'true' }
-    $built = @(ssh -o BatchMode=yes $ArmBuilder "cd $buildDir && sha256sum --quiet -c FILES.sha256 && nix-build runtime.nix --no-out-link --arg runChecks $checks --max-jobs $jobs --cores $cores")
-    Assert-Success 'Building ARM runtime'
-    $Runtime = [string]($built | Select-Object -Last 1)
-    if ($Runtime -notmatch '^/nix/store/[a-z0-9]{32}-nexus-client-runtime$') { throw 'Builder returned an invalid runtime path' }
-    $builderHost = $ArmBuilder -replace '^.*@', ''
-    $targetHost = $Target -replace '^.*@', ''
-    $closure = @(ssh -o BatchMode=yes "root@$builderHost" "nix-store --query --requisites $Runtime")
-    Assert-Success 'Reading builder runtime closure'
-    $missing = @($closure | ssh -o BatchMode=yes "root@$targetHost" "tr -d '\r' | xargs -r nix-store --check-validity --print-invalid")
-    Assert-Success 'Checking target runtime closure'
-    if ($missing) {
-      if (@($missing | Where-Object { $_ -notmatch '^/nix/store/[a-z0-9]{32}-[A-Za-z0-9+._?=-]+$' }).Count) { throw 'Invalid Nix store path from target' }
-      $paths = $missing -join ' '
-      ssh -o BatchMode=yes "root@$builderHost" "nix-store --export $paths" |
-        ssh -o BatchMode=yes "root@$targetHost" 'nix-store --import' | Out-Null
-      Assert-Success 'Importing runtime on target'
-    }
-    ssh -o BatchMode=yes "root@$targetHost" "nix-store --check-validity $Runtime"
-    Assert-Success 'Checking imported runtime'
-  }
-}
-
 # 3. Copy to a new folder on the machine and install there. apply-client.sh
 #    verifies the hashes before it changes anything.
 $remote = "nexus-audio/client-releases/$commit-$ClientId"
-ssh -o BatchMode=yes $Target "rm -rf $remote && mkdir -p $remote"
+ssh -o BatchMode=yes @as $Target "rm -rf $remote && mkdir -p $remote"
 Assert-Success 'Creating the release folder'
-scp -o BatchMode=yes -q -r "$release/." "${Target}:$remote/"
+scp -o BatchMode=yes @as -q -r "$release/." "${Target}:$remote/"
 Assert-Success 'scp'
-$switches = if ($Rollback) { '--rollback' } elseif ($SkipTests) { '--skip-tests' } else { '' }
-if ($PSBoundParameters.ContainsKey('MaxJobs')) { $switches += " --max-jobs $MaxJobs" }
-if ($PSBoundParameters.ContainsKey('BuildCores')) { $switches += " --cores $BuildCores" }
-if ($Runtime) { $switches += " --runtime $Runtime" }
-# A speaker without Nix (Raspberry Pi OS) builds with its own system packages.
-$installer = ssh -o BatchMode=yes $Target 'command -v nix-build >/dev/null && echo apply-client.sh || echo apply-client-debian.sh'
-Assert-Success 'Checking for Nix'
-ssh -o BatchMode=yes $Target "sh $remote/$installer $switches"
+if ($nix -and !$Rollback) {
+  # The public cache supplies the rest; then sudo imports CI's two paths, which
+  # carry no signature.
+  $folder = ssh -o BatchMode=yes @as $Target "cd $remote && sha256sum --quiet -c FILES.sha256 && pwd"
+  Assert-Success 'Checking the copied release'
+  ssh -o BatchMode=yes @as $Target "xargs nix-store --realise < $folder/runtime.requires >/dev/null && sudo -n nix-store --import < $folder/runtime.nar >/dev/null"
+  Assert-Success 'Importing the runtime'
+}
+$switches = if ($Rollback) { '--rollback' } else { '' }
+$installer = if ($nix) { 'apply-client.sh' } else { 'apply-client-debian.sh' }
+ssh -o BatchMode=yes @as $Target "sh $remote/$installer $switches"
 Assert-Success 'Installing'
-if (!$Rollback) { ssh -o BatchMode=yes $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
+if (!$Rollback) { ssh -o BatchMode=yes @as $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
 Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"

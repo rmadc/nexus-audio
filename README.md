@@ -16,8 +16,8 @@ Limits of this release:
   client folder and scheduled task already exist. The task installer is not part
   of the release it builds.
 - **Manual requirements.** Each speaker needs Node.js and `ffmpeg` (versions not
-  pinned). The PC that deploys needs PowerShell 7, CMake and the MSVC build
-  tools.
+  pinned). The PC that deploys needs PowerShell 7 and a signed-in GitHub CLI: it
+  installs what GitHub Actions built from the commit.
 - **One network is built in.** Addresses and client IDs are in
   `client/client-config.json` and `home/home-config.example.json`.
 - **Rollback** was not run on a speaker, and not across the current adapter and
