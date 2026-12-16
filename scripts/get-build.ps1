@@ -20,7 +20,8 @@ function Get-Build([string]$Root, [string]$Commit, [string]$Artifact, [string]$D
   }
   if ((Get-Content -LiteralPath (Join-Path $cache 'COMMIT') -Raw).Trim() -ne $Commit) { throw "$Artifact was not built from $Commit" }
   foreach ($line in Get-Content -LiteralPath (Join-Path $cache 'SHA256SUMS')) {
-    $hash, $name = $line -split '\s+', 2
+    # Windows marks each name with "*", for a file read as binary.
+    $hash, $name = $line -split '\s+\*?', 2
     $file = Join-Path $cache $name
     if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower() -ne $hash) { throw "$Artifact/$name does not match its hash" }
     if ($name -ne 'COMMIT') { Copy-Item -LiteralPath $file -Destination (Join-Path $Destination $name) }
