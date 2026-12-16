@@ -403,6 +403,24 @@ $('log-copy').onclick=async()=>{
 };
 pollLog();setInterval(pollLog,500);
 
+// What each part runs. A part that does not answer keeps its last report.
+async function pollVersions(){
+ try{
+  const r=await fetch('/api/versions',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+  if(!r.ok)return;
+  const {devices}=await r.json(),old=devices.filter(d=>d.outdated).length;
+  $('versions-text').textContent=old?`${old} outdated`:'';
+  $('versions-list').replaceChildren(...devices.map(d=>{
+   const row=document.createElement('li');row.classList.toggle('is-outdated',Boolean(d.outdated));
+   const name=document.createElement('span');name.textContent=d.id;
+   const detail=document.createElement('span');
+   detail.textContent=d.version?`v${d.version} · ${d.date}${d.outdated?' · outdated':''}`:'unknown';
+   if(d.commit)detail.title=`${d.component} ${d.commit}`;
+   row.append(name,detail);return row;
+  }));
+ }catch{}
+}
+void pollVersions();setInterval(()=>void pollVersions(),30000);
 const storeSize=bytes=>bytes>=1024**3?`${+(bytes/1024**3).toFixed(2)} GB`:`${Math.round(bytes/1024**2)} MB`;
 async function pollStore(){
  try{

@@ -202,6 +202,8 @@ path and nixpkgs version. Add `-Rollback` to restore the previous install.
 The normal deployment runs the Nix test phase; `-SkipTests` skips that phase
 when explicitly needed. It still builds the renderer and test binaries. The
 service and other system settings come from [NixOS settings](raptop-nixos.md).
+A speaker without Nix (BEDDY, Raspberry Pi OS) gets `apply-client-debian.sh`
+instead, which builds with the system's CMake and packages.
 Without the service, an install only copies files. The adapter logs to the
 journal (`journalctl -u nexus-adapter`); renderer logs are in
 `~/nexus-client/logs/`. Successful installs retain two client backups and two copied releases.

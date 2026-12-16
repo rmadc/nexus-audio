@@ -4,7 +4,7 @@
   "clockHost": "192.168.1.81",
   "clients": {
     "windows": ["INTEL", "THINKPAD"],
-    "linux": ["RAPTOP", "TAPEPI"]
+    "linux": ["RAPTOP", "TAPEPI", "BEDDY"]
   },
   "ytDlp": {
     "windows": {

@@ -8,6 +8,8 @@ import os from 'node:os';
 import {spawn,spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {RendererProcess} from './renderer-process.mjs';
+// Written into each release by the deploy script. Read at start, so it names the running build.
+const buildVersion=(()=>{try{return JSON.parse(fs.readFileSync(new URL('./version.json',import.meta.url),'utf8'));}catch{return null;}})();
 
 // What differs between the systems a speaker can run on. `lab` is the client
 // folder, relative to the home directory.
@@ -399,7 +401,7 @@ export class Adapter {
  handle(req,res){
   if(req.method==='GET'&&req.url==='/capabilities')return json(res,200,{ok:true,...this.capabilities});
   if(req.method==='GET'&&req.url==='/preflight')return json(res,200,{ok:true,...this.preflight});
-  if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,lastExit:process.env.NEXUS_LAST_EXIT||null,...this.status});
+  if(req.method==='GET'&&req.url==='/status')return json(res,200,{ok:true,version:buildVersion,lastExit:process.env.NEXUS_LAST_EXIT||null,...this.status});
   if(req.method==='POST'&&req.url==='/command'){
    let body='';req.setEncoding('utf8');req.on('data',c=>{body+=c;if(body.length>32768)req.destroy();});req.on('end',()=>{
     let parsed;try{parsed=JSON.parse(body);if(typeof parsed.action!=='string'||!parsed.args||typeof parsed.args!=='object')throw Error('Invalid command');}catch(e){return json(res,400,{ok:false,error:e.message});}
