@@ -12,6 +12,10 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
   ([cast record](measurements/2026-11-29-first-cast-home-container.md)).
 - **Slow starts:** a new song can take several seconds, depending on the song,
   network and `yt-dlp` (historical item 4).
+- **Songs over 10 minutes** outgrow the decoded-audio reservation. Each regrowth
+  copies the song under the renderer's lock, which can mute a slow Pi briefly.
+- **Joining mid-song** decodes from the song's start. A Pi 1B+ (2x realtime)
+  missed HOME's 30 s limit; a Pi 2B decodes at 14x.
 - **Phone with the screen off** can drop the cast link; why is unproven. HOME
   keeps playing unless someone taps disconnect, so a phone that leaves the
   network leaves the music on until it is stopped.
@@ -19,6 +23,9 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
   plays, and HOME cannot wake it (RDP port and Wake-on-LAN tried). HOME waits
   for it once, then stops waiting until it answers again. The phone once showed
   0:00 and ignored updates during such a stall; why is unknown.
+- **Deploying TAPEPI:** use `-Target ra@tapepi`. The `tapepi` alias logs in as
+  `root`, so a plain deploy installs into `/root/nexus-client`, which no service
+  runs, and still reports success.
 - **Adapter process:** stopping its scheduled task does not end it.
 - **Unconfirmed scenarios:** Windows standby, fresh-PC installation, speaker
   rollback and a Linux host reboot. See [operations](operations.md) and

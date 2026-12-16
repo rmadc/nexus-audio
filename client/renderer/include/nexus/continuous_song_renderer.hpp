@@ -18,6 +18,10 @@ class StreamingPcm {
   void append(const float* input,size_t count){
     if(!count)return;
     std::unique_lock<std::shared_mutex> lock(mutex_);
+    // Room for ten minutes at once. A growing vector copies the whole song under
+    // this lock, which stalled a Raspberry Pi's audio for up to a second.
+    constexpr size_t reserved=48000*2*600;
+    if(pcm_.capacity()<reserved)pcm_.reserve(reserved);
     pcm_.insert(pcm_.end(),input,input+count);
   }
   size_t size() const {std::shared_lock<std::shared_mutex> lock(mutex_);return pcm_.size()/2;} // complete stereo frames
