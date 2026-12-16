@@ -446,6 +446,9 @@ const homePlayer=new HomePlayer();
 const unplayable=createUnplayableSkipper({next:()=>homePlayer.next(),epoch:()=>playback.epoch,log:(text,level)=>eventLog.add('HOME',text,level)});
 const playerStateTrace=tracePlayerState(homePlayer);
 const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
+ // The library otherwise zeroes the volume on mute for a phone that cannot show
+ // mute. The master mute must keep the level.
+ mutePolicy:'preserveLevel',
  // A phone with its screen off drops the link; only a tap on disconnect stops the music.
  resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();

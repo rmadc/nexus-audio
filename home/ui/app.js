@@ -154,6 +154,7 @@ function renderClients(data){
   more.onclick=()=>{details.hidden=!details.hidden;if(details.hidden)expandedClients.delete(c.id);else expandedClients.add(c.id);more.setAttribute('aria-expanded',String(!details.hidden));};
   row.append(name,mute,gain,more,details);root.append(row);
  }
+ markLogColumns();
 }
 
 // NEXUS_METADATA_V4_2: the artwork URL needs only the ID. Title and artist come
@@ -358,8 +359,13 @@ function logColumn(source){
  box.append(logElement('h3','log-source',source),list);
  if(source!=='CLOCK')$('log-columns').append(box);
  column={box,list};logColumns.set(source,column);
+ markLogColumns();
  for(const e of logEvents)if(e.source===source&&logShows(e))logPrepend(column,e);
  return column;
+}
+// A disabled speaker's column is greyed out and placed last, like its row.
+function markLogColumns(){
+ for(const [source,{box}] of logColumns)if(source!=='CLOCK')box.classList.toggle('is-off',(current||[]).some(c=>c.id===source&&!c.selected));
 }
 // A column at the top follows new events. A scrolled column stays where it is.
 function logPrepend(column,e,isNew=false){
