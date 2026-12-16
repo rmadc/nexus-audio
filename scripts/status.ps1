@@ -7,7 +7,7 @@ param([string]$ServiceHost = 'octoprint', [int]$Max = 8)
 $root = Split-Path $PSScriptRoot -Parent
 $head = (git -C $root rev-parse HEAD).Trim()
 $ssh = '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=8'
-$paths = @{ home = 'home'; 'song-store' = 'song-store'; clock = 'clock'; client = 'client' }
+. (Join-Path $PSScriptRoot 'component-version.ps1')
 
 function Write-Part([string]$Name, [string]$Commit, [string]$Component) {
   if (-not $Commit) { Write-Host ('{0,-11} unreachable or not recorded' -f $Name) -ForegroundColor Yellow; return }
@@ -16,11 +16,11 @@ function Write-Part([string]$Name, [string]$Commit, [string]$Component) {
   $what = git -C $root log -1 --format='%ad  %s' --date=format:'%m-%d %H:%M' $Commit
   Write-Host ('{0,-11} {1}  {2}' -f $Name, $Commit.Substring(0, 7), $what)
   # Commits since that touched this part's folder, oldest last.
-  $behind = @(git -C $root log --format='%h %s' "$Commit..$head" -- $paths[$Component])
+  $behind = @(git -C $root log --format='%h %s' "$Commit..$head" -- $Components[$Component])
   if (-not $behind.Count) { return }
   Write-Host ("            BEHIND by {0} commit(s):" -f $behind.Count) -ForegroundColor Yellow
   $behind | Select-Object -First $Max | ForEach-Object { Write-Host "              $_" -ForegroundColor Yellow }
-  if ($behind.Count -gt $Max) { Write-Host ("              ... {0} more (git log {1}..HEAD -- {2})" -f ($behind.Count - $Max), $Commit.Substring(0, 7), $paths[$Component]) -ForegroundColor Yellow }
+  if ($behind.Count -gt $Max) { Write-Host ("              ... {0} more (git log {1}..HEAD -- {2})" -f ($behind.Count - $Max), $Commit.Substring(0, 7), ($Components[$Component] -join ' ')) -ForegroundColor Yellow }
 }
 function Get-InstalledCommit([string[]]$Lines) {
   try { (($Lines -join "`n") | ConvertFrom-Json).commit } catch { $null }
@@ -44,9 +44,9 @@ foreach ($id in $clients.windows) {
     $local = Join-Path $lab 'installed.json'
     if (Test-Path $local) { Get-Content $local }
   } else { ssh @ssh $id.ToLower() 'powershell -NoProfile -Command "Get-Content $HOME\Code\nexus-wasapi-lab\installed.json"' 2>$null }
-  Write-Part $id (Get-InstalledCommit $file) 'client'
+  Write-Part $id (Get-InstalledCommit $file) 'client-windows'
 }
 foreach ($id in $clients.linux) {
   # Linux clients run as ra even when an SSH alias (e.g. tapepi) defaults to root.
-  Write-Part $id (Get-InstalledCommit (ssh @ssh "ra@$($id.ToLower())" 'cat ~/nexus-client/installed.json' 2>$null)) 'client'
+  Write-Part $id (Get-InstalledCommit (ssh @ssh "ra@$($id.ToLower())" 'cat ~/nexus-client/installed.json' 2>$null)) 'client-linux'
 }

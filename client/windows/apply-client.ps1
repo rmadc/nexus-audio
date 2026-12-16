@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $managed = 'home-v2-adapter.mjs', 'renderer-process.mjs', 'start-nexus-adapter.ps1',
-  'client.json', 'yt-dlp.txt', 'nexus-live-wasapi.exe', 'installed.json'
+  'client.json', 'yt-dlp.txt', 'nexus-live-wasapi.exe', 'installed.json', 'version.json'
 $backups = Join-Path $Lab 'nexus-backups'
 if (!(Test-Path -LiteralPath $Lab -PathType Container)) { throw "No client folder: $Lab" }
 

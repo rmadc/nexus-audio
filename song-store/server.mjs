@@ -15,9 +15,12 @@ const cache=createCacheManager({db,dataDir,getMetadata:songs.probe,
  restore:archive&&archive.restore,onStored:()=>void archive?.sync()});
 // Also on a timer, so an archive that was asleep catches up.
 if(archive){void archive.sync();setInterval(()=>void archive.sync(),5*60000).unref();}
+// Written into the release by deploy.ps1.
+let buildVersion={};try{buildVersion=JSON.parse(fs.readFileSync(new URL('./version.json',import.meta.url),'utf8'));}catch{}
 const server=http.createServer((req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/health' && req.method==='GET'){res.writeHead(200);return res.end('ok');}
+ if(pathname==='/version' && req.method==='GET'){res.writeHead(200,{'content-type':'application/json'});return res.end(JSON.stringify(buildVersion));}
  if(pathname==='/stats' && req.method==='GET'){
   let body;try{body=JSON.stringify({...storeStats(db,path.join(dataDir,'audio')),...(archive&&{s3archives:archive.status()})});}catch(e){console.error(`stats: ${e.message}`);res.writeHead(500);return res.end();}
   res.writeHead(200,{'content-type':'application/json'});return res.end(body);

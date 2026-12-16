@@ -4,7 +4,7 @@ ENV NODE_ENV=production HOME_DATA_DIR=/data
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY *.mjs ./
+COPY *.mjs version.jso[n] ./
 RUN node --input-type=module -e "import {readFile,writeFile} from 'node:fs/promises';import {patchReceiverLibrary} from './receiver-library-patch.mjs';const p='node_modules/yt-cast-receiver/dist/lib/app/Session.js';await writeFile(p,patchReceiverLibrary(await readFile(p,'utf8')))"
 RUN node --input-type=module -e "import {readFile,writeFile} from 'node:fs/promises';import {patchReceiverCommands} from './receiver-library-patch.mjs';const p='node_modules/yt-cast-receiver/dist/lib/app/YouTubeApp.js';await writeFile(p,patchReceiverCommands(await readFile(p,'utf8')))"
 RUN node --input-type=module -e "import {readFile,writeFile} from 'node:fs/promises';import {patchReceiverScreenSecret} from './receiver-library-patch.mjs';for(const f of ['Session.js','BindParams.js','PairingCodeRequestService.js']){const p='node_modules/yt-cast-receiver/dist/lib/app/'+f;await writeFile(p,patchReceiverScreenSecret(f,await readFile(p,'utf8')))}"

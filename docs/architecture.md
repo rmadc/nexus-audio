@@ -51,6 +51,7 @@ adding state, find the fact here; add a row when it is new.
 
 | Fact | Owner | Written by | Read by |
 |---|---|---|---|
+| Which build a part runs | The part (`version.json` in its release); HOME keeps the last report in `.home-state/versions.json` (`versions.mjs`) | Deploy scripts, numbering from `scripts/component-version.ps1` | `GET /api/versions`, dashboard |
 | Which speakers are selected, their delay, volume share, mute and balance | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
 | What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, dashboard master (`PUT /api/volume`), speaker reports | Commands, dashboard, phone |
 | Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
@@ -260,6 +261,8 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
 | `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
 | `home/loudness.mjs` | The gain for each song, from YouTube's loudness value in the song store |
+| `home/versions.mjs` | Which build each part runs, from its own report, and which are outdated |
+| `scripts/component-version.ps1` | Which paths build each part, and its version: the commit count up to their last change |
 | `home/volume.mjs` | Each speaker's volume: the phone's volume times the speaker's factor, 0 to 100 % |
 | `home/pick-song.mjs` | Plays a song chosen on the dashboard and keeps the phone's queue going after it |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |

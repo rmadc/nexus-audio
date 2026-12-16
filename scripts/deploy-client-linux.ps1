@@ -20,7 +20,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = 'client/adapter', 'client/renderer', 'client/linux', 'client/client-config.json'
+. (Join-Path $PSScriptRoot 'component-version.ps1')
+$paths = $Components['client-linux']
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -71,6 +72,7 @@ Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp')
 
 $client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost; storeUrl = $config.storeUrl }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
+[IO.File]::WriteAllText((Join-Path $release 'version.json'), ((Get-ComponentVersion $root 'client-linux' $commit | ConvertTo-Json) + "`n"))
 $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach-Object {
   $relative = [IO.Path]::GetRelativePath($release, $_.FullName).Replace('\', '/')
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $relative"
@@ -133,7 +135,10 @@ $switches = if ($Rollback) { '--rollback' } elseif ($SkipTests) { '--skip-tests'
 if ($PSBoundParameters.ContainsKey('MaxJobs')) { $switches += " --max-jobs $MaxJobs" }
 if ($PSBoundParameters.ContainsKey('BuildCores')) { $switches += " --cores $BuildCores" }
 if ($Runtime) { $switches += " --runtime $Runtime" }
-ssh -o BatchMode=yes $Target "sh $remote/apply-client.sh $switches"
+# A speaker without Nix (Raspberry Pi OS) builds with its own system packages.
+$installer = ssh -o BatchMode=yes $Target 'command -v nix-build >/dev/null && echo apply-client.sh || echo apply-client-debian.sh'
+Assert-Success 'Checking for Nix'
+ssh -o BatchMode=yes $Target "sh $remote/$installer $switches"
 Assert-Success 'Installing'
 if (!$Rollback) { ssh -o BatchMode=yes $Target "sh $remote/prune-client.sh nexus-client nexus-audio/client-releases $ClientId $commit"; Assert-Success 'Pruning old client releases' }
 Write-Host "Done: $ClientId $(if ($Rollback) { 'rolled back' } else { "at $commit" })"

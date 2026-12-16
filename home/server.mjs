@@ -21,6 +21,7 @@ import {createSpeakerState} from './speaker-state.mjs';
 import {waitForStore} from './store-wait.mjs';
 import {pickSong} from './pick-song.mjs';
 import {speakerLevel} from './volume.mjs';
+import {createVersions,readJson} from './versions.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 const speakers=createSpeakerState();
@@ -46,6 +47,10 @@ const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',impo
 traceSessionLifecycle(ReceiverSession, text=>console.log(text));
 const validId=/^[A-Za-z0-9_-]{1,40}$/;
 const eventLog=createEventLog();
+// version.json is written by deploy.ps1. A local run has none.
+const homeBuild=readJson(new URL('./version.json',root));
+const versions=createVersions({latest:homeBuild?.latest,file:fileURLToPath(new URL('versions.json',stateDir)),log:text=>eventLog.add('HOME',text,'warn')});
+versions.report('home',homeBuild);versions.report('clock',homeBuild?.clock);
 let playOutbox=null;
 if(process.env.NEXUS_STORE_URL){
  try{playOutbox=await createPlayOutbox({dir:fileURLToPath(new URL('./play-history/',configFile)),url:new URL('/plays',process.env.NEXUS_STORE_URL).href});}
@@ -566,6 +571,7 @@ const server=http.createServer(async(req,res)=>{
  try{
   if(req.method==='GET'&&req.url==='/api/state'){json(res,200,state());return;}
   if(req.method==='GET'&&/^\/api\/log(\?after=\d+)?$/.test(req.url)){json(res,200,eventLog.since(Number(req.url.split('=')[1]||0)));return;}
+  if(req.method==='GET'&&req.url==='/api/versions'){json(res,200,{devices:await deviceVersions()});return;}
   if(req.method==='GET'&&req.url==='/api/store'){
     if(!process.env.NEXUS_STORE_URL){json(res,200,{configured:false});return;}
     try{
@@ -767,6 +773,16 @@ setInterval(()=>{
 },3000).unref();
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
 // A speaker back from being away gets its three join attempts again.
+// Asked only while a dashboard is open. Disabled speakers are asked too.
+async function deviceVersions(){
+ const ask=async url=>{try{const r=await fetch(url,{signal:AbortSignal.timeout(2000)});return r.ok?await r.json():null;}catch{return null;}};
+ const store=process.env.NEXUS_STORE_URL;
+ await Promise.all([
+  ...config.clients.map(async c=>versions.report(c.id,(await ask(`${c.url}/status`))?.version)),
+  ...(store?[ask(new URL('/version',store)).then(v=>versions.report('song-store',v))]:[]),
+ ]);
+ return versions.list(['home',...(store?['song-store']:[]),'clock',...config.clients.map(c=>c.id)]);
+}
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null,
  onPoll:(c,status)=>{if(speakers.polled(c.id,status))runningGroup?.attempts.delete(c.id);}});
 eventLog.add('HOME','HOME started');

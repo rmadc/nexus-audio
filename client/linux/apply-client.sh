@@ -27,7 +27,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 service=nexus-adapter
-managed='home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json tools/yt-dlp.txt installed.json'
+managed='home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json tools/yt-dlp.txt installed.json version.json'
 fail() { echo "$1" >&2; exit 1; }
 
 # Points the client folder at a runtime, and keeps Nix from collecting it.
@@ -82,7 +82,7 @@ else
     readlink -f "$lab/runtime" > "$save/runtime.path"
     echo "Previous files saved in $save"
   fi
-  for name in home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json; do
+  for name in home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json version.json; do
     cp "$release/$name" "$lab/$name"
     cmp -s "$release/$name" "$lab/$name" || fail "Copy does not match: $name"
   done

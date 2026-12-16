@@ -6,7 +6,7 @@ RUN chmod 755 /usr/local/bin/yt-dlp
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY *.mjs ./
+COPY *.mjs version.jso[n] ./
 RUN mkdir /data && chown node:node /data
 USER node
 ENV STORE_DATA_DIR=/data

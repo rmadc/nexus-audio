@@ -10,7 +10,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = $Service, 'compose.yaml'
+. (Join-Path $PSScriptRoot 'component-version.ps1')
+$paths = $Components[$Service]
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -38,6 +39,20 @@ Pop-Location
 Assert-Success 'tar'
 Remove-Item -LiteralPath $archive
 
+# The version HOME and the song store report. HOME also gets the latest version
+# of every part, and the clock's installed one, which cannot report itself.
+if ($Service -ne 'clock') {
+  $stamp = Get-ComponentVersion $root $Service
+  if ($Service -eq 'home') {
+    $stamp.latest = [ordered]@{}
+    foreach ($name in $Components.Keys) { $stamp.latest[$name] = (Get-ComponentVersion $root $name).version }
+    $log = ssh -o BatchMode=yes $Target 'cat nexus-audio/deployments.log 2>/dev/null'
+    $last = @($log) | ForEach-Object { [regex]::Match($_, '\sclock\s+([0-9a-f]{40})') } | Where-Object Success | Select-Object -Last 1
+    if ($last) { $stamp.clock = Get-ComponentVersion $root 'clock' $last.Groups[1].Value }
+  }
+  [IO.File]::WriteAllText((Join-Path $release "$Service/version.json"), (($stamp | ConvertTo-Json -Depth 4) + "`n"))
+}
+
 $hashes = Get-ChildItem $release -Recurse -File | Sort-Object FullName | ForEach-Object {
   $relative = [IO.Path]::GetRelativePath($release, $_.FullName).Replace('\', '/')
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $relative"
@@ -62,7 +77,7 @@ Write-Host 'Hashes verified on the host'
 
 # 4. Build. For HOME, give an empty volume the client list from the commit. An
 #    existing home-config.json holds dashboard settings and is left alone.
-$compose = "NEXUS_COMMIT=$commit docker compose"
+$compose = "NEXUS_COMMIT=$commit docker compose -f $Service/compose.yaml"
 ssh -o BatchMode=yes $Target "cd $remote && $compose build $Service"
 Assert-Success 'docker compose build'
 if ($Service -eq 'home') {

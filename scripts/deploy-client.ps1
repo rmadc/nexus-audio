@@ -15,7 +15,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
-$paths = 'client/adapter', 'client/renderer', 'client/windows', 'client/client-config.json'
+. (Join-Path $PSScriptRoot 'component-version.ps1')
+$paths = $Components['client-windows']
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -74,6 +75,7 @@ Copy-Item -LiteralPath $cached -Destination (Join-Path $release 'yt-dlp_win.zip'
 
 $client = [ordered]@{ clientId = $ClientId; homeUrl = $config.homeUrl; clockHost = $config.clockHost; storeUrl = $config.storeUrl }
 [IO.File]::WriteAllText((Join-Path $release 'client.json'), (($client | ConvertTo-Json) + "`n"))
+[IO.File]::WriteAllText((Join-Path $release 'version.json'), ((Get-ComponentVersion $root 'client-windows' $commit | ConvertTo-Json) + "`n"))
 $hashes = Get-ChildItem $release -File | Sort-Object Name | ForEach-Object {
   "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower())  $($_.Name)"
 }
