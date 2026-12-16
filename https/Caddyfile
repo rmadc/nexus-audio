@@ -3,12 +3,16 @@
 	auto_https off
 	admin off
 	persist_config off
+	# HTTP/3 would advertise the inner port.
+	servers {
+		protocols h1 h2
+	}
 }
 
 # The dashboard over HTTPS. Speakers keep talking to HOME over plain HTTP.
 https://:32443 {
 	tls /certs/dashboard.crt /certs/dashboard.key
-	reverse_proxy 127.0.0.1:32127 {
+	reverse_proxy host.docker.internal:32127 {
 		# Events are a live stream.
 		flush_interval -1
 	}

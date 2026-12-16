@@ -6,7 +6,10 @@ services:
   https:
     build: .
     image: nexus-https:${NEXUS_COMMIT:-dev}
-    network_mode: host
+    # Published on 443, which the host's firewall already allows. Inside, Caddy
+    # listens high, so it needs no capability. It reaches HOME on the host.
+    ports: ["443:32443"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     # The account that owns the certificate folder.
     user: "${NEXUS_UID:-1000}:${NEXUS_GID:-1000}"
     restart: unless-stopped
