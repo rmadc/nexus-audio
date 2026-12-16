@@ -111,27 +111,34 @@ function muteButton(label,isMuted,toggle){
  mute.setAttribute('aria-pressed',String(isMuted));mute.setAttribute('aria-label',`${isMuted?'Unmute':'Mute'} ${label}`);
  mute.onclick=toggle;return mute;
 }
-// The master is the phone's own volume and mute. HOME tells the phone, so its slider follows.
-async function setMaster(change){
- try{const r=await fetch('/api/volume',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(change)});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='';}
+// The master is the phone itself. HOME tells the phone, so its controls follow.
+async function setMaster(path,change){
+ try{const r=await fetch(path,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(change)});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='';}
  catch(e){$('message').textContent=e.message;}
 }
-function masterRow(volume){
+function playButton(playback){
+ const button=document.createElement('button');button.type='button';button.className='client-mute';
+ const paused=playback?.paused!==false;
+ button.textContent=paused?'▶':'⏸';button.disabled=!playback?.videoId;
+ button.setAttribute('aria-label',paused?'Play':'Pause');
+ button.onclick=()=>setMaster('/api/playback',{paused:!paused});return button;
+}
+function masterRow(volume,playback){
  const row=document.createElement('div');row.className='client client-master';
  const name=document.createElement('span');name.className='client-name client-toggle';name.dataset.enabled='true';name.textContent='MASTER';
- const level=Number.isFinite(volume?.level)?volume.level:0,muted=Boolean(volume?.muted);
+ const level=Number.isFinite(volume?.level)?volume.level:0;
  const gain=makeControl({className:'gain-bias',title:'MASTER volume (%): the phone\'s volume',label:'MASTER volume',value:level,step:VOLUME_STEP,min:0,max:100,unit:'%',
-  get:()=>masterVolume.level,set:n=>setMaster({level:n})});
- row.append(name,muteButton('MASTER',muted,()=>setMaster({muted:!masterVolume.muted})),gain,document.createElement('span'));
+  get:()=>masterVolume.level,set:n=>setMaster('/api/volume',{level:n})});
+ row.append(name,playButton(playback),gain,document.createElement('span'));
  return row;
 }
-let masterVolume={level:0,muted:false};
+let masterVolume={level:0};
 function renderClients(data){
  if(data.revision===revision)return;
  revision=data.revision;current=data.clients||[];
  masterVolume=data.playback?.volume||masterVolume;
  $('client-count').textContent=`${current.filter(c=>c.selected).length}/${current.length} on`;
- const root=$('clients');root.replaceChildren(masterRow(masterVolume));
+ const root=$('clients');root.replaceChildren(masterRow(masterVolume,data.playback));
  // Enabled speakers first, the rest greyed out below. The saved order does not change.
  for(const c of [...current.filter(x=>x.selected),...current.filter(x=>!x.selected)]){
   const row=document.createElement('div');row.className='client';row.classList.toggle('is-off',!c.selected);
@@ -154,6 +161,7 @@ function renderClients(data){
   more.onclick=()=>{details.hidden=!details.hidden;if(details.hidden)expandedClients.delete(c.id);else expandedClients.add(c.id);more.setAttribute('aria-expanded',String(!details.hidden));};
   row.append(name,mute,gain,more,details);root.append(row);
  }
+ markLogColumns();
 }
 
 // NEXUS_METADATA_V4_2: the artwork URL needs only the ID. Title and artist come
@@ -358,8 +366,13 @@ function logColumn(source){
  box.append(logElement('h3','log-source',source),list);
  if(source!=='CLOCK')$('log-columns').append(box);
  column={box,list};logColumns.set(source,column);
+ markLogColumns();
  for(const e of logEvents)if(e.source===source&&logShows(e))logPrepend(column,e);
  return column;
+}
+// A disabled speaker's column is greyed out and placed last, like its row.
+function markLogColumns(){
+ for(const [source,{box}] of logColumns)if(source!=='CLOCK')box.classList.toggle('is-off',(current||[]).some(c=>c.id===source&&!c.selected));
 }
 // A column at the top follows new events. A scrolled column stays where it is.
 function logPrepend(column,e,isNew=false){

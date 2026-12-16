@@ -322,7 +322,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,reference:referenceId,measurements};
 }
-function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId&&runningGroup?.epoch===playback.epoch?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -395,7 +395,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
     void queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
     if(!playback.videoId)return false;
-    eventLog.add('HOME','phone asked to resume');
+    eventLog.add('HOME','resume asked');
     return (await restartAt(playback.position))==='started';
   }
   async doStop(){listening.break();console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
@@ -411,6 +411,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
       const text=`DEFCON 1: the phone sent volume ${JSON.stringify(volume)}, outside 0 to 100. Speakers are clamped to 0 to 100.`;
       console.error(text);eventLog.add('HOME',text,'error');
     }
+    void store.set('master-volume',{level}).catch(e=>eventLog.add('HOME',`Could not save the master volume: ${e.message}`,'warn'));
     playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
   async doGetPosition(){return this.pendingSong()?.position??currentPosition();}
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
@@ -419,6 +420,9 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
 const logger=new DefaultLogger();logger.setLevel('warn');
 const resume=createResumePoint(new URL('resume-point.json',stateDir));
 const store=new Store();store.setLogger(logger);
+// The master volume survives a restart, or the phone would be told 100 %.
+const savedLevel=(await store.get('master-volume').catch(()=>null))?.level;
+if(Number.isInteger(savedLevel)&&savedLevel>=0&&savedLevel<=100)playback.volume={level:savedLevel,muted:false};
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   async getPreviousNextVideos(target,playlist){
     const ids=playlist.videoIds;
@@ -684,12 +688,18 @@ const server=http.createServer(async(req,res)=>{
   }
   if(req.method==='PUT'&&req.url==='/api/volume'){
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
-    // The dashboard's master volume and mute: the library tells the phone, so its slider follows.
-    const incoming=await body(req);
-    const level=incoming.level===undefined?playback.volume.level:incoming.level;
-    const muted=incoming.muted===undefined?playback.volume.muted:incoming.muted;
-    if(!Number.isInteger(level)||level<0||level>100||typeof muted!=='boolean')throw Error('Invalid master volume (0 to 100) or mute');
-    await homePlayer.setVolume({level,muted});
+    // The dashboard's master volume: the library tells the phone, so its slider follows.
+    const {level}=await body(req);
+    if(!Number.isInteger(level)||level<0||level>100)throw Error('Invalid master volume (0 to 100)');
+    await homePlayer.setVolume({level,muted:playback.volume.muted});
+    json(res,200,state());return;
+  }
+  if(req.method==='PUT'&&req.url==='/api/playback'){
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    // The dashboard's play and pause: the library tells the phone, so its button follows.
+    const {paused}=await body(req);
+    if(typeof paused!=='boolean')throw Error('Invalid pause value');
+    await (paused?homePlayer.pause():homePlayer.resume());
     json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
