@@ -443,3 +443,10 @@ full real disk. A live group test then cached the current and queued tracks; all
 speakers sent progress reports and HOME advanced to the next track. Their
 preloads used YouTube because they began before the store download finished.
 Reference failover and the real 1 GiB limit have not been tested on hardware. HOME's prior event log is in `~/nexus-audio/event-log-backups/`.
+
+## Dashboard over HTTPS
+
+`pwsh scripts/deploy.ps1 -Service https -Target octoprint` serves the dashboard at
+`https://192.168.1.81:32443`. A phone trusts it after installing the host's
+`~/nexus-audio/https/ca.crt` as a CA certificate; Chrome can then install the
+dashboard as an app. The certificate lasts five years.
