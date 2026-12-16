@@ -10,7 +10,8 @@
 let
   renderer = pkgs.stdenv.mkDerivation {
     name = "nexus-live-alsa";
-    src = ./renderer;
+    # Beside this file in a release, one level up in the repository.
+    src = if builtins.pathExists ./renderer then ./renderer else ../renderer;
     nativeBuildInputs = [ pkgs.cmake ];
     buildInputs = [ pkgs.alsa-lib ];
     doCheck = runChecks;
