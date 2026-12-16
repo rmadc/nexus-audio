@@ -411,6 +411,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
       const text=`DEFCON 1: the phone sent volume ${JSON.stringify(volume)}, outside 0 to 100. Speakers are clamped to 0 to 100.`;
       console.error(text);eventLog.add('HOME',text,'error');
     }
+    void store.set('master-volume',{level}).catch(e=>eventLog.add('HOME',`Could not save the master volume: ${e.message}`,'warn'));
     playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
   async doGetPosition(){return this.pendingSong()?.position??currentPosition();}
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
@@ -419,6 +420,9 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
 const logger=new DefaultLogger();logger.setLevel('warn');
 const resume=createResumePoint(new URL('resume-point.json',stateDir));
 const store=new Store();store.setLogger(logger);
+// The master volume survives a restart, or the phone would be told 100 %.
+const savedLevel=(await store.get('master-volume').catch(()=>null))?.level;
+if(Number.isInteger(savedLevel)&&savedLevel>=0&&savedLevel<=100)playback.volume={level:savedLevel,muted:false};
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
   async getPreviousNextVideos(target,playlist){
     const ids=playlist.videoIds;

@@ -59,6 +59,7 @@ adding state, find the fact here; add a row when it is new.
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
 | The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
 | Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
+| The master volume across a restart | `.home-state/master-volume.json` | `doSetVolume` | HOME's start |
 | Where the song was before a restart | `resume-point.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
 
 ## Rules
