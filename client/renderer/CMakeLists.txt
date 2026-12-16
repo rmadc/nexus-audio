@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.13)
+# The C++ runtime is linked into the Windows programs, so a binary built on one
+# machine runs on a PC that lacks that compiler's redistributable.
+if(POLICY CMP0091)
+  cmake_policy(SET CMP0091 NEW)
+endif()
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 project(nexus_native_sync VERSION 0.26.0 LANGUAGES CXX)
 add_library(nexus_sync INTERFACE)
 target_include_directories(nexus_sync INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")

@@ -1,7 +1,12 @@
 # Everything a Linux speaker runs besides the adapter and yt-dlp: the renderer,
 # built and tested here from the release's source, with Node, FFmpeg and the
-# Python that yt-dlp needs. The packages come from the machine's own nixpkgs.
-{ pkgs ? import <nixpkgs> { }, runChecks ? true }:
+# Python that yt-dlp needs. The nixpkgs revision is pinned here, so a commit
+# gives the same runtime wherever it is built.
+{ pkgs ? import (fetchTarball {
+    url = "https://github.com/NixOS/nixpkgs/archive/f68407657ad294471eb4b2e65d193df26edf729f.tar.gz";
+    sha256 = "1956vsp8b0nj2hg9llwk5ad4diz9dw2159camzfydvy2z40wpr8k";
+  }) { }
+, runChecks ? true }:
 let
   renderer = pkgs.stdenv.mkDerivation {
     name = "nexus-live-alsa";
