@@ -1,0 +1,25 @@
+# The https service of the nexus-audio Compose project on the Linux host.
+# scripts/deploy.ps1 builds and restarts only this service.
+name: nexus-audio
+
+services:
+  https:
+    build: .
+    image: nexus-https:${NEXUS_COMMIT:-dev}
+    # Published on 443, which the host's firewall already allows. Inside, Caddy
+    # listens high, so it needs no capability. It reaches HOME on the host.
+    ports: ["443:32443"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    # The account that owns the certificate folder.
+    user: "${NEXUS_UID:-1000}:${NEXUS_GID:-1000}"
+    restart: unless-stopped
+    logging:
+      driver: local
+      options: {max-size: "10m", max-file: "3"}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/data", "/config"]
+    volumes:
+      # Made on the host by scripts/https-cert.sh. Never committed.
+      - ${HOME}/nexus-audio/https:/certs:ro

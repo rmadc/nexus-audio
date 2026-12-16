@@ -1,11 +1,11 @@
 # Builds a release of one Linux service from the current commit, copies it to the
 # Linux host and starts it. Only that service of the nexus-audio Compose project
 # is touched. The copy on the host is never edited by hand.
-# Usage: pwsh scripts/deploy.ps1 -Service clock|home -Target <ssh host>
+# Usage: pwsh scripts/deploy.ps1 -Service clock|home|song-store|https -Target <ssh host>
 # Roll back: check out an earlier commit and run this script again.
 [CmdletBinding()]
 param(
-  [Parameter(Mandatory)][ValidateSet('clock', 'home', 'song-store', IgnoreCase = $false)][string]$Service,
+  [Parameter(Mandatory)][ValidateSet('clock', 'home', 'https', 'song-store', IgnoreCase = $false)][string]$Service,
   [Parameter(Mandatory)][ValidatePattern('^[\w.@-]+$')][string]$Target
 )
 $ErrorActionPreference = 'Stop'
@@ -41,7 +41,7 @@ Remove-Item -LiteralPath $archive
 
 # The version HOME and the song store report. HOME also gets the latest version
 # of every part, and the clock's installed one, which cannot report itself.
-if ($Service -ne 'clock') {
+if ($Service -in 'home', 'song-store') {
   $stamp = Get-ComponentVersion $root $Service
   if ($Service -eq 'home') {
     $stamp.latest = [ordered]@{}
@@ -78,6 +78,16 @@ Write-Host 'Hashes verified on the host'
 # 4. Build. For HOME, give an empty volume the client list from the commit. An
 #    existing home-config.json holds dashboard settings and is left alone.
 $compose = "NEXUS_COMMIT=$commit docker compose -f $Service/compose.yaml"
+# The HTTPS front end runs as the deploying account, with a certificate made once.
+if ($Service -eq 'https') {
+  $who = -split (ssh -o BatchMode=yes $Target 'id -u; id -g')
+  Assert-Success 'Reading the account on the host'
+  $compose = "NEXUS_UID=$($who[0]) NEXUS_GID=$($who[1]) $compose"
+  $address = (ssh -G $Target | Select-String '^hostname ').Line.Split(' ')[1]
+  $certScript = (Get-Content (Join-Path $PSScriptRoot 'https-cert.sh') -Raw).Replace("`r", '') + "`n#"
+  $certScript | ssh -o BatchMode=yes $Target "if command -v openssl >/dev/null; then sh -s $address; else nix-shell -p openssl --run 'sh -s $address'; fi"
+  Assert-Success 'Making the certificate'
+}
 ssh -o BatchMode=yes $Target "cd $remote && $compose build $Service"
 Assert-Success 'docker compose build'
 if ($Service -eq 'home') {

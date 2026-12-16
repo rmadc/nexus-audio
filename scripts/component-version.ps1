@@ -5,6 +5,7 @@ $Components = [ordered]@{
   'home'           = @('home')
   'song-store'     = @('song-store')
   'clock'          = @('clock')
+  'https'          = @('https')
   'client-windows' = @('client/adapter', 'client/renderer', 'client/windows', 'client/client-config.json')
   'client-linux'   = @('client/adapter', 'client/renderer', 'client/linux', 'client/client-config.json')
 }

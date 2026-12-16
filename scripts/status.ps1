@@ -29,7 +29,7 @@ function Get-InstalledCommit([string[]]$Lines) {
 Write-Host "HEAD $($head.Substring(0, 7))" -ForegroundColor Cyan
 
 $log = ssh @ssh $ServiceHost 'cat ~/nexus-audio/deployments.log' 2>$null
-foreach ($svc in 'home', 'song-store', 'clock') {
+foreach ($svc in 'home', 'song-store', 'clock', 'https') {
   $m = @($log) | ForEach-Object { [regex]::Match($_, "\s$svc\s+([0-9a-f]{40})") } | Where-Object Success | Select-Object -Last 1
   Write-Part $svc $m.Groups[1].Value $svc
 }

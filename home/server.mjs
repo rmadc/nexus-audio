@@ -505,6 +505,11 @@ const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level
  if(!response.ok)throw Error(`Network probe returned ${response.status}`);
 }});
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
+// A browser may only change things from HOME's own page, over HTTP or through
+// the HTTPS proxy.
+const foreignOrigin=req=>Boolean(req.headers.origin)&&![`http://${req.headers.host}`,`https://${req.headers.host}`].includes(req.headers.origin);
+// What a phone needs to install the dashboard as an app.
+const appFiles={'/manifest.webmanifest':'application/manifest+json','/icon-192.png':'image/png','/icon-512.png':'image/png'};
 let requestFailureId=0;
 function errorCauses(error){
   const causes=[];let current=error;
@@ -549,6 +554,10 @@ async function getPublicTrackInfo(videoId){
 
 const server=http.createServer(async(req,res)=>{
   // NEXUS_HOT_ASSETS_V1: only disk reads on browser/download request, never in audio loop.
+  if(req.method==='GET'&&Object.hasOwn(appFiles,req.url)){
+    const bytes=await readFile(new URL(`./ui${req.url}`,root));
+    res.writeHead(200,{...headers,'content-type':appFiles[req.url],'content-length':bytes.length}).end(bytes);return;
+  }
   if(req.method==='GET'&&req.url==='/favicon-heart-32.png'){
     const bytes=await readFile(new URL('./ui/favicon-heart-32.png',root));
     res.writeHead(200,{...headers,'content-type':'image/png','content-length':bytes.length}).end(bytes);return;
@@ -595,7 +604,7 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   if((req.method==='PUT'||req.method==='DELETE')&&/^\/api\/store\/songs\/[A-Za-z0-9_-]{11}(?:\/sticky)?$/.test(req.url)){
-    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
     if(!process.env.NEXUS_STORE_URL){json(res,404,{error:'no song store'});return;}
     try{
       const request={method:req.method,signal:AbortSignal.timeout(10000)};
@@ -607,7 +616,7 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   if(req.method==='POST'&&req.url==='/api/store/play'){
-    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
     const {videoId}=await body(req);
     if(typeof videoId!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(videoId)){json(res,400,{error:'Invalid video ID'});return;}
     // Starting takes seconds, so the answer does not wait for it.
@@ -687,7 +696,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,{ok:true});return;
   }
   if(req.method==='PUT'&&req.url==='/api/volume'){
-    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
     // The dashboard's master volume: the library tells the phone, so its slider follows.
     const {level}=await body(req);
     if(!Number.isInteger(level)||level<0||level>100)throw Error('Invalid master volume (0 to 100)');
@@ -695,7 +704,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/playback'){
-    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
     // The dashboard's play and pause: the library tells the phone, so its button follows.
     const {paused}=await body(req);
     if(typeof paused!=='boolean')throw Error('Invalid pause value');
@@ -703,7 +712,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
-    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
     const incoming=await body(req),next=validate(incoming);
     const before=new Map(config.clients.map(c=>[c.id,c]));
     const tmp=configTmpFile;
