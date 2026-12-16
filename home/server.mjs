@@ -20,7 +20,7 @@ import {createSpeakerWait} from './speaker-wait.mjs';
 import {createSpeakerState} from './speaker-state.mjs';
 import {waitForStore} from './store-wait.mjs';
 import {pickSong} from './pick-song.mjs';
-import {speakerLevel,scaleFromOffset} from './volume.mjs';
+import {speakerLevel} from './volume.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
 
 const speakers=createSpeakerState();
@@ -60,14 +60,12 @@ function validate(body){
   return {clients:body.clients.map(c=>{
     if(!validId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
     ids.add(c.id);
-    // A page loaded before an update would have its changes silently ignored.
-    if('volumeDb' in c||('volumeOffset' in c&&'volumeScale' in c))throw Error('This page is out of date. Reload it (Ctrl+F5) and try again.');
-    // Percent of the phone's volume.
-    const volumeScale=c.volumeScale===undefined?scaleFromOffset(c.volumeOffset):c.volumeScale;
+    // This speaker's factor: its percentage of the phone's volume.
+    const volumeScale=c.volumeScale===undefined?100:c.volumeScale;
     const muted=c.muted===undefined?false:c.muted;
     const balance=c.balance===undefined?50:c.balance;
     if(!Number.isInteger(balance)||balance<0||balance>100)throw Error('Invalid balance (0 to 100)');
-    if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>200||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 200)');
+    if(!Number.isInteger(volumeScale)||volumeScale<0||volumeScale>100||typeof muted!=='boolean')throw Error('Invalid mute or volume percentage (0 to 100)');
     return {id:c.id,url:c.url,selected:c.selected,delayMs:c.delayMs,volumeScale,muted,balance};
   })};
 }
@@ -319,7 +317,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,reference:referenceId,measurements};
 }
-function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId&&runningGroup?.epoch===playback.epoch?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,volumes:Object.fromEntries(config.clients.map(c=>[c.id,clientVolume(c).level])),revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId&&runningGroup?.epoch===playback.epoch?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -401,7 +399,14 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
     if(playback.paused)return true;
     return (await restartAt(playback.position))==='started';
   }
-  async doSetVolume(volume){playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
+  async doSetVolume(volume){
+    // The phone's slider runs 0 to 100, so this should never happen. speakerLevel still clamps what is sent.
+    const level=volume?.level;
+    if(!Number.isFinite(level)||level<0||level>100){
+      const text=`DEFCON 1: the phone sent volume ${JSON.stringify(volume)}, outside 0 to 100. Speakers are clamped to 0 to 100.`;
+      console.error(text);eventLog.add('HOME',text,'error');
+    }
+    playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
   async doGetPosition(){return this.pendingSong()?.position??currentPosition();}
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
   async doGetVolume(){return playback.volume;}
@@ -670,6 +675,16 @@ const server=http.createServer(async(req,res)=>{
     if(incoming.event!=='timeupdate')await homePlayer.notifyExternalStateChange(observedStatus);
     else if(lengthArrived||now-(playback.lastSenderPositionAt||0)>=10000){playback.lastSenderPositionAt=now;await homePlayer.notifyExternalStateChange();}
     json(res,200,{ok:true});return;
+  }
+  if(req.method==='PUT'&&req.url==='/api/volume'){
+    if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}
+    // The dashboard's master volume and mute: the library tells the phone, so its slider follows.
+    const incoming=await body(req);
+    const level=incoming.level===undefined?playback.volume.level:incoming.level;
+    const muted=incoming.muted===undefined?playback.volume.muted:incoming.muted;
+    if(!Number.isInteger(level)||level<0||level>100||typeof muted!=='boolean')throw Error('Invalid master volume (0 to 100) or mute');
+    await homePlayer.setVolume({level,muted});
+    json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
     if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`){json(res,403,{error:'Origin mismatch'});return;}

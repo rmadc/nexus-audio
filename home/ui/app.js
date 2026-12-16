@@ -74,7 +74,7 @@ document.addEventListener('selectionchange',()=>{
 });
 
 const DELAY_STEP_MS=10;
-const VOLUME_STEP=3; // the phone's own step, in percentage points
+const VOLUME_STEP=5;
 const BALANCE_STEP=5;
 const expandedClients=new Set();
 let saveChain=Promise.resolve();
@@ -89,61 +89,64 @@ function adjustDelay(id, delta){
 function setClientField(id, field, value){
  saveChain=saveChain.catch(()=>{}).then(()=>save(current.map(c=>c.id===id?{...c,[field]:value}:c)));
 }
+// A number box with minus and plus. `get` reads the value now, `set` stores one.
+function makeControl({className,title,label,value,step,min,max,unit,get,set}){
+ const group=document.createElement('div');group.className=`bias-control ${className}`;group.title=title;
+ const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${label} by ${step}`);
+ const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${label} by ${step}`);
+ const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
+ input.setAttribute('aria-label',`${label} in ${unit}`);
+ const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
+  if(!Number.isFinite(bounded)){input.value=String(value);return;}
+  set(bounded);
+ };
+ minus.onclick=()=>apply(get()-step);plus.onclick=()=>apply(get()+step);
+ input.addEventListener('change',()=>apply(Number(input.value)));
+ const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
+ group.append(minus,input,plus,suffix);return group;
+}
+function muteButton(label,isMuted,toggle){
+ const mute=document.createElement('button');mute.type='button';mute.className='client-mute';
+ mute.textContent=isMuted?'🔇':'♪';mute.classList.toggle('is-muted',isMuted);
+ mute.setAttribute('aria-pressed',String(isMuted));mute.setAttribute('aria-label',`${isMuted?'Unmute':'Mute'} ${label}`);
+ mute.onclick=toggle;return mute;
+}
+// The master is the phone's own volume and mute. HOME tells the phone, so its slider follows.
+async function setMaster(change){
+ try{const r=await fetch('/api/volume',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(change)});const data=await r.json();if(!r.ok)throw Error(data.error);$('message').textContent='';}
+ catch(e){$('message').textContent=e.message;}
+}
+function masterRow(volume){
+ const row=document.createElement('div');row.className='client client-master';
+ const name=document.createElement('span');name.className='client-name client-toggle';name.dataset.enabled='true';name.textContent='MASTER';
+ const level=Number.isFinite(volume?.level)?volume.level:0,muted=Boolean(volume?.muted);
+ const gain=makeControl({className:'gain-bias',title:'MASTER volume (%): the phone\'s volume',label:'MASTER volume',value:level,step:VOLUME_STEP,min:0,max:100,unit:'%',
+  get:()=>masterVolume.level,set:n=>setMaster({level:n})});
+ row.append(name,muteButton('MASTER',muted,()=>setMaster({muted:!masterVolume.muted})),gain,document.createElement('span'));
+ return row;
+}
+let masterVolume={level:0,muted:false};
 function renderClients(data){
  if(data.revision===revision)return;
- revision=data.revision;current=data.clients||[];const volumes=data.volumes||{};
+ revision=data.revision;current=data.clients||[];
+ masterVolume=data.playback?.volume||masterVolume;
  $('client-count').textContent=`${current.filter(c=>c.selected).length}/${current.length} on`;
- const root=$('clients');root.replaceChildren();
- for(const c of current){
-  const row=document.createElement('div');row.className='client';
+ const root=$('clients');root.replaceChildren(masterRow(masterVolume));
+ // Enabled speakers first, the rest greyed out below. The saved order does not change.
+ for(const c of [...current.filter(x=>x.selected),...current.filter(x=>!x.selected)]){
+  const row=document.createElement('div');row.className='client';row.classList.toggle('is-off',!c.selected);
   const name=document.createElement('button');name.type='button';name.className='client-name client-toggle';
   name.dataset.enabled=String(c.selected);name.textContent=c.id;
-  const isMuted=Boolean(c.muted);
   name.setAttribute('aria-label',`${c.id}: ${c.selected?'enabled':'disabled'}`);
   name.setAttribute('aria-pressed',String(c.selected));
   name.onclick=()=>setClientField(c.id,'selected',!c.selected);
-  const mute=document.createElement('button');mute.type='button';mute.className='client-mute';
-  mute.textContent=isMuted?'🔇':'♪';mute.classList.toggle('is-muted',isMuted);
-  mute.setAttribute('aria-pressed',String(isMuted));mute.setAttribute('aria-label',`${isMuted?'Unmute':'Mute'} ${c.id}`);
-  mute.onclick=()=>setClientField(c.id,'muted',!isMuted);
-  const makeControl=(field,value,step,min,max,unit)=>{
-   const group=document.createElement('div');group.className=`bias-control ${field==='volumeScale'?'gain-bias':field==='balance'?'balance-bias':'delay-bias'}`;
-   const description=field==='volumeScale'?'volume':field==='balance'?'balance':'delay';
-   group.title=`${c.id} ${description} (${unit})`;
-   const minus=document.createElement('button');minus.type='button';minus.textContent='−';minus.setAttribute('aria-label',`Decrease ${c.id} ${unit} by ${step}`);
-   const plus=document.createElement('button');plus.type='button';plus.textContent='+';plus.setAttribute('aria-label',`Increase ${c.id} ${unit} by ${step}`);
-   const input=document.createElement('input');input.type='number';input.inputMode='numeric';input.min=String(min);input.max=String(max);input.step='1';input.value=String(value);
-   input.setAttribute('aria-label',`${c.id} ${description} in ${unit}`);
-   const apply=n=>{const bounded=Math.max(min,Math.min(max,Math.round(n)));
-    if(!Number.isFinite(bounded)){input.value=String(value);return;}
-    setClientField(c.id,field,bounded);
-   };
-   minus.onclick=()=>{const now=current?.find(x=>x.id===c.id)?.[field]??0;apply(now-step);};
-   plus.onclick=()=>{const now=current?.find(x=>x.id===c.id)?.[field]??0;apply(now+step);};
-   input.addEventListener('change',()=>apply(Number(input.value)));
-   const suffix=document.createElement('span');suffix.className='bias-unit';suffix.textContent=unit;
-   group.append(minus,input,plus,suffix);return group;
-  };
-  const gain=makeControl('volumeScale',c.volumeScale??100,VOLUME_STEP,0,200,'%');
-  // The box shows the volume the speaker gets: this speaker's percentage of the
-  // phone's volume, at most 100. At a phone volume of 0 it shows the percentage.
-  const level=volumes[c.id],master=Number(data.playback?.volume?.level);
-  if(Number.isFinite(level)&&master>0){
-   const [oldMinus,oldInput,oldPlus]=gain.children,scale=c.volumeScale??100;
-   const box=oldInput.cloneNode();box.value=String(level);box.min='0';box.max='100';
-   box.setAttribute('aria-label',`${c.id} volume in percent`);oldInput.replaceWith(box);
-   gain.title=`${c.id} volume ${level} % · ${scale} % of the phone's ${master} %${c.muted?' · muted':''}`;
-   // Every change starts from the volume shown, so no press is ever without effect.
-   const set=wanted=>{
-    if(!Number.isFinite(wanted)){box.value=String(level);return;}
-    setClientField(c.id,'volumeScale',Math.min(200,Math.round(Math.max(0,Math.min(100,Math.round(wanted)))*100/master)));
-   };
-   oldMinus.onclick=()=>set(level-VOLUME_STEP);oldPlus.onclick=()=>set(level+VOLUME_STEP);
-   oldMinus.disabled=level<=0;oldPlus.disabled=level>=100||scale>=200;
-   box.addEventListener('change',()=>set(box.value===''?NaN:Number(box.value)));
-  }
-  const delay=makeControl('delayMs',c.delayMs??0,DELAY_STEP_MS,0,10000,'ms');
-  const balance=makeControl('balance',c.balance??50,BALANCE_STEP,0,100,'%');
+  const mute=muteButton(c.id,Boolean(c.muted),()=>setClientField(c.id,'muted',!c.muted));
+  const field=(name,className,label,unit,step,min,max,fallback)=>makeControl({className,title:`${c.id} ${label} (${unit})`,label:`${c.id} ${label}`,value:c[name]??fallback,step,min,max,unit,
+   get:()=>current.find(x=>x.id===c.id)?.[name]??fallback,set:n=>setClientField(c.id,name,n)});
+  // The box is this speaker's factor: its share of the phone's volume.
+  const gain=field('volumeScale','gain-bias','volume','%',VOLUME_STEP,0,100,100);
+  const delay=field('delayMs','delay-bias','delay','ms',DELAY_STEP_MS,0,10000,0);
+  const balance=field('balance','balance-bias','balance','%',BALANCE_STEP,0,100,50);
   const details=document.createElement('div');details.className='client-extra-controls';details.hidden=!expandedClients.has(c.id);
   for(const [text,control] of [['BALANCE · %',balance],['DELAY · ms',delay]]){const section=document.createElement('div');const title=document.createElement('div');title.className='client-extra-label';title.textContent=text;section.append(title,control);details.append(section);}
   const more=document.createElement('button');more.type='button';more.className='client-details-toggle';more.textContent='⋯';

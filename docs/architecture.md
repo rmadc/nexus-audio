@@ -52,7 +52,7 @@ adding state, find the fact here; add a row when it is new.
 | Fact | Owner | Written by | Read by |
 |---|---|---|---|
 | Which speakers are selected, their delay, volume share, mute and balance | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
-| What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, speaker reports | Commands, dashboard, phone |
+| What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, dashboard master (`PUT /api/volume`), speaker reports | Commands, dashboard, phone |
 | Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
 | What a speaker's adapter is doing | `speaker-state.mjs` | `/status` polls | Joining |
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
@@ -260,7 +260,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
 | `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
 | `home/loudness.mjs` | The gain for each song, from YouTube's loudness value in the song store |
-| `home/volume.mjs` | Each speaker's volume as a percentage of the phone's |
+| `home/volume.mjs` | Each speaker's volume: the phone's volume times the speaker's factor, 0 to 100 % |
 | `home/pick-song.mjs` | Plays a song chosen on the dashboard and keeps the phone's queue going after it |
 | `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
 | `home/dispatch-queue.mjs` | Runs playback commands one at a time |
@@ -294,7 +294,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | Playback state and start | `playback`, `currentPosition`, `state`, `emit`, `startPlayback`, `restartAt` |
 | Phone side (`yt-cast-receiver`) | `HomePlayer`, `HomePlaylistRequestHandler`, `receiver`, `pairing` |
 | Automatic next song | `naturalAdvance` |
-| HTTP routes, including speaker reports (`/api/observation`) and settings (`/api/clients`) | `server` |
+| HTTP routes, including speaker reports (`/api/observation`), settings (`/api/clients`) and the master volume (`/api/volume`) | `server` |
 | Bringing a missing speaker into the running song | `keepGroupComplete` |
 
 ### Shared renderer headers
