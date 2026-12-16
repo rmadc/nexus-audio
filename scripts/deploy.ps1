@@ -85,7 +85,7 @@ if ($Service -eq 'https') {
   $compose = "NEXUS_UID=$($who[0]) NEXUS_GID=$($who[1]) $compose"
   $address = (ssh -G $Target | Select-String '^hostname ').Line.Split(' ')[1]
   $certScript = (Get-Content (Join-Path $PSScriptRoot 'https-cert.sh') -Raw).Replace("`r", '') + "`n#"
-  $certScript | ssh -o BatchMode=yes $Target "sh -s $address"
+  $certScript | ssh -o BatchMode=yes $Target "if command -v openssl >/dev/null; then sh -s $address; else nix-shell -p openssl --run 'sh -s $address'; fi"
   Assert-Success 'Making the certificate'
 }
 ssh -o BatchMode=yes $Target "cd $remote && $compose build $Service"
