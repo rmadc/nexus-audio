@@ -4,6 +4,7 @@ import {createResumePoint,createPlayOutbox,dataPaths,createVersions,readJson} fr
 import {fileURLToPath} from 'node:url';
 import {createSpeakerWait,createSpeakerState,startMonitor,DEFAULT_WINDOW,parseWindow} from './speakers.mjs';
 import {createGroup} from './group.mjs';
+import {createNowPlaying} from './now-playing.mjs';
 import {createEventLog} from './event-log.mjs';
 import {createHttp} from './api/http.mjs';
 import {createDashboardRoutes} from './api/dashboard.mjs';
@@ -41,39 +42,17 @@ try{const previous=JSON.parse(await readFile(configFile,'utf8'));
   config=validateClients(previous);}catch(e){if(e.code!=='ENOENT')throw e;config={clients:[]};}
 let connected=0,seq=0;
 const clientTiming={};
-// HOME uses one fresh observation at a time for its single position display.
-// This reference does not direct any speaker and may change when reports stop.
-let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
 const rendererGain={};
 const homeStarted=Date.now();
 const nextVideoId=()=>{const queue=homePlayer.queue.getState();return (queue.next||queue.autoplay)?.id;};
 const lastObservationSequence=new Map();
+const now=createNowPlaying({listening,dispatch:(...args)=>group.queueDispatch(...args),selectedClients,emit,clientTiming});
+const {playback}=now;
+const currentPosition=now.position;
 const group=createGroup({playback:()=>playback,audioWindow:()=>audioWindow,selectedClients,nextVideoId,eventLog,emit,speakers,speakerWait,clientTiming,lastObservationSequence});
-let playback={videoId:null,queuePosition:null,position:0,duration:0,paused:true,volume:{level:100,muted:false},updatedAt:Date.now(),observedAt:Date.now(),epoch:Date.now()};
-function currentPosition(){
-  let position=playback.position;
-  // While a start is pending nothing is audible yet, so the position stands still.
-  if(!playback.paused&&!playback.starting&&playback.observedAt)position+=Math.max(0,(Date.now()-playback.observedAt)/1000);
-  return playback.duration>0?Math.min(playback.duration,position):Math.max(0,position);
-}
 const subscribers=new Set();
-// Lightweight diagnostic snapshot. No intervals, disk writes or chart history on HOME.
-function syncSnapshot(now=Date.now()){
- const measurements={};
- for(const c of selectedClients()){
-  const t=clientTiming[c.id]||{},obs=t.last;
-  const age=obs?now-obs.receivedAt:null;
-  const reported=Number.isFinite(obs?.errorMs);
-  const valid=reported&&age>=0&&age<3500&&obs.videoId===playback.videoId&&obs.epoch===playback.epoch;
-  measurements[c.id]={ageMs:age,position:obs?.position??null,duration:obs?.duration??null,event:obs?.event??null,
-    muted:obs?.muted,mutes:obs?.mutes,correction:t.correction||null,correctionAt:t.lastCorrectionAt||null,
-    driftMs:valid?Math.round((Number.isFinite(obs.peakMs)?obs.peakMs:obs.errorMs)*100)/100:null,valid,
-    status:!reported?'waiting':!valid?'stale-telemetry':obs.muted?'muted':Math.abs(obs.errorMs)>=5?'drifting':'in-sync'};
- }
- return {at:now,reference:referenceId,measurements};
-}
-function state(){return {ok:true,audioWindow,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:group.runningGroup?.videoId===playback.videoId?group.runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth:group.health,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,audioWindow,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:group.runningGroup?.videoId===playback.videoId?group.runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth:group.health,syncMonitor:now.syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -85,47 +64,6 @@ function emit(type,data={}){
   const logData=type==='play'?Object.fromEntries(Object.entries(data).filter(([key])=>key!=='videoId')):data;
   console.log('HOME:',type,JSON.stringify(logData));
 }
-let latestSpeakerPlaying=null;
-const speakerPlayWaiters=new Set();
-function waitForSpeakerPlaying(epoch,videoId){
-  if(latestSpeakerPlaying?.epoch===epoch&&latestSpeakerPlaying.videoId===videoId)return Promise.resolve(true);
-  return new Promise(resolve=>{
-    const waiter={epoch,videoId,resolve,timer:setTimeout(()=>{speakerPlayWaiters.delete(waiter);resolve(false);},10000)};
-    speakerPlayWaiters.add(waiter);
-  });
-}
-// Starts the speakers and waits for any participating speaker to report playback.
-// Returns 'started', 'failed', or 'superseded' when a newer command took over.
-async function startPlayback(videoId,position,callbackAt){
-  const epoch=playback.epoch;
-  playback.starting=true;
-  const dispatched=await group.queueDispatch('play',{videoId,position,epoch});
-  if(playback.epoch!==epoch)return 'superseded';
-  const confirmed=dispatched?(!selectedClients().length||await waitForSpeakerPlaying(epoch,videoId)):false;
-  if(playback.epoch!==epoch)return 'superseded';
-  if(!dispatched||!confirmed){
-    playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.epoch++;
-    console.log('HOME trace:',JSON.stringify({event:'playback-confirmation-failed',at:Date.now(),epoch:playback.epoch,dispatched,confirmed}));
-    emit('playback-failed');void group.queueDispatch('stop',{epoch:playback.epoch});return 'failed';
-  }
-  emit('play',{videoId,position,queuePosition:playback.queuePosition,callbackAt});
-  return 'started';
-}
-// Starts the current song again from a position, for resume and seek.
-function restartAt(position){
-  // Stay 2 s short of the end, so the speakers still have audio to start with.
-  const target=playback.duration>0?Math.max(0,Math.min(position,playback.duration-2)):Math.max(0,position);
-  playback={...playback,position:target,paused:false,starting:true,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1};
-  latestSpeakerPlaying=null;referenceId=null;
-  return startPlayback(playback.videoId,target,Date.now());
-}
-// Pause and stop both keep the position, silence the group and start a new epoch, so
-// that late reports and a pending start from before are stale.
-function halt(){
-  listening.break();
-  playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;
-  playback.observedAt=playback.updatedAt=Date.now();
-}
 class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:PLAYER_STATUSES,isStarting:()=>playback.starting}),{position:()=>currentPosition()})) {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
@@ -136,31 +74,30 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
     listening.start(video.id);
     position=resume.claim(video.id,position);
     group.requestCache(video.id);
-    playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
-    latestSpeakerPlaying=null;referenceId=null;
+    now.load(video.id,Number.isInteger(video.context?.index)?video.context.index:null,position);
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
     eventLog.add('HOME',this.dashboardPick===video.id?'dashboard asked to play':'phone asked to play');this.dashboardPick=null;
     // A newer command counts as success here: it reports the phone's state itself.
-    const outcome=await startPlayback(video.id,position,callbackAt);
+    const outcome=await now.start(video.id,position,callbackAt);
     if(outcome==='started')unplayable.started();
     if(outcome==='failed')unplayable.failed();
     return outcome!=='failed';
   }
   // The speakers hold the loaded song; resume starts it again at this position.
   // The new epoch makes late reports and a pending start from before stale.
-  async doPause(){halt();
+  async doPause(){now.halt();
     emit('pause',{position:Math.round(playback.position*10)/10});
     void group.queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
     if(!playback.videoId)return false;
     eventLog.add('HOME','resume asked');
-    return (await restartAt(playback.position))==='started';
+    return (await now.restartAt(playback.position))==='started';
   }
-  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));halt();emit('stop');void group.queueDispatch('stop',{epoch:playback.epoch});return true;}
+  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));now.halt();emit('stop');void group.queueDispatch('stop',{epoch:playback.epoch});return true;}
   async doSeek(position){listening.break();playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
     // While paused, only remember the spot: the library calls resume next.
     if(playback.paused)return true;
-    return (await restartAt(playback.position))==='started';
+    return (await now.restartAt(playback.position))==='started';
   }
   async doSetVolume(volume){
     // The phone's slider runs 0 to 100, so this should never happen. speakerLevel still clamps what is sent.
@@ -220,13 +157,13 @@ const web=createHttp({eventLog});
 // through get and set.
 const app={
   ...web,eventLog,emit,state,subscribers,homePlayer,store,listening,root,
-  clientTiming,rendererGain,lastObservationSequence,speakerPlayWaiters,configFile,configTmpFile,
+  clientTiming,rendererGain,lastObservationSequence,speakerPlayWaiters:now.speakerPlayWaiters,configFile,configTmpFile,
   selectedClients,apiClient:group.apiClient,retryStop:group.retryStop,sendVolume:group.sendVolume,scheduleRetime:group.scheduleRetime,keepGroupComplete:group.keepGroupComplete,naturalAdvance,nextVideoId,deviceVersions,
   get playback(){return playback;},
   get config(){return config;},set config(value){config=value;},
-  get referenceId(){return referenceId;},set referenceId(value){referenceId=value;},
+  get referenceId(){return now.referenceId;},set referenceId(value){now.referenceId=value;},
   get audioWindow(){return audioWindow;},set audioWindow(value){audioWindow=value;},
-  get latestSpeakerPlaying(){return latestSpeakerPlaying;},set latestSpeakerPlaying(value){latestSpeakerPlaying=value;},
+  get latestSpeakerPlaying(){return now.latestSpeakerPlaying;},set latestSpeakerPlaying(value){now.latestSpeakerPlaying=value;},
   get runningGroup(){return group.runningGroup;},
 };
 const routes=[createDashboardRoutes(app),createStoreRoutes(app),createControlsRoutes(app),createClientsRoutes(app)];

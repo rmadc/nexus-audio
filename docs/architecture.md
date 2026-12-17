@@ -274,7 +274,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 
 | File | Owns |
 |---|---|
-| `home/server.mjs` | Entry point: configuration, playback state, phone receiver, the commands to speakers, starting the HTTP server. Imports the modules below |
+| `home/server.mjs` | Entry point: configuration, the phone receiver, wiring the modules below, starting the HTTP server |
 | `home/api/http.mjs` | What every route shares: the headers, the JSON answer, the check for a change from another site's page, the request body |
 | `home/api/dashboard.mjs` | The dashboard's files, `/api/state`, the event log, the versions and the event stream |
 | `home/api/store.mjs` | The song store as the dashboard sees it: the list, keeping and deleting songs, playing one |
@@ -282,6 +282,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/api/clients.mjs` | The speaker list (`/api/clients`) and the reports speakers send while they play (`/api/observation`) |
 | `home/receiver.mjs` | The YouTube receiver: starting it again after it stops, pairing and error status for the healthcheck, session tracing, the Pause that a starting song would lose, shutdown without telling YouTube, the receiver's data store and the playlist handler |
 | `home/speakers.mjs` | The speakers: whether each answers, which are waited for, the one-at-a-time command queue, the clock server's time, volume, loudness, the audio window, the next-song wait, and the monitor that polls them |
+| `home/now-playing.mjs` | What is playing now: song, position, epoch, the wait for the speakers to confirm a start, the pause and stop that start a new epoch, the sync snapshot |
 | `home/group.mjs` | Telling the speakers what to do: start, pause, stop and volume one command at a time, retrying a stop a speaker missed, bringing in a speaker that joins or returns, loading the next song ahead, delay changes while playing. Owns the running group and its health |
 | `home/playback.mjs` | What plays: group start in two steps (prepare, then one start time) with joining and retiming, a song picked on the dashboard, the queue kept over a receiver restart, skipping songs no speaker can start, the group position, listening time and moving on when a song ends |
 | `home/state.mjs` | What HOME saves: where it keeps pairing state and configuration, the resume point, the play history waiting for the store, and the build each part last reported |
@@ -297,7 +298,7 @@ Main parts of `home/server.mjs`, by name, to search for (the routes are in `home
 |---|---|
 | Speaker configuration | `selectedClients`, `config` |
 | Telling the speakers what to do | `home/group.mjs`: `queueDispatch`, `apiClient`, `partial`, `groupFailure`, `retryStop`, `sendVolume`, `scheduleRetime`, `schedulePreload`, `keepGroupComplete` |
-| Playback state and start | `playback`, `currentPosition`, `halt`, `state`, `emit`, `startPlayback`, `restartAt` |
+| Playback state and start | `home/now-playing.mjs`: `playback`, `position`, `halt`, `load`, `start`, `restartAt`, `syncSnapshot`. `state` and `emit` stay in `server.mjs` |
 | Phone side (`yt-cast-receiver`) | `HomePlayer`, `receiver`, `pairing`; `Store` and `HomePlaylistRequestHandler` are in `home/receiver.mjs` |
 | Automatic next song | `naturalAdvance`, made in `home/playback.mjs` |
 | HTTP routes | The files in `home/api/`. They reach HOME's live state through `app`, built next to `routes` |
