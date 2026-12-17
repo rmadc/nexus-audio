@@ -12,6 +12,10 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
     # The account that owns the certificate folder.
     user: "${NEXUS_UID:-1000}:${NEXUS_GID:-1000}"
+    # Caddy is process 1 and does not reap children. Each health check leaves a dead
+    # ssl_client behind, and after 2160 of them (about 18 hours) no check can start.
+    # A small init process reaps them.
+    init: true
     restart: unless-stopped
     logging:
       driver: local
