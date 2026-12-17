@@ -274,7 +274,12 @@ file. It does not check descriptions, so update a row when a file's job changes.
 
 | File | Owns |
 |---|---|
-| `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
+| `home/server.mjs` | Entry point: configuration, playback state, phone receiver, the commands to speakers, starting the HTTP server. Imports the modules below |
+| `home/api/http.mjs` | What every route shares: the headers, the JSON answer, the check for a change from another site's page, the request body |
+| `home/api/dashboard.mjs` | The dashboard's files, `/api/state`, the event log, the versions and the event stream |
+| `home/api/store.mjs` | The song store as the dashboard sees it: the list, keeping and deleting songs, playing one |
+| `home/api/controls.mjs` | The dashboard's master volume, play and pause, and the audio window |
+| `home/api/clients.mjs` | The speaker list (`/api/clients`) and the reports speakers send while they play (`/api/observation`) |
 | `home/receiver.mjs` | The YouTube receiver: starting it again after it stops, pairing and error status for the healthcheck, session tracing, the Pause that a starting song would lose, and shutdown without telling YouTube |
 | `home/speakers.mjs` | The speakers: whether each answers, which are waited for, the one-at-a-time command queue, the clock server's time, volume, loudness, the audio window, the next-song wait, and the monitor that polls them |
 | `home/playback.mjs` | What plays: group start in two steps (prepare, then one start time) with joining and retiming, a song picked on the dashboard, the queue kept over a receiver restart, skipping songs no speaker can start, the group position and listening time |
@@ -285,7 +290,7 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/ui/app.js` | Dashboard behavior |
 | `home/ui/style.css` | Dashboard styles |
 
-Main parts of `home/server.mjs`, by name, to search for:
+Main parts of `home/server.mjs`, by name, to search for (the routes are in `home/api/`):
 
 | Part | Names |
 |---|---|
@@ -295,7 +300,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 | Playback state and start | `playback`, `currentPosition`, `state`, `emit`, `startPlayback`, `restartAt` |
 | Phone side (`yt-cast-receiver`) | `HomePlayer`, `HomePlaylistRequestHandler`, `receiver`, `pairing` |
 | Automatic next song | `naturalAdvance` |
-| HTTP routes, including speaker reports (`/api/observation`), settings (`/api/clients`) and the master controls (`/api/volume`, `/api/playback`) | `server` |
+| HTTP routes | The files in `home/api/`. They reach HOME's live state through `app`, built next to `routes` |
 | Bringing a missing speaker into the running song | `keepGroupComplete` |
 
 ### Shared renderer headers
