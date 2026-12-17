@@ -80,7 +80,7 @@ test('a pause that one speaker misses is followed by stops until it answers',asy
   await r.waitFor('A to be paused',()=>a.actions().includes('pause'));
   // The first stop fails; HOME tries again after a few seconds.
   await r.waitFor('a second stop to B',()=>b.actions().filter(x=>x==='stop').length>=2,20000);
-  assert.ok(!a.actions().includes('stop'),'a speaker that paused is not told to stop');
+  assert.ok(!a.actions().includes('stop'),`a speaker that paused is not told to stop: A got ${a.actions()}; B got ${b.actions()}`);
 });
 
 test('a speaker selected while a song plays joins at the same start time',async t=>{
