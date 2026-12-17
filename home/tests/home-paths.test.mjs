@@ -4,7 +4,7 @@ import {mkdtemp,mkdir,writeFile,rename,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {dataPaths} from '../home-paths.mjs';
+import {dataPaths} from '../state.mjs';
 
 const codeRoot=new URL('../',import.meta.url);
 

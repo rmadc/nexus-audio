@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSongGains,gainFor} from '../loudness.mjs';
+import {createSongGains,gainFor} from '../speakers.mjs';
 test('the gain undoes the loudness, within 12 dB',()=>{
  assert.equal(gainFor(-7.65),7.65);assert.equal(gainFor(3),-3);assert.equal(gainFor(-30),12);assert.equal(gainFor(20),-12);
  assert.equal(gainFor(0),0);assert.equal(gainFor(null),null);

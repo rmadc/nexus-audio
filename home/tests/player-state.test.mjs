@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pendingSong} from '../player-state.mjs';
+import {pendingSong} from '../receiver.mjs';
 
 test('a queue change before play reports zero instead of the previous position',()=>{
  assert.deepEqual(pendingSong({id:'next'}, {id:'old',position:43}, 'old'),{id:'next',position:0});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {pauseWhileStarting} from '../pause-while-starting.mjs';
+import {pauseWhileStarting} from '../receiver.mjs';
 
 // The real library player, so the test follows its status rules.
 async function setup(t){

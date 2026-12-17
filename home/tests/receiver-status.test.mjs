@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {createReceiverStatus} from '../receiver-status.mjs';
+import {createReceiverStatus} from '../receiver.mjs';
 
 function fixture(){
  const receiver=new EventEmitter(),pairing=new EventEmitter(),pending=[],events=[];

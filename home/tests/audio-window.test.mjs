@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DEFAULT_WINDOW,parseWindow,windowArgs} from '../audio-window.mjs';
+import {DEFAULT_WINDOW,parseWindow,windowArgs} from '../speakers.mjs';
 
 test('a window is three whole numbers of minutes within limits',()=>{
  assert.deepEqual(parseWindow({behind:2,ahead:10,next:3,extra:1}),{behind:2,ahead:10,next:3});

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {speakerLevel} from '../volume.mjs';
+import {speakerLevel} from '../speakers.mjs';
 
 test('a speaker plays its factor of the phone volume',()=>{
  assert.equal(speakerLevel(100,28),28);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createVersions} from '../versions.mjs';
+import {createVersions} from '../state.mjs';
 
 const build=(component,version)=>({component,version,commit:'abc1234',date:'2026-12-16'});
 

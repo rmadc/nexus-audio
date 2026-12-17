@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {traceSessionLifecycle} from '../receiver-diagnostics.mjs';
+import {traceSessionLifecycle} from '../receiver.mjs';
 
 test('reports overlapping session calls while preserving results and errors',async()=>{
  let finish;const pending=new Promise(resolve=>{finish=resolve;});const lines=[];

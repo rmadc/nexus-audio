@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSpeakerState} from '../speaker-state.mjs';
+import {createSpeakerState} from '../speakers.mjs';
 
 test('an unknown speaker is taken to be there',()=>{
   assert.equal(createSpeakerState().reachable('INTEL'),true);

@@ -36,7 +36,7 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
 - **YouTube changes its cast protocol without notice.** Since December 2026 a
   screen id needs a secret; without it the receiver fails with "Failed to start
   YouTubeApp" (cause "Query string test failed"), or YouTube Music ignores the
-  playback state. `home/receiver-library-patch.mjs` carries
+  playback state. `home/build/receiver-library-patch.mjs` carries
   [upstream PR #12](https://github.com/patrickkfkan/yt-cast-receiver/pull/12),
   still unmerged; drop it when a release has the fix.
 - **After a network outage** HOME restarts its receiver and keeps the queue.

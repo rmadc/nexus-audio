@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createNativeGroup,GroupStartError} from '../home-native-group.mjs';
+import {createNativeGroup,GroupStartError} from '../playback.mjs';
 const clients=[{id:'INTEL'},{id:'THINKPAD'}];
 function rig(fail){const calls=[];const rig={calls,send:async(c,a,args)=>{calls.push({id:c.id,action:a,args});if(fail?.id===c.id&&fail.action===a)throw Error('network outage');return a==='prepare'?{ok:true,ready:true}:{ok:true}}};return rig;}
 test('two-phase prepare first, one shared HOME epoch',async()=>{const r=rig();const group=createNativeGroup({clockNs:async()=>1000000000n,send:(...a)=>r.send(...a),clock:()=>1000,startLeadMs:2500});const result=await group.start({clients,videoId:'DpNa6b61daw',epoch:4});assert.equal(result.at,3500);assert.deepEqual(r.calls.filter(c=>c.action==='startAt').map(c=>c.args.at),[3500,3500]);assert.equal(r.calls.filter(c=>c.action==='prepare').length,2);assert.equal(r.calls.filter(c=>c.action==='stop').length,0)});

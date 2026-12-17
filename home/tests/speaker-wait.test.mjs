@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createSpeakerWait} from '../speaker-wait.mjs';
+import {createSpeakerWait} from '../speakers.mjs';
 
 const clients=[{id:'INTEL'},{id:'THINKPAD'}];
 const never=()=>new Promise(()=>{});

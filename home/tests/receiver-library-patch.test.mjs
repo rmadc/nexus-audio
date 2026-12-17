@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {patchReceiverLibrary,patchReceiverCommands,patchReceiverScreenSecret} from '../receiver-library-patch.mjs';
+import {patchReceiverLibrary,patchReceiverCommands,patchReceiverScreenSecret} from '../build/receiver-library-patch.mjs';
 
 test('rejects unknown library source',()=>{
  assert.throws(()=>patchReceiverLibrary('unexpected dependency version'),/refusing to build/);

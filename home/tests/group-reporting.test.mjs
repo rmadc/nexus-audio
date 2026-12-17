@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';
-import {selectReference} from '../group-reporting.mjs';
+import {selectReference} from '../playback.mjs';
 test('any fresh speaker can be reference and a quiet one is replaced',()=>{
  const selected=[{id:'A'},{id:'B'}],reports={A:{last:{epoch:1,receivedAt:100,event:'playing'}},B:{last:{epoch:1,receivedAt:200,event:'playing'}}};
  assert.equal(selectReference(null,'B',reports,selected,1,200),'B');

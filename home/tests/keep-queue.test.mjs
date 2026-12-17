@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {keepQueue} from '../keep-queue.mjs';
+import {keepQueue} from '../playback.mjs';
 
 // The real library player and queue, reset the way a receiver restart does it.
 async function setup(t){

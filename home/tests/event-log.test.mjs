@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import dgram from 'node:dgram';
-import {createEventLog,describeSpeaker,pingClockServer,startMonitor} from '../event-log.mjs';
+import {createEventLog} from '../event-log.mjs';
+import {describeSpeaker,pingClockServer,startMonitor} from '../speakers.mjs';
 
 test('a busy source does not push out a quiet one',()=>{
   const log=createEventLog({limit:2});

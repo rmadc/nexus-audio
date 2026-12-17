@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
-import {keepReceiverRunning} from '../receiver-restart.mjs';
+import {keepReceiverRunning} from '../receiver.mjs';
 
 function fakeTimers(){
  const pending=[];

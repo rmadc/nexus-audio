@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {keepQueue} from '../keep-queue.mjs';
-import {pickSong} from '../pick-song.mjs';
+import {keepQueue,pickSong} from '../playback.mjs';
 
 // The real library player and queue, playing b of the phone's queue a,b,c.
 async function setup(t){

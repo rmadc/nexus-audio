@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {createDispatchQueue} from '../dispatch-queue.mjs';
-import {createNativeGroup} from '../home-native-group.mjs';
+import {createDispatchQueue} from '../speakers.mjs';
+import {createNativeGroup} from '../playback.mjs';
 
 test('a throwing task resolves through onError and later tasks still run in order',async()=>{
  const seen=[];

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import os from 'node:os';import path from 'node:path';
-import {createPlayOutbox} from '../play-outbox.mjs';
+import {createPlayOutbox} from '../state.mjs';
 test('completed events survive an outage and are retried after restart',async()=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'nexus-outbox-'));
  const event={eventId:'b61a3905-8e59-4a63-a50c-37e8df42473c',videoId:'abcdefghijk',playedAt:'2026-01-01T00:00:00.000Z',listenedSeconds:90};

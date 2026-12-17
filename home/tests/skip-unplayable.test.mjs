@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createUnplayableSkipper} from '../skip-unplayable.mjs';
+import {createUnplayableSkipper} from '../playback.mjs';
 
 function setup(){
  const state={epoch:1,skips:0,waiting:[]};

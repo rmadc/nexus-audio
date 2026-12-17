@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createResumePoint} from '../resume-point.mjs';
+import {createResumePoint} from '../state.mjs';
 
 function restart(save,later=1000){
   const dir=mkdtempSync(join(tmpdir(),'resume-')),file=join(dir,'resume-point.json');

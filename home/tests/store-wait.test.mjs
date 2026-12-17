@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {waitForStore} from '../store-wait.mjs';
+import {waitForStore} from '../speakers.mjs';
 
 // A clock that only moves when the code waits.
 function rig({has,wanted=()=>true}){

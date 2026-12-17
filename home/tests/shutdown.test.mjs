@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createShutdown} from '../shutdown.mjs';
+import {createShutdown} from '../receiver.mjs';
 
 function setup(stopSpeakers,waitMs){
   const calls=[];

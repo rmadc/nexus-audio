@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createListeningTracker,groupIsAudible} from '../listening-tracker.mjs';
+import {createListeningTracker,groupIsAudible} from '../playback.mjs';
 test('counts once after 80% listened across pause and seek, not per speaker',()=>{
  let t=0;const done=[];const x=createListeningTracker({completed:e=>done.push(e),now:()=>t,id:()=> 'event'});
  const observe=(position,epoch=1,clientId='A',muted=false)=>x.observe({videoId:'abcdefghijk',epoch,clientId,position,duration:10,muted});

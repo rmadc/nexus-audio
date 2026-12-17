@@ -51,17 +51,17 @@ adding state, find the fact here; add a row when it is new.
 
 | Fact | Owner | Written by | Read by |
 |---|---|---|---|
-| Which build a part runs | The part (`version.json` in its release); HOME keeps the last report in `.home-state/versions.json` (`versions.mjs`) | Deploy scripts, numbering from `scripts/component-version.ps1` | `GET /api/versions`, dashboard |
+| Which build a part runs | The part (`version.json` in its release); HOME keeps the last report in `.home-state/versions.json` (`state.mjs`) | Deploy scripts, numbering from `scripts/component-version.ps1` | `GET /api/versions`, dashboard |
 | Which speakers are selected, their delay, volume share, mute and balance | `config` (`selectedClients`), saved in `home-config.json` | Dashboard, `PUT /api/clients` | Commands, joining, status polls |
 | What should be playing: song, position, pause, phone volume, epoch | `playback` | Phone requests, dashboard master (`PUT /api/volume`, `PUT /api/playback`), speaker reports | Commands, dashboard, phone |
-| Is a speaker reachable | `speaker-state.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
-| What a speaker's adapter is doing | `speaker-state.mjs` | `/status` polls | Joining |
+| Is a speaker reachable | `speakers.mjs` | Command replies and `/status` polls | Starts, waits, stop retries, joining, preload |
+| What a speaker's adapter is doing | `speakers.mjs` | `/status` polls | Joining |
 | What a speaker last reported while playing | `clientTiming` | `POST /api/observation` | Joining, position reference, sync display, listening history |
 | The running playback: start time, song gain, join attempts, next song sent | `runningGroup` | Group start, joining, preload | Joining, delay changes, queue follow |
 | Which speakers still owe a stop | `stopRetries` | Failed stop or pause, speakers left out of a start | `retryStop` |
 | The master volume across a restart | `.home-state/master-volume.json` | `doSetVolume` | HOME's start |
 | How much of a song speakers hold | `audioWindow`, saved in `.home-state/audio-window.json` | Dashboard, `PUT /api/window` | `apiClient`, dashboard |
-| Where the song was before a restart | `resume-point.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
+| Where the song was before a restart | `state.mjs`, saved in `.home-state/resume-point.json` | Shutdown | The first play after the start |
 
 ## Rules
 
@@ -117,7 +117,7 @@ This covers what the software can measure, not fixed delays in sound devices.
 
 ## Speaker lifecycle
 
-HOME keeps one record per speaker (`home/speaker-state.mjs`): whether it answers,
+HOME keeps one record per speaker (`home/speakers.mjs`): whether it answers,
 and what its adapter says it is doing. Command replies write it, and so does a
 poll of each selected speaker's `/status` every 3 s.
 
@@ -275,39 +275,12 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | File | Owns |
 |---|---|
 | `home/server.mjs` | Entry point: configuration, playback state, phone receiver, HTTP server. Imports the modules below |
-| `home/home-native-group.mjs` | Group start in two steps (prepare, then one start time), joining and retiming one speaker, group stop |
-| `home/speaker-state.mjs` | What HOME knows about each speaker: reachable, and what its adapter is doing |
-| `home/speaker-wait.mjs` | Keeps a speaker that did not answer last time from holding up pause, stop and volume |
-| `home/store-wait.mjs` | Holds the next-song preload until the song store has the song |
-| `home/loudness.mjs` | The gain for each song, from YouTube's loudness value in the song store |
-| `home/versions.mjs` | Which build each part runs, from its own report, and which are outdated |
-| `scripts/https-cert.sh` | Makes the dashboard's certificate on the host and deletes its CA key |
-| `https/` | Caddy, which serves the dashboard over HTTPS on port 443 |
-| `scripts/component-version.ps1` | Which paths build each part, and its version: the commit count up to their last change |
-| `.github/workflows/build.yml`, `ci/` | Builds and tests every platform from a commit, and keeps the binaries with their hashes |
-| `scripts/get-build.ps1` | Fetches and verifies what CI built from a commit, for the deploy scripts |
-| `scripts/deploy-speakers.ps1` | Installs one commit on all speakers at once |
-| `home/volume.mjs` | Each speaker's volume: the phone's volume times the speaker's factor, 0 to 100 % |
-| `home/pick-song.mjs` | Plays a song chosen on the dashboard and keeps the phone's queue going after it |
-| `home/clock-time.mjs` | Reads the clock server's time, from which starts are scheduled |
-| `home/dispatch-queue.mjs` | Runs playback commands one at a time |
-| `home/receiver-restart.mjs` | Starts the YouTube receiver again after it stops, for example after an internet outage |
-| `home/shutdown.mjs` | Stops the speakers and ends HOME without telling YouTube it is leaving |
-| `home/resume-point.mjs` | Saves the song position at shutdown, so the first Play after a restart resumes |
-| `home/audio-window.mjs` | Limits of the speakers' audio window, and what each speaker command says about it |
-| `home/receiver-diagnostics.mjs` | Bounded session lifecycle diagnostics for receiver recovery |
-| `home/player-state-trace.mjs` | Bounded player-state traces after a track request |
-| `home/player-state.mjs` | Selects the position for a queue entry pending playback |
-| `home/skip-unplayable.mjs` | Moves past a song no speaker can start, at most twice in a row |
-| `home/pause-while-starting.mjs` | Keeps a Pause sent while a song is starting, which the library drops |
-| `home/keep-queue.mjs` | Puts the queue back when the phone sends Play or Next after a receiver restart |
-| `home/receiver-library-patch.mjs` | Applies checked fixes to the pinned receiver library during HOME image builds |
-| `home/receiver-status.mjs` | Tracks pairing and receiver errors separately for HOME's status and healthcheck |
-| `home/event-log.mjs` | Recent events for the dashboard, and the monitor that polls speakers and the clock server |
-| `home/home-paths.mjs` | Where HOME keeps pairing state and configuration |
-| `home/group-reporting.mjs` | Chooses a fresh speaker observation for the group position |
-| `home/listening-tracker.mjs` | Tracks group listening time across pauses and seeks |
-| `home/play-outbox.mjs` | Persists completed listening events and retries delivery to the store |
+| `home/receiver.mjs` | The YouTube receiver: starting it again after it stops, pairing and error status for the healthcheck, session tracing, the Pause that a starting song would lose, and shutdown without telling YouTube |
+| `home/speakers.mjs` | The speakers: whether each answers, which are waited for, the one-at-a-time command queue, the clock server's time, volume, loudness, the audio window, the next-song wait, and the monitor that polls them |
+| `home/playback.mjs` | What plays: group start in two steps (prepare, then one start time) with joining and retiming, a song picked on the dashboard, the queue kept over a receiver restart, skipping songs no speaker can start, the group position and listening time |
+| `home/state.mjs` | What HOME saves: where it keeps pairing state and configuration, the resume point, the play history waiting for the store, and the build each part last reported |
+| `home/event-log.mjs` | Recent events for the dashboard, kept in memory |
+| `home/build/receiver-library-patch.mjs` | Applies checked fixes to the pinned receiver library during HOME image builds |
 | `home/ui/index.html` | Dashboard page |
 | `home/ui/app.js` | Dashboard behavior |
 | `home/ui/style.css` | Dashboard styles |
@@ -316,7 +289,7 @@ Main parts of `home/server.mjs`, by name, to search for:
 
 | Part | Names |
 |---|---|
-| Pairing storage and speaker configuration | `Store`, `validate`, `selectedClients`, `leaderClient` |
+| Pairing storage and speaker configuration | `Store`, `validate`, `selectedClients` |
 | Per-speaker volume, delay changes, next-song loading | `clientVolume`, `sendVolume`, `scheduleRetime`, `schedulePreload` |
 | Commands to speakers and their failures | `apiClient`, `queueDispatch`, `partial`, `groupFailure`, `retryStop` |
 | Playback state and start | `playback`, `currentPosition`, `state`, `emit`, `startPlayback`, `restartAt` |
@@ -362,3 +335,9 @@ Main parts of `home/server.mjs`, by name, to search for:
 | `song-store/probe.mjs`, `song-store/store.mjs` | Metadata and loudness lookup, and the database |
 | `song-store/import.mjs` | Adds a song from a file, run by hand in the container |
 | `clock/src/main.cpp` | The clock server |
+| `scripts/https-cert.sh` | Makes the dashboard's certificate on the host and deletes its CA key |
+| `https/` | Caddy, which serves the dashboard over HTTPS on port 443 |
+| `scripts/component-version.ps1` | Which paths build each part, and its version: the commit count up to their last change |
+| `.github/workflows/build.yml`, `ci/` | Builds and tests every platform from a commit, and keeps the binaries with their hashes |
+| `scripts/get-build.ps1` | Fetches and verifies what CI built from a commit, for the deploy scripts |
+| `scripts/deploy-speakers.ps1` | Installs one commit on all speakers at once |
