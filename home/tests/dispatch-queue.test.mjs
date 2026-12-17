@@ -14,8 +14,8 @@ test('a throwing task resolves through onError and later tasks still run in orde
  assert.deepEqual(seen,['error probe failed','next']);
 });
 
-test('server.mjs queues every dispatch with a group failure handler',async()=>{
- const source=await readFile(new URL('../server.mjs',import.meta.url),'utf8');
+test('group.mjs queues every dispatch with a group failure handler',async()=>{
+ const source=await readFile(new URL('../group.mjs',import.meta.url),'utf8');
  assert.match(source,/createDispatchQueue\(/);
  assert.match(source,/return groupFailure\(action,selectedClients\(\),\[e\.message\]\);/);
  assert.doesNotMatch(source,/playbackQueue/);

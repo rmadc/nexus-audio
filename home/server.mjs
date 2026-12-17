@@ -1,25 +1,21 @@
-import {createNaturalAdvance,createListeningTracker,createUnplayableSkipper,keepQueue,createNativeGroup,pickSong} from './playback.mjs';
+import {createNaturalAdvance,createListeningTracker,createUnplayableSkipper,keepQueue,pickSong} from './playback.mjs';
 import {Store,HomePlaylistRequestHandler,createShutdown,createReceiverStatus,traceSessionLifecycle,tracePlayerState,pendingSong,pauseWhileStarting} from './receiver.mjs';
 import {createResumePoint,createPlayOutbox,dataPaths,createVersions,readJson} from './state.mjs';
 import {fileURLToPath} from 'node:url';
-import {createDispatchQueue,createSongGains,readClockNs,createSpeakerWait,createSpeakerState,waitForStore,speakerLevel,startMonitor,DEFAULT_WINDOW,parseWindow,windowArgs} from './speakers.mjs';
+import {createSpeakerWait,createSpeakerState,startMonitor,DEFAULT_WINDOW,parseWindow} from './speakers.mjs';
+import {createGroup} from './group.mjs';
 import {createEventLog} from './event-log.mjs';
-import {createHttp,errorCauses,isSongId} from './api/http.mjs';
+import {createHttp} from './api/http.mjs';
 import {createDashboardRoutes} from './api/dashboard.mjs';
 import {createStoreRoutes} from './api/store.mjs';
 import {createControlsRoutes} from './api/controls.mjs';
 import {createClientsRoutes,validateClients} from './api/clients.mjs';
 import http from 'node:http';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile} from 'node:fs/promises';
 import {Player,DefaultLogger,PLAYER_STATUSES} from 'yt-cast-receiver';
 
 const speakers=createSpeakerState();
 const speakerWait=createSpeakerWait(speakers);
-const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,args),clockNs:()=>{
-  const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
-  return readClockNs(host,Number(port||48790));
-},startLeadMs:0});
-
 const root=new URL('./',import.meta.url);
 const {stateDir,configFile,configTmpFile}=dataPaths(root,process.env.HOME_DATA_DIR);
 await mkdir(stateDir,{recursive:true});
@@ -49,223 +45,11 @@ const clientTiming={};
 // This reference does not direct any speaker and may change when reports stop.
 let referenceId=null;
 function selectedClients(){return config.clients.filter(c=>c.selected);}
-function clientVolume(c){
- const level=speakerLevel(playback.volume?.level,c.volumeScale??100);
- return {level,muted:Boolean(playback.volume?.muted||c.muted),balance:c.balance??50};
-}
-// Each step is logged: what HOME sent, what the adapter applied and, from its
-// reports, the volume the renderer is using.
-async function sendVolume(c){
- const volume=clientVolume(c);
- const answer=await apiClient(c,'volume',{volume,epoch:playback.epoch});
- eventLog.add(c.id,`volume sent: ${volume.muted?'muted':`${volume.level} %`}; adapter gain ${answer?.gain} (${answer?.applied})`);
- return answer;
-}
 const rendererGain={};
 const homeStarted=Date.now();
-let runningGroup=null;
-// Repeated presses of + or - become one change. While nothing plays, the new
-// delay simply applies at the next start.
-const retimes=new Map();
-function scheduleRetime(id){
- clearTimeout(retimes.get(id));
- retimes.set(id,setTimeout(()=>{
-  retimes.delete(id);
-  const session=runningGroup,c=selectedClients().find(x=>x.id===id);
-  if(!c||!session||session.epoch!==playback.epoch||playback.paused||playback.starting)return;
-  nativeGroup.retime({client:c,session,delayMs:c.delayMs||0})
-   .then(()=>eventLog.add(id,`delay ${c.delayMs} ms applied while playing`),
-    e=>eventLog.add(id,`delay change failed: ${e.message}; it applies at the next start`,'warn'));
- },300));
-}
-// Cache requests are asynchronous and ordered, so a slow request cannot replace
-// a newer current/next pair after the queue changes.
-let cachePosts=Promise.resolve();
-const songGain=createSongGains({storeUrl:process.env.NEXUS_STORE_URL});
-function requestCache(current,next=null){
- if(!process.env.NEXUS_STORE_URL||!isSongId(current))return;
- cachePosts=cachePosts.catch(()=>{}).then(async()=>{
-  const response=await fetch(new URL('/cache',process.env.NEXUS_STORE_URL),{method:'POST',headers:{'content-type':'application/json'},
-   body:JSON.stringify({current,next:isSongId(next)?next:null}),signal:AbortSignal.timeout(3000)});
-  if(!response.ok)throw Error(`store HTTP ${response.status}`);
- }).catch(e=>eventLog.change('cache-request','HOME',`song store unavailable: ${e.message}`,'warn'));
-}
-// A few seconds into a song, the speakers load the next one in the queue, so
-// that moving to it does not wait for the download. With a song store they load
-// it once the store has it; a skip before that loads it from YouTube.
 const nextVideoId=()=>{const queue=homePlayer.queue.getState();return (queue.next||queue.autoplay)?.id;};
-const storeHas=async videoId=>(await fetch(new URL(`/songs/${videoId}/audio`,process.env.NEXUS_STORE_URL),{method:'HEAD',signal:AbortSignal.timeout(3000)})).ok;
-function schedulePreload(epoch,ids){
- setTimeout(()=>void preloadNext(epoch,ids),4000).unref();
-}
-async function preloadNext(epoch,ids){
- if(playback.epoch!==epoch)return;
- const videoId=nextVideoId();
- if(!videoId||videoId===playback.videoId)return;
- if(runningGroup?.epoch===epoch)runningGroup.nextSent=videoId;
- requestCache(playback.videoId,videoId);
- void songGain(videoId); // known before the next song starts
- if(process.env.NEXUS_STORE_URL){
-  const found=await waitForStore({has:()=>storeHas(videoId),wanted:()=>playback.epoch===epoch&&nextVideoId()===videoId});
-  // The queue may have changed while waiting; then the new next song is loaded.
-  if(found==='stale')return preloadNext(epoch,ids);
-  if(found!=='stored')eventLog.add('HOME',`the next song is not in the song store (${found}); speakers load it from YouTube`,'warn');
- }
- for(const c of selectedClients().filter(c=>ids.includes(c.id)))
-  apiClient(c,'preload',{videoId}).then(r=>{if(r?.loading)eventLog.add(c.id,'loading the next song ahead');},
-   e=>eventLog.add(c.id,`loading the next song failed: ${e.message}`,'warn'));
-}
-
-// A song added or moved after the preload changes which one is next.
-function followQueue(){
- const session=runningGroup;
- if(!session?.nextSent||playback.epoch!==session.epoch)return;
- const next=nextVideoId();
- if(!next||next===session.nextSent)return;
- session.nextSent=next;
- void preloadNext(session.epoch,selectedClients().filter(c=>speakers.reachable(c.id)).map(c=>c.id));
-}
-
-let groupHealth={ok:true,phase:'idle',failures:[],epoch:0};
-function groupFailure(action,selected,failures){
- groupHealth={ok:false,phase:'failed',action,epoch:playback.epoch,failures,at:Date.now()};
- emit('group-failed',{action,failures});
- // Best-effort rollback; never turn a failed group into a success.
- void Promise.allSettled(selected.map(c=>apiClient(c,'stop',{epoch:playback.epoch})));
- return false;
-}
-// A speaker that missed a pause or stop may still be playing. Keep telling it to
-// stop until it answers or a new start includes it. A speaker HOME cannot reach
-// cannot be stopped from here.
-const stopRetries=new Map();
-function retryStop(c){
- const token={};stopRetries.set(c.id,token);
- void (async()=>{
-   const pause=ms=>new Promise(done=>setTimeout(done,ms)),until=Date.now()+2*3600000;
-   let attempt=0,waited=false;
-   while(Date.now()<until&&stopRetries.get(c.id)===token){
-     // Only a selected speaker is polled, so only it can be waited for.
-     if(!speakers.reachable(c.id)&&selectedClients().some(x=>x.id===c.id)){waited=true;await pause(3000);continue;}
-     try{await apiClient(c,'stop',{epoch:playback.epoch});if(stopRetries.get(c.id)===token){stopRetries.delete(c.id);if(attempt||waited)eventLog.add(c.id,'stop reached the speaker after retrying');}return;}
-     // Quick at first, then once a minute, for about two hours.
-     catch{await pause(attempt++<6?5000:60000);}
-   }
- })();
-}
-// Succeeds when at least one speaker did it; the others are told to stop.
-// `away` were already unreachable: they still get the stop, without a new error.
-function partial(action,phase,epoch,selected,done,away=[]){
- const missed=selected.filter((c,i)=>!done[i]);
- if(missed.length===selected.length){for(const c of missed)retryStop(c);return groupFailure(action,selected,missed.map(c=>`${c.id} ${action} failed`));}
- const failures=missed.filter(c=>!away.includes(c)).map(c=>`${c.id} ${action} failed`);
- groupHealth={ok:!failures.length,phase,epoch,failures,at:Date.now()};
- if(failures.length)emit(`speaker-${action}-failed`,{failures});
- for(const c of missed)retryStop(c);
- return true;
-}
-// Commands wait their turn behind a stop, so a sleeping speaker must not hold
-// them for long. A missed stop is retried (retryStop).
-function apiClient(c,action,args={}) {
-  const started=Date.now();
-  args={...args,...windowArgs(audioWindow,action)};
-  return fetch(`${c.url}/command`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action,args}),signal:AbortSignal.timeout(action==='stop'?4000:30000)}).then(async r=>{
-    speakerWait.answered(c.id,true);
-    let x;try{x=await r.json();}catch{throw Error(`Invalid JSON response (HTTP ${r.status})`);}
-    if(!r.ok||!x.ok)throw Error(`HTTP ${r.status}: ${x.error||'command not acknowledged'}`);
-    eventLog.add(c.id,`${action} done in ${Date.now()-started} ms`);return x;
-  }).catch(e=>{
-    // No HTTP reply at all: asleep, off or unplugged.
-    if(e.name==='TimeoutError'||e.name==='TypeError')speakerWait.answered(c.id,false);
-    const elapsedMs=Date.now()-started,causes=errorCauses(e);
-    console.error('HOME client request failure:',JSON.stringify({client:c.id,method:'POST',path:'/command',action,elapsedMs,causes}));
-    const cause=e.cause?.code||e.cause?.message;
-    eventLog.add(c.id,`${action} failed after ${elapsedMs} ms: ${e.message}${cause?` (${cause})`:''}`,'error');throw e;
-  });
-}
-const dispatchQueue=createDispatchQueue();
-let groupStartAbort=null;
-function queueDispatch(action,args={}) {
-  if(['play','pause','stop'].includes(action))groupStartAbort?.abort();
-  const receivedAt=Date.now();
-  return dispatchQueue(async()=>{
-    const dispatchStartedAt=Date.now();
-    // A newer pause, stop, seek or song replaced this start before its turn.
-    if(action==='play'&&args.epoch!==playback.epoch)return false;
-    console.log('HOME trace:',JSON.stringify({event:'dispatch-start',action,receivedAt,dispatchStartedAt,queueWaitMs:dispatchStartedAt-receivedAt}));
-    eventLog.add('HOME',`sending ${action} to speakers (waited ${dispatchStartedAt-receivedAt} ms in queue)`);
-    const selected=selectedClients();
-    if(!selected.length)return true;
-    const away=selected.filter(c=>!speakers.reachable(c.id));
-    if(action==='stop'){
-      const results=await speakerWait.settle(selected,c=>apiClient(c,'stop'));
-      return partial(action,'stopped',args.epoch,selected,results.map(r=>r.status==='fulfilled'&&r.value?.ok===true),away);
-    }
-    if(action==='pause'){
-      const results=await speakerWait.settle(selected,c=>apiClient(c,'pause',{epoch:args.epoch}));
-      return partial(action,'paused',args.epoch,selected,results.map(r=>r.status==='fulfilled'),away);
-    }
-    if(action==='volume'){
-      const results=await speakerWait.settle(selected,sendVolume);
-      // A missed volume change leaves that speaker playing; only report it.
-      const missed=selected.filter((c,i)=>results[i].status==='rejected');
-      const failures=missed.filter(c=>!away.includes(c)).map(c=>`${c.id} volume failed`);
-      if(failures.length)emit('volume-failed',{failures});
-      return missed.length<selected.length;
-    }
-    try{
-      // With none reachable, try them all: one may be back.
-      const starting=away.length<selected.length?selected.filter(c=>!away.includes(c)):selected;
-      for(const c of starting)stopRetries.delete(c.id);
-      for(const c of selected)if(!starting.includes(c)){eventLog.add(c.id,'not reachable, left out of this start; it joins when it answers','warn');retryStop(c);}
-      const controller=new AbortController();groupStartAbort=controller;
-      const pendingEvents=[];let session=null;
-      // The same song gain for every speaker. One that arrives after the start
-      // is applied to the speakers already playing; they ramp to it.
-      const gainDb=songGain(args.videoId);let lateGainDb=null;
-      const applyGain=client=>nativeGroup.retime({client,session,delayMs:client.delayMs||0}).catch(e=>eventLog.add(client.id,`song volume not applied: ${e.message}`,'warn'));
-      const onMember=event=>{
-        if(!session){pendingEvents.push(event);return;}
-        if(runningGroup!==session||playback.epoch!==args.epoch)return;
-        session.joining.delete(event.id);
-        if(event.cancelled)return;
-        if(event.ok){
-          session.started.add(event.id);
-          eventLog.add(event.id,'started as soon as ready');
-          const late=lateGainDb!==null&&selectedClients().find(c=>c.id===event.id);if(late)void applyGain(late);
-          schedulePreload(args.epoch,[event.id]);
-        }else{
-          const failure=`${event.id} ${event.error}`;
-          groupHealth={...groupHealth,ok:false,failures:[...groupHealth.failures,failure]};
-          emit('speaker-start-failed',{failures:[failure]});
-          const client=selectedClients().find(c=>c.id===event.id);if(client)retryStop(client);
-        }
-      };
-      const nativeResult=await nativeGroup.start({
-        clients:starting,videoId:args.videoId,epoch:args.epoch,position:Math.max(0,args.position||0),
-        volumeById:Object.fromEntries(starting.map(c=>[c.id,clientVolume(c)])),
-        fixedDelayMsById:Object.fromEntries(starting.map(c=>[c.id,c.delayMs||0])),
-        stillCurrent:c=>args.epoch===playback.epoch&&(!c||selectedClients().some(x=>x.id===c.id)),onMember,signal:controller.signal,gainDb
-      });
-      if(args.epoch!==playback.epoch)return false;
-      groupHealth={ok:true,phase:'starting',epoch:args.epoch,failures:[],at:nativeResult.at};
-      session=runningGroup={videoId:args.videoId,epoch:args.epoch,position:nativeResult.position,startNs:nativeResult.startNs,at:nativeResult.at,gainDb:nativeResult.gainDb,since:Date.now(),attempts:new Map(),joining:new Set(starting.map(c=>c.id)),started:new Set()};
-      for(const event of pendingEvents)onMember(event);
-      void gainDb.then(gain=>{
-        if(gain===null||gain===session.gainDb||runningGroup!==session||playback.epoch!==args.epoch)return;
-        session.gainDb=lateGainDb=gain;
-        for(const c of selectedClients())if(session.started.has(c.id))void applyGain(c);
-      });
-      emit('native-group-start',{epoch:args.epoch,at:nativeResult.at,clients:nativeResult.started});
-      return true;
-    }catch(e){if(args.epoch!==playback.epoch)return false;console.log('HOME native failure:',JSON.stringify({message:e.message,details:e.details||null}));return groupFailure(action,selected,[e.message]);}
-  },e=>{
-    // Without this, one unreachable speaker could end HOME. The group failure
-    // also sends stop to each speaker on its own.
-    console.log('HOME dispatch failure:',JSON.stringify({action,message:e.message}));
-    return groupFailure(action,selectedClients(),[e.message]);
-  });
-}
-
+const lastObservationSequence=new Map();
+const group=createGroup({playback:()=>playback,audioWindow:()=>audioWindow,selectedClients,nextVideoId,eventLog,emit,speakers,speakerWait,clientTiming,lastObservationSequence});
 let playback={videoId:null,queuePosition:null,position:0,duration:0,paused:true,volume:{level:100,muted:false},updatedAt:Date.now(),observedAt:Date.now(),epoch:Date.now()};
 function currentPosition(){
   let position=playback.position;
@@ -289,7 +73,7 @@ function syncSnapshot(now=Date.now()){
  }
  return {at:now,reference:referenceId,measurements};
 }
-function state(){return {ok:true,audioWindow,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:runningGroup?.videoId===playback.videoId?runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth,syncMonitor:syncSnapshot()};}
+function state(){return {ok:true,audioWindow,pairingCode:receiverStatus.code,phoneCount:connected,error:receiverStatus.error,playback:{...playback,position:currentPosition(),gainDb:group.runningGroup?.videoId===playback.videoId?group.runningGroup.gainDb:null},started:homeStarted,clients:config.clients,revision:seq,groupHealth:group.health,syncMonitor:syncSnapshot()};}
 function emit(type,data={}){
   ++seq;
   const payload=`data: ${JSON.stringify(state())}\n\n`;
@@ -315,14 +99,14 @@ function waitForSpeakerPlaying(epoch,videoId){
 async function startPlayback(videoId,position,callbackAt){
   const epoch=playback.epoch;
   playback.starting=true;
-  const dispatched=await queueDispatch('play',{videoId,position,epoch});
+  const dispatched=await group.queueDispatch('play',{videoId,position,epoch});
   if(playback.epoch!==epoch)return 'superseded';
   const confirmed=dispatched?(!selectedClients().length||await waitForSpeakerPlaying(epoch,videoId)):false;
   if(playback.epoch!==epoch)return 'superseded';
   if(!dispatched||!confirmed){
     playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.epoch++;
     console.log('HOME trace:',JSON.stringify({event:'playback-confirmation-failed',at:Date.now(),epoch:playback.epoch,dispatched,confirmed}));
-    emit('playback-failed');void queueDispatch('stop',{epoch:playback.epoch});return 'failed';
+    emit('playback-failed');void group.queueDispatch('stop',{epoch:playback.epoch});return 'failed';
   }
   emit('play',{videoId,position,queuePosition:playback.queuePosition,callbackAt});
   return 'started';
@@ -351,7 +135,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
     const callbackAt=Date.now();
     listening.start(video.id);
     position=resume.claim(video.id,position);
-    requestCache(video.id);
+    group.requestCache(video.id);
     playback={...playback,videoId:video.id,queuePosition:Number.isInteger(video.context?.index)?video.context.index:null,position,duration:0,paused:false,updatedAt:Date.now(),observedAt:Date.now(),epoch:playback.epoch+1,seekedToEnd:false};
     latestSpeakerPlaying=null;referenceId=null;
     console.log('HOME trace:',JSON.stringify({event:'doPlay',at:callbackAt,epoch:playback.epoch}));
@@ -366,13 +150,13 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
   // The new epoch makes late reports and a pending start from before stale.
   async doPause(){halt();
     emit('pause',{position:Math.round(playback.position*10)/10});
-    void queueDispatch('pause',{epoch:playback.epoch});return true;}
+    void group.queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
     if(!playback.videoId)return false;
     eventLog.add('HOME','resume asked');
     return (await restartAt(playback.position))==='started';
   }
-  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));halt();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
+  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));halt();emit('stop');void group.queueDispatch('stop',{epoch:playback.epoch});return true;}
   async doSeek(position){listening.break();playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
     // While paused, only remember the spot: the library calls resume next.
     if(playback.paused)return true;
@@ -386,7 +170,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
       console.error(text);eventLog.add('HOME',text,'error');
     }
     void store.set('master-volume',{level}).catch(e=>eventLog.add('HOME',`Could not save the master volume: ${e.message}`,'warn'));
-    playback.volume=volume;emit('volume',{volume});void queueDispatch('volume',{volume});return true;}
+    playback.volume=volume;emit('volume',{volume});void group.queueDispatch('volume',{volume});return true;}
   async doGetPosition(){return this.pendingSong()?.position??currentPosition();}
   async doGetDuration(){return this.pendingSong()?0:playback.duration;}
   async doGetVolume(){return playback.volume;}
@@ -406,7 +190,6 @@ const playerStateTrace=tracePlayerState(homePlayer);
 const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
  // A phone with its screen off drops the link; only a tap on disconnect stops the music.
  resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
-const lastObservationSequence=new Map();
 const naturalAdvance=createNaturalAdvance({epoch:()=>playback.epoch,player:homePlayer,playing:PLAYER_STATUSES.PLAYING});
 // A phone that stayed connected over a restart of HOME raises no connect event:
 // the receiver only finds it there once it has started. Both paths call this.
@@ -438,13 +221,13 @@ const web=createHttp({eventLog});
 const app={
   ...web,eventLog,emit,state,subscribers,homePlayer,store,listening,root,
   clientTiming,rendererGain,lastObservationSequence,speakerPlayWaiters,configFile,configTmpFile,
-  selectedClients,apiClient,retryStop,sendVolume,scheduleRetime,keepGroupComplete,naturalAdvance,nextVideoId,deviceVersions,
+  selectedClients,apiClient:group.apiClient,retryStop:group.retryStop,sendVolume:group.sendVolume,scheduleRetime:group.scheduleRetime,keepGroupComplete:group.keepGroupComplete,naturalAdvance,nextVideoId,deviceVersions,
   get playback(){return playback;},
   get config(){return config;},set config(value){config=value;},
   get referenceId(){return referenceId;},set referenceId(value){referenceId=value;},
   get audioWindow(){return audioWindow;},set audioWindow(value){audioWindow=value;},
   get latestSpeakerPlaying(){return latestSpeakerPlaying;},set latestSpeakerPlaying(value){latestSpeakerPlaying=value;},
-  get runningGroup(){return runningGroup;},
+  get runningGroup(){return group.runningGroup;},
 };
 const routes=[createDashboardRoutes(app),createStoreRoutes(app),createControlsRoutes(app),createClientsRoutes(app)];
 const server=http.createServer(async(req,res)=>{
@@ -455,40 +238,9 @@ const server=http.createServer(async(req,res)=>{
 });
 const port=Number(process.env.HOME_PORT||32127);
 server.listen(port,'0.0.0.0',()=>console.log(`HOME listening on port ${port}`));
-// A selected speaker that is not in a running playback (just selected, back
-// again, or it failed) is brought in, at most three times per start. One just selected
-// does not wait: its old report may still look fresh.
-async function keepGroupComplete(justSelected=new Set()){
- const session=runningGroup;
- const current=()=>runningGroup===session&&playback.epoch===session.epoch&&!playback.paused&&!playback.starting;
- if(!session||!current())return;
- // Soon after a start the others have not had time to count as missing.
- const early=Date.now()-session.since<8000;
- if(early&&!justSelected.size)return;
- const selected=selectedClients();
- const reporting=c=>{const last=clientTiming[c.id]?.last;return last?.epoch===session.epoch&&Date.now()-last.receivedAt<8000;};
- const present=selected.filter(c=>!justSelected.has(c.id)&&reporting(c));
- // With nobody reporting there is nothing to join, as at the end of a song.
- if(!present.length)return;
- for(const c of selected){
-  const now=justSelected.has(c.id);
-  // One just selected is tried anyway: it was not being polled until now.
-  if(session.joining.has(c.id)||(!now&&(early||reporting(c)||!speakers.reachable(c.id)||speakers.playing(c.id,session.epoch))))continue;
-  // Selecting a speaker again starts its three attempts over.
-  const tried=(!now&&session.attempts.get(c.id))||{count:0,at:0};
-  if(tried.count>=3||Date.now()-tried.at<15000)continue;
-  session.attempts.set(c.id,{count:tried.count+1,at:Date.now()});session.joining.add(c.id);stopRetries.delete(c.id);
-  // A restarted adapter numbers its reports from 1 again.
-  lastObservationSequence.delete(c.id);
-  eventLog.add(c.id,`joining the running playback, attempt ${tried.count+1} of 3`);
-  nativeGroup.join({client:c,session,volume:clientVolume(c),delayMs:c.delayMs||0,stillCurrent:()=>current()&&selectedClients().some(x=>x.id===c.id)})
-   .then(()=>{eventLog.add(c.id,'joined the running playback');schedulePreload(session.epoch,[c.id]);},e=>eventLog.add(c.id,`join failed: ${e.message}`,'error'))
-   .finally(()=>session.joining.delete(c.id));
- }
-}
 setInterval(()=>{
- followQueue();
- void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error'));
+ group.followQueue();
+ void group.keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error'));
 },3000).unref();
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
 // Asked only while a dashboard is open. Disabled speakers are asked too.
@@ -503,14 +255,14 @@ async function deviceVersions(){
 }
 // A speaker back from being away gets its three join attempts again.
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null,
- onPoll:(c,status)=>{if(speakers.polled(c.id,status))runningGroup?.attempts.delete(c.id);}});
+ onPoll:(c,status)=>{if(speakers.polled(c.id,status))group.runningGroup?.attempts.delete(c.id);}});
 eventLog.add('HOME','HOME started');
 // A crash skips the shutdown that stops the speakers, and a restarted HOME does
 // not know what they are playing.
-void queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
+void group.queueDispatch('stop',{epoch:playback.epoch}).catch(e=>eventLog.add('HOME',`startup stop failed: ${e.message}`,'error'));
 const shutdown=createShutdown({
  stopTimers:()=>{receiverStatus.stop();pairing.stop();},
- stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition(),{playing:!playback.paused,kept:homePlayer.snapshot()});}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return queueDispatch('stop',{epoch:playback.epoch});},
+ stopSpeakers:()=>{listening.break();try{resume.save(playback.videoId,currentPosition(),{playing:!playback.paused,kept:homePlayer.snapshot()});}catch(e){console.log('HOME: resume point not saved',e.message);}playback.epoch++;return group.queueDispatch('stop',{epoch:playback.epoch});},
  closeServer:()=>{for(const s of subscribers)s.end();server.close();},
  exit:code=>process.exit(code),
 });
