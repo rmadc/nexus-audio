@@ -4,41 +4,12 @@
 // cannot reach YouTube here, and nothing in these checks depends on it.
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
-import {mkdtemp,readFile,rm,stat} from 'node:fs/promises';
-import {createServer} from 'node:net';
-import {tmpdir} from 'node:os';
+import {readFile,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {startHome} from './home-rig.mjs';
 
 const homeDir=fileURLToPath(new URL('../',import.meta.url));
-const freePort=()=>new Promise((resolve,reject)=>{
-  const probe=createServer();
-  probe.on('error',reject);
-  probe.listen(0,'127.0.0.1',()=>{const {port}=probe.address();probe.close(()=>resolve(port));});
-});
-
-async function startHome(){
-  const dir=await mkdtemp(join(tmpdir(),'home-startup-'));
-  const port=await freePort();
-  const child=spawn(process.execPath,['server.mjs'],{cwd:homeDir,stdio:['ignore','pipe','pipe'],
-    env:{...process.env,HOME_DATA_DIR:dir,HOME_PORT:String(port),NEXUS_STORE_URL:'',NEXUS_CLOCK_PROBE:''}});
-  let output='';
-  for(const stream of [child.stdout,child.stderr])stream.on('data',chunk=>{output=(output+chunk).slice(-4000);});
-  const exited=new Promise(done=>child.once('exit',done));
-  const base=`http://127.0.0.1:${port}`;
-  const giveUp=Date.now()+20000;
-  for(;;){
-    if(child.exitCode!==null)throw Error(`HOME exited while starting: ${output.slice(-600)}`);
-    try{if((await fetch(`${base}/api/state`,{signal:AbortSignal.timeout(1000)})).ok)break;}catch{}
-    if(Date.now()>giveUp){child.kill();throw Error(`HOME did not answer in 20 s: ${output.slice(-600)}`);}
-    await new Promise(done=>setTimeout(done,100));
-  }
-  return {base,dir,async stop(){
-    child.kill();await exited;
-    await rm(dir,{recursive:true,force:true}).catch(()=>{});
-  }};
-}
 
 let home;
 before(async()=>{home=await startHome();});
