@@ -279,7 +279,8 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/api/dashboard.mjs` | The dashboard's files, `/api/state`, the event log, the versions and the event stream |
 | `home/api/store.mjs` | The song store as the dashboard sees it: the list, keeping and deleting songs, playing one |
 | `home/api/controls.mjs` | The dashboard's master volume, play and pause, and the audio window |
-| `home/api/clients.mjs` | The speaker list (`/api/clients`) and the reports speakers send while they play (`/api/observation`) |
+| `home/api/clients.mjs` | The speaker list (`/api/clients`) and its validation |
+| `home/api/observation.mjs` | The reports speakers send while they play (`/api/observation`) |
 | `home/receiver.mjs` | The YouTube receiver: starting it again after it stops, pairing and error status for the healthcheck, session tracing, the Pause that a starting song would lose, shutdown without telling YouTube, the receiver's data store and the playlist handler |
 | `home/speakers.mjs` | The speakers: whether each answers, which are waited for, the one-at-a-time command queue, the clock server's time, volume, loudness, the audio window, the next-song wait, and the monitor that polls them |
 | `home/now-playing.mjs` | What is playing now: song, position, epoch, the wait for the speakers to confirm a start, the pause and stop that start a new epoch, the sync snapshot |

@@ -11,6 +11,7 @@ import {createDashboardRoutes} from './api/dashboard.mjs';
 import {createStoreRoutes} from './api/store.mjs';
 import {createControlsRoutes} from './api/controls.mjs';
 import {createClientsRoutes,validateClients} from './api/clients.mjs';
+import {createObservationRoutes} from './api/observation.mjs';
 import http from 'node:http';
 import {mkdir,readFile} from 'node:fs/promises';
 import {Player,DefaultLogger,PLAYER_STATUSES} from 'yt-cast-receiver';
@@ -166,7 +167,7 @@ const app={
   get latestSpeakerPlaying(){return now.latestSpeakerPlaying;},set latestSpeakerPlaying(value){now.latestSpeakerPlaying=value;},
   get runningGroup(){return group.runningGroup;},
 };
-const routes=[createDashboardRoutes(app),createStoreRoutes(app),createControlsRoutes(app),createClientsRoutes(app)];
+const routes=[createDashboardRoutes(app),createStoreRoutes(app),createControlsRoutes(app),createClientsRoutes(app),createObservationRoutes(app)];
 const server=http.createServer(async(req,res)=>{
   try{
     for(const route of routes)if(await route(req,res))return;
