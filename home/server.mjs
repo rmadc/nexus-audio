@@ -23,6 +23,10 @@ import {pickSong} from './pick-song.mjs';
 import {speakerLevel} from './volume.mjs';
 import {createVersions,readJson} from './versions.mjs';
 import {createEventLog,startMonitor} from './event-log.mjs';
+import http from 'node:http';
+import {DEFAULT_WINDOW,parseWindow,windowArgs} from './audio-window.mjs';
+import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
+import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
 
 const speakers=createSpeakerState();
 const speakerWait=createSpeakerWait(speakers);
@@ -30,10 +34,6 @@ const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,ar
   const [host,port]=(process.env.NEXUS_CLOCK_PROBE||'127.0.0.1:48790').split(':');
   return readClockNs(host,Number(port||48790));
 },startLeadMs:0});
-import http from 'node:http';
-import {DEFAULT_WINDOW,parseWindow,windowArgs} from './audio-window.mjs';
-import {mkdir,readFile,writeFile,rename} from 'node:fs/promises';
-import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
 
 const root=new URL('./',import.meta.url);
 const {stateDir,configFile,configTmpFile}=dataPaths(root,process.env.HOME_DATA_DIR);
@@ -46,7 +46,8 @@ class Store extends DataStore {
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
 const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',import.meta.resolve('yt-cast-receiver')));
 traceSessionLifecycle(ReceiverSession, text=>console.log(text));
-const validId=/^[A-Za-z0-9_-]{1,40}$/;
+const validClientId=/^[A-Za-z0-9_-]{1,40}$/;
+const isSongId=id=>typeof id==='string'&&/^[A-Za-z0-9_-]{11}$/.test(id);
 const eventLog=createEventLog();
 // version.json is written by deploy.ps1. A local run has none.
 const homeBuild=readJson(new URL('./version.json',root));
@@ -64,7 +65,7 @@ function validate(body){
   if(!body || !Array.isArray(body.clients)||body.clients.length>24)throw Error('Invalid clients');
   const ids=new Set();
   return {clients:body.clients.map(c=>{
-    if(!validId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
+    if(!validClientId.test(c.id)||ids.has(c.id)||typeof c.selected!=='boolean'||!Number.isInteger(c.delayMs)||c.delayMs<0||c.delayMs>10000 || typeof c.url!=='string' || !/^http:\/\/(?:192\.168\.[0-9.]+|10\.[0-9.]+|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9.]+|localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(c.url))throw Error('Invalid client (ID, delay or HTTP URL)');
     ids.add(c.id);
     // This speaker's factor: its percentage of the phone's volume.
     const volumeScale=c.volumeScale===undefined?100:c.volumeScale;
@@ -118,10 +119,10 @@ function scheduleRetime(id){
 let cachePosts=Promise.resolve();
 const songGain=createSongGains({storeUrl:process.env.NEXUS_STORE_URL});
 function requestCache(current,next=null){
- if(!process.env.NEXUS_STORE_URL||!/^[A-Za-z0-9_-]{11}$/.test(current||''))return;
+ if(!process.env.NEXUS_STORE_URL||!isSongId(current))return;
  cachePosts=cachePosts.catch(()=>{}).then(async()=>{
   const response=await fetch(new URL('/cache',process.env.NEXUS_STORE_URL),{method:'POST',headers:{'content-type':'application/json'},
-   body:JSON.stringify({current,next:next&&/^[A-Za-z0-9_-]{11}$/.test(next)?next:null}),signal:AbortSignal.timeout(3000)});
+   body:JSON.stringify({current,next:isSongId(next)?next:null}),signal:AbortSignal.timeout(3000)});
   if(!response.ok)throw Error(`store HTTP ${response.status}`);
  }).catch(e=>eventLog.change('cache-request','HOME',`song store unavailable: ${e.message}`,'warn'));
 }
@@ -422,10 +423,10 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
 const logger=new DefaultLogger();logger.setLevel('warn');
 const resume=createResumePoint(new URL('resume-point.json',stateDir));
 const store=new Store();store.setLogger(logger);
-// The master volume survives a restart, or the phone would be told 100 %.
 let audioWindow=DEFAULT_WINDOW;
 try{const saved=await store.get('audio-window');if(saved)audioWindow=parseWindow(saved);}
 catch(e){eventLog.add('HOME',`Could not read the audio window: ${e.message}`,'warn');}
+// The master volume survives a restart, or the phone would be told 100 %.
 const savedLevel=(await store.get('master-volume').catch(()=>null))?.level;
 if(Number.isInteger(savedLevel)&&savedLevel>=0&&savedLevel<=100)playback.volume={level:savedLevel,muted:false};
 class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
@@ -465,10 +466,12 @@ let naturalAdvanceRetryCount=0;
 let naturalAdvanceRetryTimer=null;
 async function naturalAdvance(sourceVideoId,eventName){
   const key=`${playback.epoch}:${sourceVideoId}`;
+  // While the queue is updating, try again in 250 ms, up to 20 times.
+  const retryLater=()=>{if(!naturalAdvanceRetryTimer&&naturalAdvanceRetryCount<20){naturalAdvanceRetryCount++;naturalAdvanceRetryTimer=setTimeout(()=>{naturalAdvanceRetryTimer=null;if(playback.epoch===Number(key.split(':')[0]))void naturalAdvance(sourceVideoId,eventName);},250);}};
   if(naturalAdvanceInFlight||lastNaturalAdvanceKey===key||homePlayer.status!==PLAYER_STATUSES.PLAYING)return false;
   if(homePlayer.queue.isUpdating){
     if(naturalAdvanceRetryKey!==key){naturalAdvanceRetryKey=key;naturalAdvanceRetryCount=0;}
-    if(!naturalAdvanceRetryTimer&&naturalAdvanceRetryCount<20){naturalAdvanceRetryCount++;naturalAdvanceRetryTimer=setTimeout(()=>{naturalAdvanceRetryTimer=null;if(playback.epoch===Number(key.split(':')[0]))void naturalAdvance(sourceVideoId,eventName);},250);}
+    retryLater();
     return false;
   }
   if(naturalAdvanceRetryTimer){clearTimeout(naturalAdvanceRetryTimer);naturalAdvanceRetryTimer=null;}
@@ -479,7 +482,7 @@ async function naturalAdvance(sourceVideoId,eventName){
     const advanced=await homePlayer.next();
     if(!advanced&&homePlayer.queue.isUpdating){
       lastNaturalAdvanceKey='';naturalAdvanceRetryKey=key;
-      if(!naturalAdvanceRetryTimer&&naturalAdvanceRetryCount<20){naturalAdvanceRetryCount++;naturalAdvanceRetryTimer=setTimeout(()=>{naturalAdvanceRetryTimer=null;if(playback.epoch===Number(key.split(':')[0]))void naturalAdvance(sourceVideoId,eventName);},250);}
+      retryLater();
     }
     return advanced;
   }
@@ -513,8 +516,18 @@ const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 // A browser may only change things from HOME's own page, over HTTP or through
 // the HTTPS proxy.
 const foreignOrigin=req=>Boolean(req.headers.origin)&&![`http://${req.headers.host}`,`https://${req.headers.host}`].includes(req.headers.origin);
-// What a phone needs to install the dashboard as an app.
-const appFiles={'/manifest.webmanifest':'application/manifest+json','/icon-192.png':'image/png','/icon-512.png':'image/png'};
+// The dashboard's files by URL: the file in ui/ and its content type. A phone
+// needs the manifest and the icons to install the dashboard as an app.
+const uiFiles={
+  '/':['index.html','text/html; charset=utf-8'],
+  '/app.js':['app.js','text/javascript; charset=utf-8'],
+  '/style.css':['style.css','text/css; charset=utf-8'],
+  '/favicon-heart-32.png':['favicon-heart-32.png','image/png'],
+  '/manifest.webmanifest':['manifest.webmanifest','application/manifest+json'],
+  '/icon-192.png':['icon-192.png','image/png'],
+  '/icon-512.png':['icon-512.png','image/png'],
+};
+const pageSecurity="default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'";
 let requestFailureId=0;
 function errorCauses(error){
   const causes=[];let current=error;
@@ -534,9 +547,11 @@ const json=(res,status,obj,error)=>{
   if(status>=400)logRequestFailure(res.req,status,obj?.error||'Request failed',error);
   return res.writeHead(status,{...headers,'content-type':'application/json'}).end(JSON.stringify(obj));
 };
+// Answers 403 and returns true when the request comes from another site's page.
+const denyForeign=(req,res)=>{if(!foreignOrigin(req))return false;json(res,403,{error:'Origin mismatch'});return true;};
 async function body(req){let text='';for await(const part of req){text+=part;if(text.length>8192)throw Error('Too large');}
   try{return JSON.parse(text);}catch{throw new SyntaxError('Invalid JSON body');}}
-// NEXUS_TRACK_METADATA_V4_2: independent public metadata lookup; not in playback loop.
+// Title and artist from YouTube's public oEmbed page; not part of playback.
 const trackInfoCache=new Map();
 async function getPublicTrackInfo(videoId){
  const now=Date.now(),cached=trackInfoCache.get(videoId);
@@ -558,32 +573,15 @@ async function getPublicTrackInfo(videoId){
 }
 
 const server=http.createServer(async(req,res)=>{
-  // NEXUS_HOT_ASSETS_V1: only disk reads on browser/download request, never in audio loop.
-  if(req.method==='GET'&&Object.hasOwn(appFiles,req.url)){
-    const bytes=await readFile(new URL(`./ui${req.url}`,root));
-    res.writeHead(200,{...headers,'content-type':appFiles[req.url],'content-length':bytes.length}).end(bytes);return;
-  }
-  if(req.method==='GET'&&req.url==='/favicon-heart-32.png'){
-    const bytes=await readFile(new URL('./ui/favicon-heart-32.png',root));
-    res.writeHead(200,{...headers,'content-type':'image/png','content-length':bytes.length}).end(bytes);return;
+  if(req.method==='GET'&&Object.hasOwn(uiFiles,req.url)){
+    const [file,type]=uiFiles[req.url];
+    const bytes=await readFile(new URL(`./ui/${file}`,root));
+    res.writeHead(200,{...headers,'content-type':type,'content-length':bytes.length,...(req.url==='/'&&{'content-security-policy':pageSecurity})}).end(bytes);return;
   }
   if(req.method==='GET'&&req.url?.startsWith('/api/track-info?')){
     const id=new URL(req.url,'http://localhost').searchParams.get('id')||'';
-    if(!/^[A-Za-z0-9_-]{11}$/.test(id)){json(res,400,{ok:false,error:'Invalid track ID'});return;}
+    if(!isSongId(id)){json(res,400,{ok:false,error:'Invalid track ID'});return;}
     json(res,200,await getPublicTrackInfo(id));return;
-  }
-  if(req.method==='GET'&&req.url==='/app.js'){
-    const bytes=await readFile(new URL('./ui/app.js',root));
-    res.writeHead(200,{...headers,'content-type':'text/javascript; charset=utf-8'}).end(bytes);return;
-  }
-  if(req.method==='GET'&&req.url==='/style.css'){
-    const bytes=await readFile(new URL('./ui/style.css',root));
-    res.writeHead(200,{...headers,'content-type':'text/css; charset=utf-8'}).end(bytes);return;
-  }
-  if(req.method==='GET'&&req.url==='/'){
-    const bytes=await readFile(new URL('./ui/index.html',root));
-    res.writeHead(200,{...headers,'content-type':'text/html; charset=utf-8',
-      'content-security-policy':"default-src 'self'; connect-src 'self'; img-src 'self' https://i.ytimg.com; style-src 'self'; script-src 'self'; object-src 'none'"}).end(bytes);return;
   }
 
  try{
@@ -609,7 +607,7 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   if((req.method==='PUT'||req.method==='DELETE')&&/^\/api\/store\/songs\/[A-Za-z0-9_-]{11}(?:\/sticky)?$/.test(req.url)){
-    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    if(denyForeign(req,res))return;
     if(!process.env.NEXUS_STORE_URL){json(res,404,{error:'no song store'});return;}
     try{
       const request={method:req.method,signal:AbortSignal.timeout(10000)};
@@ -621,9 +619,9 @@ const server=http.createServer(async(req,res)=>{
     return;
   }
   if(req.method==='POST'&&req.url==='/api/store/play'){
-    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    if(denyForeign(req,res))return;
     const {videoId}=await body(req);
-    if(typeof videoId!=='string'||!/^[A-Za-z0-9_-]{11}$/.test(videoId)){json(res,400,{error:'Invalid video ID'});return;}
+    if(!isSongId(videoId)){json(res,400,{error:'Invalid video ID'});return;}
     // Starting takes seconds, so the answer does not wait for it.
     homePlayer.dashboardPick=videoId;
     homePlayer.pick(videoId).catch(e=>eventLog.add('HOME',`playing the picked song failed: ${e.message}`,'error'));
@@ -640,8 +638,7 @@ const server=http.createServer(async(req,res)=>{
     const remote=req.socket.remoteAddress?.replace(/^::ffff:/,'');
     if(remote!==expectedHost){json(res,403,{ok:false,error:'Client address mismatch'});return;}
     const allowedEvents=new Set(['playing','timeupdate','ended']);
-    const validId=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{11}$/.test(value);
-    if(!validId(incoming.videoId)||!Number.isInteger(incoming.epoch)||!Number.isInteger(incoming.sequence)||!allowedEvents.has(incoming.event)||!Number.isFinite(incoming.position)||!Number.isFinite(incoming.duration)){json(res,400,{ok:false,error:'Invalid observation'});return;}
+    if(!isSongId(incoming.videoId)||!Number.isInteger(incoming.epoch)||!Number.isInteger(incoming.sequence)||!allowedEvents.has(incoming.event)||!Number.isFinite(incoming.position)||!Number.isFinite(incoming.duration)){json(res,400,{ok:false,error:'Invalid observation'});return;}
     if(incoming.epoch!==playback.epoch){eventLog.change(`stale:${client.id}`,client.id,`late report from the replaced playback ${incoming.epoch}, ignored`,'info');json(res,200,{ok:true,ignored:'stale-epoch'});return;}
     // A restarted adapter counts from 1 again, so only compare within one playback.
     const previous=lastObservationSequence.get(incoming.clientId);
@@ -701,7 +698,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,{ok:true});return;
   }
   if(req.method==='PUT'&&req.url==='/api/volume'){
-    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    if(denyForeign(req,res))return;
     // The dashboard's master volume: the library tells the phone, so its slider follows.
     const {level}=await body(req);
     if(!Number.isInteger(level)||level<0||level>100)throw Error('Invalid master volume (0 to 100)');
@@ -709,7 +706,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/playback'){
-    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    if(denyForeign(req,res))return;
     // The dashboard's play and pause: the library tells the phone, so its button follows.
     const {paused}=await body(req);
     if(typeof paused!=='boolean')throw Error('Invalid pause value');
@@ -717,7 +714,7 @@ const server=http.createServer(async(req,res)=>{
     json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/window'){
-    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    if(denyForeign(req,res))return;
     // Takes effect from the next song each speaker loads.
     const next=parseWindow(await body(req));
     await store.set('audio-window',next);audioWindow=next;
@@ -725,7 +722,7 @@ const server=http.createServer(async(req,res)=>{
     emit('window-changed');json(res,200,state());return;
   }
   if(req.method==='PUT'&&req.url==='/api/clients'){
-    if(foreignOrigin(req)){json(res,403,{error:'Origin mismatch'});return;}
+    if(denyForeign(req,res))return;
     const incoming=await body(req),next=validate(incoming);
     const before=new Map(config.clients.map(c=>[c.id,c]));
     const tmp=configTmpFile;
@@ -767,7 +764,7 @@ const server=http.createServer(async(req,res)=>{
  }catch(e){json(res,400,{error:e.message},e);}
 });
 const port=Number(process.env.HOME_PORT||32127);
-server.listen(port,'0.0.0.0',()=>console.log(`HOME v2 preview http://<pi-ip>:${port}/ (separate from legacy coordinator)`));
+server.listen(port,'0.0.0.0',()=>console.log(`HOME listening on port ${port}`));
 // A selected speaker that is not in a running playback (just selected, back
 // again, or it failed) is brought in, at most three times per start. One just selected
 // does not wait: its old report may still look fresh.
@@ -804,7 +801,6 @@ setInterval(()=>{
  void keepGroupComplete().catch(e=>eventLog.add('HOME',`join check failed: ${e.message}`,'error'));
 },3000).unref();
 const [clockHost,clockPort]=(process.env.NEXUS_CLOCK_PROBE||'').split(':');
-// A speaker back from being away gets its three join attempts again.
 // Asked only while a dashboard is open. Disabled speakers are asked too.
 async function deviceVersions(){
  const ask=async url=>{try{const r=await fetch(url,{signal:AbortSignal.timeout(2000)});return r.ok?await r.json():null;}catch{return null;}};
@@ -815,6 +811,7 @@ async function deviceVersions(){
  ]);
  return versions.list(['home',...(store?['song-store']:[]),'clock',...config.clients.map(c=>c.id)]);
 }
+// A speaker back from being away gets its three join attempts again.
 startMonitor({log:eventLog,clients:selectedClients,clockAddress:clockHost?{host:clockHost,port:Number(clockPort||48790)}:null,
  onPoll:(c,status)=>{if(speakers.polled(c.id,status))runningGroup?.attempts.delete(c.id);}});
 eventLog.add('HOME','HOME started');
