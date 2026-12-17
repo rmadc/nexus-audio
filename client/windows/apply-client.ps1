@@ -5,6 +5,7 @@
 param(
   [string]$Lab = (Join-Path $HOME 'Code\nexus-wasapi-lab'),
   [switch]$Rollback,
+  [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$RenameFrom,  # the old client ID, when this PC's speaker is renamed
   [switch]$NoRestart  # copy files only; for testing against a scratch folder
 )
 $ErrorActionPreference = 'Stop'
@@ -77,7 +78,7 @@ if ($Rollback) {
     $match = Select-String -LiteralPath $launcher -Pattern "NEXUS_OBSERVATION_CLIENT_ID='([^']+)'"
     if ($match) { $oldId = $match.Matches[0].Groups[1].Value }
   }
-  if ($oldId -and $oldId -cne $newId) { throw "This PC is client $oldId, but the release is for $newId" }
+  if ($oldId -and $oldId -cne $newId -and $oldId -cne $RenameFrom) { throw "This PC is client $oldId, but the release is for $newId" }
 
   # 2. Save what is about to be replaced, then copy and verify.
   $saveTo = Join-Path $backups (Get-Date -Format 'yyyyMMdd-HHmmssfff')

@@ -6,11 +6,13 @@
 #        pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target <ssh host>
 #        If its name does not resolve: -Target <user>@<ip> -HostKeyAlias <ssh name>
 # Roll back the last install: add -Rollback.
+# Rename this PC's speaker: add -RenameFrom <old ID> once.
 [CmdletBinding()]
 param(
   [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,40}$')][string]$ClientId,
   [ValidatePattern('^[\w.@-]*$')][string]$Target,
   [ValidatePattern('^[\w.-]*$')][string]$HostKeyAlias,  # when -Target is an IP address
+  [ValidatePattern('^[A-Za-z0-9_-]*$')][string]$RenameFrom,  # this PC's old client ID, to rename its speaker
   [switch]$Rollback
 )
 $ErrorActionPreference = 'Stop'
@@ -80,7 +82,7 @@ Write-Host "Release $commit for $ClientId ($($hashes.Count) files) in $release"
 
 # 3. Install here, or copy to the target PC and install there. apply-client.ps1
 #    verifies the hashes before it changes anything.
-$switches = @(if ($Rollback) { '-Rollback' })
+$switches = @(if ($Rollback) { '-Rollback' }; if ($RenameFrom) { '-RenameFrom', $RenameFrom })
 $ssh = @('-o', 'BatchMode=yes')
 if ($HostKeyAlias) { $ssh += '-o', "HostKeyAlias=$HostKeyAlias", '-o', 'StrictHostKeyChecking=yes' }
 if (!$Target) {
