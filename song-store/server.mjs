@@ -17,6 +17,11 @@ const cache=createCacheManager({db,dataDir,getMetadata:songs.probe,
 if(archive){void archive.sync();setInterval(()=>void archive.sync(),5*60000).unref();}
 // Written into the release by deploy.ps1.
 let buildVersion={};try{buildVersion=JSON.parse(fs.readFileSync(new URL('./version.json',import.meta.url),'utf8'));}catch{}
+// Reads a small JSON body and passes it to `done`; a body that is not JSON is a 400.
+function readJson(req,res,limit,done){
+ let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>limit)req.destroy();});
+ req.on('end',()=>{let value;try{value=JSON.parse(body);}catch{res.writeHead(400);return res.end();}done(value);});
+}
 const server=http.createServer((req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
  if(pathname==='/health' && req.method==='GET'){res.writeHead(200);return res.end('ok');}
@@ -31,8 +36,7 @@ const server=http.createServer((req,res)=>{
  }
  const manage=/^\/songs\/([A-Za-z0-9_-]{11})(?:\/(sticky))?$/.exec(pathname);
  if(manage && req.method==='PUT' && manage[2]==='sticky'){
-  let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy();});
-  req.on('end',()=>{let value;try{value=JSON.parse(body);}catch{res.writeHead(400);return res.end();}
+  readJson(req,res,1024,value=>{
    if(typeof value?.sticky!=='boolean'){res.writeHead(400);return res.end();}
    if(!db.prepare('SELECT 1 FROM songs WHERE video_id=?').get(manage[1])){res.writeHead(404);return res.end();}
    db.prepare('INSERT INTO song_preferences(video_id,sticky) VALUES (?,?) ON CONFLICT(video_id) DO UPDATE SET sticky=excluded.sticky').run(manage[1],Number(value.sticky));
@@ -50,15 +54,12 @@ const server=http.createServer((req,res)=>{
   }catch(e){console.error(`delete ${manage[1]}: ${e.message}`);res.writeHead(500);return res.end();}
  }
  if(pathname==='/cache' && req.method==='POST'){
-  let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>1024)req.destroy();});
-  req.on('end',()=>{let request;try{request=JSON.parse(body);}catch{res.writeHead(400);return res.end();}
+  readJson(req,res,1024,request=>{
    if(!request||!validId(request.current)||(request.next!=null&&!validId(request.next))){res.writeHead(400);return res.end();}
    cache.request(request.current,request.next);res.writeHead(202);res.end();});return;
  }
  if(pathname==='/plays' && req.method==='POST'){
-  let body='';req.setEncoding('utf8');req.on('data',chunk=>{body+=chunk;if(body.length>4096)req.destroy();});
-  req.on('end',()=>{
-   let event;try{event=JSON.parse(body);}catch{res.writeHead(400);return res.end();}
+  readJson(req,res,4096,event=>{
    if(!event || typeof event.eventId!=='string' || !/^[a-f0-9-]{36}$/.test(event.eventId) || !validId(event.videoId) ||
       typeof event.playedAt!=='string' || !Number.isFinite(Date.parse(event.playedAt)) ||
       !Number.isFinite(event.listenedSeconds) || event.listenedSeconds<=0 || event.listenedSeconds>86400){res.writeHead(400);return res.end();}

@@ -27,12 +27,17 @@ export function staleness(row,now=Date.now()){
  const age=Math.max(0,now-(Date.parse(row.last_played||row.added_at)||now));
  return age/(1+Math.log2(1+row.plays));
 }
+// Every song with what ranks it: when it was added and last played, how often, and
+// whether it is kept for good.
+export function rankingRows(db){
+ return db.prepare(`SELECT s.video_id,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
+ FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id`).all();
+}
 // Prefer recently played and frequently played songs. Never delete metadata or
 // history; a missing file is a cache miss and may be downloaded again later.
 export function makeRoom({db,audioDir,protectedIds,needed,used,limit=LIMIT_BYTES,now=Date.now()}){
  if(used+needed<=limit)return used;
- const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
- FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id`).all();
+ const rows=rankingRows(db);
  const candidates=rows.filter(row=>!protectedIds.has(row.video_id)).map(row=>({...row,score:staleness(row,now)}))
   .sort((a,b)=>a.sticky-b.sticky||b.score-a.score||a.video_id.localeCompare(b.video_id));
  for(const row of candidates){

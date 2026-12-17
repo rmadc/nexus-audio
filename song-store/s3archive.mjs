@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {staleness} from './capacity.mjs';
+import {staleness,rankingRows} from './capacity.mjs';
 
 const CATALOG_COPIES=7;
 
@@ -23,8 +23,7 @@ export function createS3Archive({db,dataDir,targets,log=console.log,now=Date.now
  // Which songs this archive should hold: the freshest and most played that fit.
  // Deciding first, then copying, stops a song from being uploaded and evicted in turn.
  function plan(listed,limit){
-  const rows=db.prepare(`SELECT s.video_id,s.filename,s.added_at,COALESCE(pref.sticky,0) AS sticky,COUNT(p.event_id) AS plays,MAX(p.played_at) AS last_played
-  FROM songs s LEFT JOIN play_events p ON p.video_id=s.video_id LEFT JOIN song_preferences pref ON pref.video_id=s.video_id GROUP BY s.video_id`).all();
+  const rows=rankingRows(db);
   const deleted=new Set(db.prepare('SELECT filename FROM deleted_audio').all().map(row=>'audio/'+row.filename));
   const known=new Set(rows.map(row=>'audio/'+row.filename));
   const songs=rows.map(row=>{

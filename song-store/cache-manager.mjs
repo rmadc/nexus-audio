@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {Transform} from 'node:stream';import {pipeline} from 'node:stream/promises';
 import {LIMIT_BYTES,usedBytes,lockWriter,makeRoom} from './capacity.mjs';
 import {createProbe} from './probe.mjs';
+import {fileExt,saveSong} from './store.mjs';
 const args=['--no-playlist','--no-warnings','--quiet','--extractor-args','youtube:player_client=visionos','-f','bestaudio'];
 const MAX_TRACK_BYTES=100*1024**2;
 // YouTube sometimes refuses one lookup as a bot and accepts a later one. Two more
@@ -62,8 +63,7 @@ export function createCacheManager({db,dataDir,limit=LIMIT_BYTES,getMetadata=cre
     const info=await getMetadata(id);
     if(info.id!==id)throw Error('Metadata ID mismatch');
     if(Number.isFinite(info.filesize)&&info.filesize>MAX_TRACK_BYTES)throw Error('Song exceeds 100 MiB limit');
-    const ext=typeof info.ext==='string'&&/^[a-z0-9]{1,6}$/.test(info.ext)?info.ext:'bin';
-    const filename=id+'.'+ext;
+    const filename=id+'.'+fileExt(info);
     child=startDownload(id);child.stderr?.resume();
     timer=setTimeout(()=>child.kill(),120000);timer.unref();
     const exit=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',code=>code===0?resolve():reject(Error(`yt-dlp exited ${code}`)));});
@@ -71,7 +71,7 @@ export function createCacheManager({db,dataDir,limit=LIMIT_BYTES,getMetadata=cre
      try{await Promise.all([written,exit]);}
      catch(e){child.kill();await exit.catch(()=>{});throw e;}
     });
-    try{db.prepare(`INSERT INTO songs VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(video_id) DO UPDATE SET title=excluded.title,artist=excluded.artist,album=excluded.album,duration=excluded.duration,artwork_url=excluded.artwork_url,filename=excluded.filename,added_at=excluded.added_at`).run(id,info.track||info.title||null,info.artist||null,info.album||null,Number.isFinite(info.duration)?info.duration:null,info.thumbnail||null,filename,new Date().toISOString());}
+    try{saveSong(db,info,filename);}
     catch(e){fs.unlinkSync(path.join(audioDir,filename));throw e;}
     log(`cached ${id}`);onStored();
    }catch(e){log(`cache ${id} failed: ${e.message}`);if(refused(e))retry(id);}
