@@ -2,8 +2,8 @@
 # machine and installs it there. The installed files are never edited by hand.
 # The renderer and runtime are the ones CI built from the same commit
 # (get-build.ps1); nothing is compiled here or on the speaker. The Windows
-# counterpart is deploy-client.ps1.
-# Usage: pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
+# counterpart is deploy-speaker-windows.ps1.
+# Usage: pwsh scripts/deploy-speaker-linux.ps1 -ClientId RAPTOP -Target raptop
 # Roll back the last install: add -Rollback.
 # A NixOS speaker needs sudo without a password, to import what CI built.
 [CmdletBinding()]

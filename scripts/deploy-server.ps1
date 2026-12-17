@@ -1,7 +1,7 @@
 # Builds a release of one Linux service from the current commit, copies it to the
 # Linux host and starts it. Only that service of the nexus-audio Compose project
 # is touched. The copy on the host is never edited by hand.
-# Usage: pwsh scripts/deploy.ps1 -Service clock|home|song-store|https -Target <ssh host>
+# Usage: pwsh scripts/deploy-server.ps1 -Service clock|home|song-store|https -Target <ssh host>
 # Roll back: check out an earlier commit and run this script again.
 [CmdletBinding()]
 param(

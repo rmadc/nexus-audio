@@ -99,7 +99,7 @@ downloads the artifact of the current commit with the GitHub CLI and refuses a
 commit without a green build. To install on every speaker at once:
 
 ```powershell
-pwsh scripts/deploy-speakers.ps1
+pwsh scripts/deploy-all-speakers.ps1
 ```
 
 HOME, the song store and the clock server are still built on their host.
@@ -109,7 +109,7 @@ HOME, the song store and the clock server are still built on their host.
 - Folder: `%USERPROFILE%\Code\nexus-wasapi-lab`. The adapter files,
   `client.json` and the renderer `bin\nexus-live-wasapi.exe` come from this
   repository. `installed.json` records the commit and hashes.
-  `deploy-client.ps1` installs the renderer [CI built](#builds).
+  `deploy-speaker-windows.ps1` installs the renderer [CI built](#builds).
 - One scheduled task, `NexusNativeSyncAdapter`, runs in the interactive session
   and starts at logon. The adapter runs the renderer and controls it through its
   pipes. Installs and rollbacks do not touch the earlier agent's task or files,
@@ -152,18 +152,18 @@ The HOME address, clock host and known client IDs are in
 `client/client-config.json`. Install the current commit, on INTELI7:
 
 ```powershell
-pwsh scripts/deploy-client.ps1 -ClientId INTELI7
+pwsh scripts/deploy-speaker-windows.ps1 -ClientId INTELI7
 ```
 
 ```powershell
-pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target thinkpad
+pwsh scripts/deploy-speaker-windows.ps1 -ClientId THINKPAD -Target thinkpad
 ```
 
 Windows did not always resolve `thinkpad`. Then connect by address; the host key
 must still match the one stored for that name:
 
 ```powershell
-pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target ra@192.168.1.38 -HostKeyAlias thinkpad
+pwsh scripts/deploy-speaker-windows.ps1 -ClientId THINKPAD -Target ra@192.168.1.38 -HostKeyAlias thinkpad
 ```
 
 Add `-Rollback` to restore the files the last install replaced (kept in
@@ -174,7 +174,7 @@ running renderer, then restarts the adapter task.
 ## Linux speaker
 
 ```powershell
-pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop
+pwsh scripts/deploy-speaker-linux.ps1 -ClientId RAPTOP -Target raptop
 ```
 
 The script makes a release from the commit, with the pinned `yt-dlp` and the
@@ -198,7 +198,7 @@ host networking, restarts unless stopped. The dashboard, with the TV code for
 phone pairing, is at `http://192.168.1.81:32127/`.
 
 ```powershell
-pwsh scripts/deploy.ps1 -Service home -Target octoprint
+pwsh scripts/deploy-server.ps1 -Service home -Target octoprint
 ```
 
 The volume `nexus-audio_home-data` (`/data`) holds the pairing state and
@@ -248,7 +248,7 @@ Deploy the current commit (`octoprint` is the SSH alias for `octopi` on INTELI7;
 use PowerShell, because Git Bash's SSH was refused):
 
 ```powershell
-pwsh scripts/deploy.ps1 -Service clock -Target octoprint
+pwsh scripts/deploy-server.ps1 -Service clock -Target octoprint
 ```
 
 For either service, the script builds `release/nexus-<service>/` from the commit
@@ -307,7 +307,7 @@ pwsh scripts/deploy-s3archive.ps1 -StoreTarget octoprint
 ```
 
 ```powershell
-pwsh scripts/deploy.ps1 -Service song-store -Target octoprint
+pwsh scripts/deploy-server.ps1 -Service song-store -Target octoprint
 ```
 
 Its keys are in `.home-state/s3archive/` in this repository and in
@@ -338,7 +338,7 @@ that queue. After any other song the queue goes on, and Previous returns to the
 interrupted song. What the phone shows for such a song has not been tested. The
 list's height is dragged with the handle below it and kept in the browser.
 
-Deploy committed source with `pwsh scripts/deploy.ps1 -Service song-store -Target
+Deploy committed source with `pwsh scripts/deploy-server.ps1 -Service song-store -Target
 octoprint`. Import a downloaded audio file and its yt-dlp info JSON with
 `pwsh scripts/import-song.ps1 -Target octoprint -AudioFile <audio> -MetadataFile
 <info.json>`. Import verifies the copied audio hash and refuses duplicates and
@@ -349,7 +349,7 @@ Do not commit audio, metadata dumps, database files or logs.
 
 ## Dashboard over HTTPS
 
-`pwsh scripts/deploy.ps1 -Service https -Target octoprint` serves the dashboard at
+`pwsh scripts/deploy-server.ps1 -Service https -Target octoprint` serves the dashboard at
 `https://192.168.1.81`. A phone trusts it after installing the host's
 `~/nexus-audio/https/ca.crt` as a CA certificate; Chrome can then install the
 dashboard as an app. The certificate lasts five years.

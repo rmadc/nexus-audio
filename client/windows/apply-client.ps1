@@ -1,4 +1,4 @@
-# Runs on a speaker PC, from a release folder made by scripts/deploy-client.ps1.
+# Runs on a speaker PC, from a release folder made by scripts/deploy-speaker-windows.ps1.
 # Installs the release into the client folder, or restores the files that the
 # last install replaced. Must work in Windows PowerShell 5.1.
 [CmdletBinding()]

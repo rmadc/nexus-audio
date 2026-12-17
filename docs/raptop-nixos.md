@@ -11,7 +11,7 @@ source; this summary may fall behind.
 The owning file is `hosts/raptop/nexus-speaker.nix` in the `nixos-config`
 repository. It defines the adapter service, audio group and priority, TCP
 32129, sleep and Wi-Fi power settings, ALSA persistence and `alsa-utils`.
-The client files are installed separately by `scripts/deploy-client-linux.ps1`
+The client files are installed separately by `scripts/deploy-speaker-linux.ps1`
 in this repository. Read the module before changing the host.
 
 Checked right after the switch: `alsa-store` and zram swap were active, TCP
@@ -49,7 +49,7 @@ saves the level at shutdown. Before the switch, `Speaker` and `Headphone` were a
 All three steps were done for `raptop` on 2026-11-30.
 
 1. Apply the module.
-2. Install the client: `pwsh scripts/deploy-client-linux.ps1 -ClientId RAPTOP -Target raptop`.
+2. Install the client: `pwsh scripts/deploy-speaker-linux.ps1 -ClientId RAPTOP -Target raptop`.
    The first install before step 1 only copies files. After step 1, run it
    again or start the `nexus-adapter` service.
 3. Add `raptop` to HOME (see the [historical roadmap](history-roadmap-2026-12-02.md), ALSA step 6).

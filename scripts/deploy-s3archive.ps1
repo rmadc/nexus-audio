@@ -1,6 +1,6 @@
 # Installs the S3 archive (one Garage node) on this PC from the current commit,
 # and gives the song store's host the settings to use it. Restart the store with
-# scripts/deploy.ps1 -Service song-store afterwards.
+# scripts/deploy-server.ps1 -Service song-store afterwards.
 # Usage: pwsh scripts/deploy-s3archive.ps1 -StoreTarget <ssh host>
 [CmdletBinding()]
 param(

@@ -1,5 +1,5 @@
 # The https service of the nexus-audio Compose project on the Linux host.
-# scripts/deploy.ps1 builds and restarts only this service.
+# scripts/deploy-server.ps1 builds and restarts only this service.
 name: nexus-audio
 
 services:

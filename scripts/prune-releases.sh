@@ -1,4 +1,4 @@
-# Runs on the Linux host, from scripts/deploy.ps1. Keeps the release folder and
+# Runs on the Linux host, from scripts/deploy-server.ps1. Keeps the release folder and
 # image of the two newest commits in deployments.log for one service, and
 # deletes the older ones. It touches no volume and no other image.
 # Usage: sh -s <clock|home> <deployed commit> [--dry-run]

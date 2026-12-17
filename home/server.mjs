@@ -26,7 +26,7 @@ const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',impo
 traceSessionLifecycle(ReceiverSession, text=>console.log(text));
 const eventLog=createEventLog();
 const homeLog=(text,level)=>eventLog.add('HOME',text,level);
-// version.json is written by deploy.ps1. A local run has none.
+// version.json is written by deploy-server.ps1. A local run has none.
 const homeBuild=readJson(new URL('./version.json',root));
 const versions=createVersions({latest:homeBuild?.latest,file:fileURLToPath(new URL('versions.json',stateDir)),log:text=>eventLog.add('HOME',text,'warn')});
 versions.report('home',homeBuild);versions.report('clock',homeBuild?.clock);

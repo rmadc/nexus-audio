@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs on the Linux host, from scripts/deploy.ps1. Makes the dashboard's
+# Runs on the Linux host, from scripts/deploy-server.ps1. Makes the dashboard's
 # certificate once. Its CA key is deleted right after signing, so trusting
 # ca.crt on a phone trusts this one certificate and nothing that could be made
 # later. To renew, delete the folder, deploy again and install the new ca.crt.

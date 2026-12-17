@@ -346,4 +346,4 @@ Main parts of `home/server.mjs`, by name, to search for (the routes are in `home
 | `scripts/component-version.ps1` | Which paths build each part, and its version: the commit count up to their last change |
 | `.github/workflows/build.yml`, `ci/` | Builds and tests every platform from a commit, and keeps the binaries with their hashes |
 | `scripts/get-build.ps1` | Fetches and verifies what CI built from a commit, for the deploy scripts |
-| `scripts/deploy-speakers.ps1` | Installs one commit on all speakers at once |
+| `scripts/deploy-all-speakers.ps1` | Installs one commit on all speakers at once |

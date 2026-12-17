@@ -15,7 +15,7 @@ const cache=createCacheManager({db,dataDir,getMetadata:songs.probe,
  restore:archive&&archive.restore,onStored:()=>void archive?.sync()});
 // Also on a timer, so an archive that was asleep catches up.
 if(archive){void archive.sync();setInterval(()=>void archive.sync(),5*60000).unref();}
-// Written into the release by deploy.ps1.
+// Written into the release by deploy-server.ps1.
 let buildVersion={};try{buildVersion=JSON.parse(fs.readFileSync(new URL('./version.json',import.meta.url),'utf8'));}catch{}
 // Reads a small JSON body and passes it to `done`; a body that is not JSON is a 400.
 function readJson(req,res,limit,done){

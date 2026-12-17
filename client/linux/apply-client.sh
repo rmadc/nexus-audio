@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs on a Linux speaker, from a release folder made by
-# scripts/deploy-client-linux.ps1. Installs the release into the client folder,
+# scripts/deploy-speaker-linux.ps1. Installs the release into the client folder,
 # or restores what the last install replaced. The Windows counterpart is
 # client/windows/apply-client.ps1.
 # Usage: sh apply-client.sh [--rollback] [--lab DIR] [--no-restart]

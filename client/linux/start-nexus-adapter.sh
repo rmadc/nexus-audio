@@ -7,7 +7,7 @@ set -eu
 case $0 in */*) lab=$(cd "${0%/*}" && pwd) ;; *) lab=$(pwd) ;; esac
 PATH="$lab/runtime/bin:$PATH"
 export PATH
-# client.json is written by scripts/deploy-client-linux.ps1.
+# client.json is written by scripts/deploy-speaker-linux.ps1.
 field() {
   node -e 'const v=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))[process.argv[2]];if(!v)process.exit(1);console.log(v)' "$lab/client.json" "$1" ||
     { echo "client.json lacks $1" >&2; exit 1; }

@@ -12,7 +12,7 @@ measured acoustically.
 
 Limits of this release:
 
-- **No tested install on a new PC.** `deploy-client.ps1` updates a speaker whose
+- **No tested install on a new PC.** `deploy-speaker-windows.ps1` updates a speaker whose
   client folder and scheduled task already exist. The task installer is not part
   of the release it builds.
 - **Manual requirements.** Each speaker needs Node.js and `ffmpeg` (versions not
