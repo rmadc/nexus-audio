@@ -2,7 +2,8 @@
 
 Detailed snapshots: [issue investigations](history-known-issues-2026-12-02.md),
 [roadmap and ALSA tests](history-roadmap-2026-12-02.md), and
-[deployment notes](history-deployments-2026-11-30.md). These are historical,
+[deployment notes](history-deployments-2026-11-30.md), and
+[operations notes](history-operations-2026-12-17.md). These are historical,
 not instructions or a current status report.
 
 Before Git, work was delivered as numbered ZIP releases and patches. Early
