@@ -280,9 +280,9 @@ file. It does not check descriptions, so update a row when a file's job changes.
 | `home/api/store.mjs` | The song store as the dashboard sees it: the list, keeping and deleting songs, playing one |
 | `home/api/controls.mjs` | The dashboard's master volume, play and pause, and the audio window |
 | `home/api/clients.mjs` | The speaker list (`/api/clients`) and the reports speakers send while they play (`/api/observation`) |
-| `home/receiver.mjs` | The YouTube receiver: starting it again after it stops, pairing and error status for the healthcheck, session tracing, the Pause that a starting song would lose, and shutdown without telling YouTube |
+| `home/receiver.mjs` | The YouTube receiver: starting it again after it stops, pairing and error status for the healthcheck, session tracing, the Pause that a starting song would lose, shutdown without telling YouTube, the receiver's data store and the playlist handler |
 | `home/speakers.mjs` | The speakers: whether each answers, which are waited for, the one-at-a-time command queue, the clock server's time, volume, loudness, the audio window, the next-song wait, and the monitor that polls them |
-| `home/playback.mjs` | What plays: group start in two steps (prepare, then one start time) with joining and retiming, a song picked on the dashboard, the queue kept over a receiver restart, skipping songs no speaker can start, the group position and listening time |
+| `home/playback.mjs` | What plays: group start in two steps (prepare, then one start time) with joining and retiming, a song picked on the dashboard, the queue kept over a receiver restart, skipping songs no speaker can start, the group position, listening time and moving on when a song ends |
 | `home/state.mjs` | What HOME saves: where it keeps pairing state and configuration, the resume point, the play history waiting for the store, and the build each part last reported |
 | `home/event-log.mjs` | Recent events for the dashboard, kept in memory |
 | `home/build/receiver-library-patch.mjs` | Applies checked fixes to the pinned receiver library during HOME image builds |

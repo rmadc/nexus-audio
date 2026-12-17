@@ -249,3 +249,32 @@ export function createNativeGroup({send,clock=()=>Date.now(),startLeadMs=0,prepa
  }
  return Object.freeze({start,join,retime});
 }
+
+// Moves to the next song when a speaker reports the end of one. While the queue
+// is updating it tries again every 250 ms, up to 20 times.
+export function createNaturalAdvance({epoch,player,playing}){
+  let inFlight=false,lastKey='',retryKey='',retryCount=0,retryTimer=null;
+  return async function naturalAdvance(sourceVideoId,eventName){
+    const key=`${epoch()}:${sourceVideoId}`;
+    const retryLater=()=>{if(!retryTimer&&retryCount<20){retryCount++;retryTimer=setTimeout(()=>{retryTimer=null;if(epoch()===Number(key.split(':')[0]))void naturalAdvance(sourceVideoId,eventName);},250);}};
+    if(inFlight||lastKey===key||player.status!==playing)return false;
+    if(player.queue.isUpdating){
+      if(retryKey!==key){retryKey=key;retryCount=0;}
+      retryLater();
+      return false;
+    }
+    if(retryTimer){clearTimeout(retryTimer);retryTimer=null;}
+    retryKey='';retryCount=0;
+    inFlight=true;lastKey=key;
+    console.log('HOME trace:',JSON.stringify({event:'natural-advance',cause:eventName,at:Date.now(),epoch:epoch()}));
+    try{
+      const advanced=await player.next();
+      if(!advanced&&player.queue.isUpdating){
+        lastKey='';retryKey=key;
+        retryLater();
+      }
+      return advanced;
+    }
+    finally{inFlight=false;}
+  };
+}

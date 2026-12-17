@@ -1,5 +1,5 @@
-import {createListeningTracker,createUnplayableSkipper,keepQueue,createNativeGroup,pickSong} from './playback.mjs';
-import {createShutdown,createReceiverStatus,traceSessionLifecycle,tracePlayerState,pendingSong,pauseWhileStarting} from './receiver.mjs';
+import {createNaturalAdvance,createListeningTracker,createUnplayableSkipper,keepQueue,createNativeGroup,pickSong} from './playback.mjs';
+import {Store,HomePlaylistRequestHandler,createShutdown,createReceiverStatus,traceSessionLifecycle,tracePlayerState,pendingSong,pauseWhileStarting} from './receiver.mjs';
 import {createResumePoint,createPlayOutbox,dataPaths,createVersions,readJson} from './state.mjs';
 import {fileURLToPath} from 'node:url';
 import {createDispatchQueue,createSongGains,readClockNs,createSpeakerWait,createSpeakerState,waitForStore,speakerLevel,startMonitor,DEFAULT_WINDOW,parseWindow,windowArgs} from './speakers.mjs';
@@ -11,7 +11,7 @@ import {createControlsRoutes} from './api/controls.mjs';
 import {createClientsRoutes,validateClients} from './api/clients.mjs';
 import http from 'node:http';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
-import {Player,DataStore,DefaultLogger,DefaultPlaylistRequestHandler,AUTOPLAY_MODES,PLAYER_STATUSES} from 'yt-cast-receiver';
+import {Player,DefaultLogger,PLAYER_STATUSES} from 'yt-cast-receiver';
 
 const speakers=createSpeakerState();
 const speakerWait=createSpeakerWait(speakers);
@@ -23,15 +23,11 @@ const nativeGroup=createNativeGroup({send:(c,action,args)=>apiClient(c,action,ar
 const root=new URL('./',import.meta.url);
 const {stateDir,configFile,configTmpFile}=dataPaths(root,process.env.HOME_DATA_DIR);
 await mkdir(stateDir,{recursive:true});
-class Store extends DataStore {
-  async get(key){try{return JSON.parse(await readFile(new URL(`${encodeURIComponent(key)}.json`,stateDir),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
-  async set(key,value){await writeFile(new URL(`${encodeURIComponent(key)}.json`,stateDir),JSON.stringify(value),{mode:0o600});}
-  async clear(){throw Error('Delete pairing state manually with HOME stopped');}
-}
 const {default:YouTubeApp}=await import(new URL('./lib/app/YouTubeApp.js',import.meta.resolve('yt-cast-receiver')));
 const {default:ReceiverSession}=await import(new URL('./lib/app/Session.js',import.meta.resolve('yt-cast-receiver')));
 traceSessionLifecycle(ReceiverSession, text=>console.log(text));
 const eventLog=createEventLog();
+const homeLog=(text,level)=>eventLog.add('HOME',text,level);
 // version.json is written by deploy.ps1. A local run has none.
 const homeBuild=readJson(new URL('./version.json',root));
 const versions=createVersions({latest:homeBuild?.latest,file:fileURLToPath(new URL('versions.json',stateDir)),log:text=>eventLog.add('HOME',text,'warn')});
@@ -339,6 +335,13 @@ function restartAt(position){
   latestSpeakerPlaying=null;referenceId=null;
   return startPlayback(playback.videoId,target,Date.now());
 }
+// Pause and stop both keep the position, silence the group and start a new epoch, so
+// that late reports and a pending start from before are stale.
+function halt(){
+  listening.break();
+  playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;
+  playback.observedAt=playback.updatedAt=Date.now();
+}
 class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:PLAYER_STATUSES,isStarting:()=>playback.starting}),{position:()=>currentPosition()})) {
   // The library switches its queue and reports "loading" before it calls doPlay.
   // Until then, report the new song's start, not the old song's position.
@@ -361,7 +364,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
   }
   // The speakers hold the loaded song; resume starts it again at this position.
   // The new epoch makes late reports and a pending start from before stale.
-  async doPause(){listening.break();playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.observedAt=Date.now();playback.updatedAt=Date.now();playback.epoch++;
+  async doPause(){halt();
     emit('pause',{position:Math.round(playback.position*10)/10});
     void queueDispatch('pause',{epoch:playback.epoch});return true;}
   async doResume(){
@@ -369,7 +372,7 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
     eventLog.add('HOME','resume asked');
     return (await restartAt(playback.position))==='started';
   }
-  async doStop(){listening.break();console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));playback.position=currentPosition();playback.paused=true;playback.starting=false;playback.epoch++;playback.observedAt=Date.now();playback.updatedAt=Date.now();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
+  async doStop(){console.log('HOME trace:',JSON.stringify({event:'doStop',at:Date.now()}));halt();emit('stop');void queueDispatch('stop',{epoch:playback.epoch});return true;}
   async doSeek(position){listening.break();playback.position=playback.duration>0?Math.min(position,playback.duration):Math.max(0,position);playback.observedAt=Date.now();playback.seekedToEnd=playback.duration>0&&playback.position>=playback.duration-0.5;playback.updatedAt=Date.now();emit('seek',{position:playback.position});
     // While paused, only remember the spot: the library calls resume next.
     if(playback.paused)return true;
@@ -390,72 +393,21 @@ class HomePlayer extends pickSong(keepQueue(pauseWhileStarting(Player,{statuses:
 }
 const logger=new DefaultLogger();logger.setLevel('warn');
 const resume=createResumePoint(new URL('resume-point.json',stateDir));
-const store=new Store();store.setLogger(logger);
+const store=new Store(stateDir);store.setLogger(logger);
 let audioWindow=DEFAULT_WINDOW;
 try{const saved=await store.get('audio-window');if(saved)audioWindow=parseWindow(saved);}
 catch(e){eventLog.add('HOME',`Could not read the audio window: ${e.message}`,'warn');}
 // The master volume survives a restart, or the phone would be told 100 %.
 const savedLevel=(await store.get('master-volume').catch(()=>null))?.level;
 if(Number.isInteger(savedLevel)&&savedLevel>=0&&savedLevel<=100)playback.volume={level:savedLevel,muted:false};
-class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
-  async getPreviousNextVideos(target,playlist){
-    const ids=playlist.videoIds;
-    const index=target.context?.index;
-    if(!Number.isInteger(index)||index<0||index>=ids.length||ids[index]!==target.id){
-      console.log('HOME trace:',JSON.stringify({event:'playlist-local-fastpath-fallback',reason:'queue-index-mismatch',at:Date.now()}));
-      return super.getPreviousNextVideos(target,playlist);
-    }
-    const localVideoAt=(position)=>({id:ids[position],client:target.client,context:{...target.context,index:position}});
-    const previous=index>0?localVideoAt(index-1):null;
-    if(index+1<ids.length){
-      console.log('HOME trace:',JSON.stringify({event:'playlist-local-fastpath',at:Date.now(),queuePosition:index}));
-      return {previous,next:localVideoAt(index+1)};
-    }
-    if(playlist.autoplayMode===AUTOPLAY_MODES.ENABLED){
-      console.log('HOME trace:',JSON.stringify({event:'playlist-autoplay-boundary-lookup',at:Date.now(),queuePosition:index}));
-      const remote=await super.getPreviousNextVideos(target,playlist);
-      return {previous,next:remote.next||null};
-    }
-    console.log('HOME trace:',JSON.stringify({event:'playlist-queue-end',at:Date.now(),queuePosition:index}));
-    return {previous,next:null};
-  }
-}
 const homePlayer=new HomePlayer();
-const unplayable=createUnplayableSkipper({next:()=>homePlayer.next(),epoch:()=>playback.epoch,log:(text,level)=>eventLog.add('HOME',text,level)});
+const unplayable=createUnplayableSkipper({next:()=>homePlayer.next(),epoch:()=>playback.epoch,log:homeLog});
 const playerStateTrace=tracePlayerState(homePlayer);
 const receiver=new YouTubeApp(homePlayer,{screenName:'Music Nexus',
  // A phone with its screen off drops the link; only a tap on disconnect stops the music.
  resetPlayerOnDisconnectPolicy:'allExplicitlyDisconnected',dataStore:store,logger,playlistRequestHandler:new HomePlaylistRequestHandler()});
 const lastObservationSequence=new Map();
-let naturalAdvanceInFlight=false;
-let lastNaturalAdvanceKey='';
-let naturalAdvanceRetryKey='';
-let naturalAdvanceRetryCount=0;
-let naturalAdvanceRetryTimer=null;
-async function naturalAdvance(sourceVideoId,eventName){
-  const key=`${playback.epoch}:${sourceVideoId}`;
-  // While the queue is updating, try again in 250 ms, up to 20 times.
-  const retryLater=()=>{if(!naturalAdvanceRetryTimer&&naturalAdvanceRetryCount<20){naturalAdvanceRetryCount++;naturalAdvanceRetryTimer=setTimeout(()=>{naturalAdvanceRetryTimer=null;if(playback.epoch===Number(key.split(':')[0]))void naturalAdvance(sourceVideoId,eventName);},250);}};
-  if(naturalAdvanceInFlight||lastNaturalAdvanceKey===key||homePlayer.status!==PLAYER_STATUSES.PLAYING)return false;
-  if(homePlayer.queue.isUpdating){
-    if(naturalAdvanceRetryKey!==key){naturalAdvanceRetryKey=key;naturalAdvanceRetryCount=0;}
-    retryLater();
-    return false;
-  }
-  if(naturalAdvanceRetryTimer){clearTimeout(naturalAdvanceRetryTimer);naturalAdvanceRetryTimer=null;}
-  naturalAdvanceRetryKey='';naturalAdvanceRetryCount=0;
-  naturalAdvanceInFlight=true;lastNaturalAdvanceKey=key;
-  console.log('HOME trace:',JSON.stringify({event:'natural-advance',cause:eventName,at:Date.now(),epoch:playback.epoch}));
-  try{
-    const advanced=await homePlayer.next();
-    if(!advanced&&homePlayer.queue.isUpdating){
-      lastNaturalAdvanceKey='';naturalAdvanceRetryKey=key;
-      retryLater();
-    }
-    return advanced;
-  }
-  finally{naturalAdvanceInFlight=false;}
-}
+const naturalAdvance=createNaturalAdvance({epoch:()=>playback.epoch,player:homePlayer,playing:PLAYER_STATUSES.PLAYING});
 // A phone that stayed connected over a restart of HOME raises no connect event:
 // the receiver only finds it there once it has started. Both paths call this.
 function resumeAfterRestart(){
@@ -473,7 +425,7 @@ receiver.on('senderConnect',()=>{
 });
 receiver.on('senderDisconnect',(_sender,implicit)=>{connected=receiver.connectedSenders.length;emit('sender-disconnect',{connected,implicit});});
 const pairing=receiver.getPairingCodeRequestService();
-const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:(text,level)=>eventLog.add('HOME',text,level),onStarted:()=>{
+const receiverStatus=createReceiverStatus({receiver,pairing,emit,log:homeLog,onStarted:()=>{
  const count=receiver.connectedSenders.length;if(count!==connected){connected=count;emit('sender-connect',{connected});}
  if(count)resumeAfterRestart();
 },networkProbe:async()=>{

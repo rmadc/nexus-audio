@@ -1,5 +1,7 @@
 // The YouTube receiver: starting it, keeping it running, tracing it, and the
 // player behaviour that sits on top of it.
+import {readFile,writeFile} from 'node:fs/promises';
+import {DataStore,DefaultPlaylistRequestHandler,AUTOPLAY_MODES} from 'yt-cast-receiver';
 
 
 // Trace session calls without logging receiver IDs, tokens, URLs or messages.
@@ -156,4 +158,38 @@ export function tracePlayerState(player,{log=console.log,now=Date.now,windowMs=1
   log(`receiver-player-state ${JSON.stringify({videoId:song?.id||null,queuePosition:song?.context?.index??null,position:current.position,status:current.status})}`);
  });
  return {begin(){until=now()+windowMs;count=0;}};
+}
+
+// The receiver's pairing data, one JSON file per key in the state folder.
+export class Store extends DataStore {
+  constructor(dir){super();this.dir=dir;}
+  async get(key){try{return JSON.parse(await readFile(new URL(`${encodeURIComponent(key)}.json`,this.dir),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}}
+  async set(key,value){await writeFile(new URL(`${encodeURIComponent(key)}.json`,this.dir),JSON.stringify(value),{mode:0o600});}
+  async clear(){throw Error('Delete pairing state manually with HOME stopped');}
+}
+
+// Uses the queue it already has for the song before and after, and asks YouTube
+// only at the end of an autoplay queue.
+export class HomePlaylistRequestHandler extends DefaultPlaylistRequestHandler {
+  async getPreviousNextVideos(target,playlist){
+    const ids=playlist.videoIds;
+    const index=target.context?.index;
+    if(!Number.isInteger(index)||index<0||index>=ids.length||ids[index]!==target.id){
+      console.log('HOME trace:',JSON.stringify({event:'playlist-local-fastpath-fallback',reason:'queue-index-mismatch',at:Date.now()}));
+      return super.getPreviousNextVideos(target,playlist);
+    }
+    const localVideoAt=(position)=>({id:ids[position],client:target.client,context:{...target.context,index:position}});
+    const previous=index>0?localVideoAt(index-1):null;
+    if(index+1<ids.length){
+      console.log('HOME trace:',JSON.stringify({event:'playlist-local-fastpath',at:Date.now(),queuePosition:index}));
+      return {previous,next:localVideoAt(index+1)};
+    }
+    if(playlist.autoplayMode===AUTOPLAY_MODES.ENABLED){
+      console.log('HOME trace:',JSON.stringify({event:'playlist-autoplay-boundary-lookup',at:Date.now(),queuePosition:index}));
+      const remote=await super.getPreviousNextVideos(target,playlist);
+      return {previous,next:remote.next||null};
+    }
+    console.log('HOME trace:',JSON.stringify({event:'playlist-queue-end',at:Date.now(),queuePosition:index}));
+    return {previous,next:null};
+  }
 }
