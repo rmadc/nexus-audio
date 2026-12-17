@@ -161,3 +161,29 @@ test('/api/events opens a stream whose first message is the state',async()=>{
   assert.ok(text.startsWith('data: {'));
   assert.equal(JSON.parse(text.slice(6)).ok,true);
 });
+
+test('a song picked on the dashboard becomes the current one, and speaker reports move its position',async()=>{
+  assert.equal((await send('POST','/api/store/play',{videoId:'abcdefghijk'})).status,202);
+  let state;
+  for(const giveUp=Date.now()+8000;;){
+    state=await (await get('/api/state')).json();
+    if(state.playback.videoId==='abcdefghijk'&&!state.playback.starting)break;
+    assert.ok(Date.now()<giveUp,'the picked song never became current');
+    await new Promise(done=>setTimeout(done,100));
+  }
+  // The speaker that reports is selected, but nothing is sent to it: no group is running.
+  assert.equal((await send('PUT','/api/clients',{clients:[{id:'TEST',url:'http://127.0.0.1:9000',selected:true,delayMs:0}]})).status,200);
+  const {epoch}=state.playback;
+  const report=(extra={})=>send('POST','/api/observation',{clientId:'TEST',videoId:'abcdefghijk',epoch,sequence:1,event:'playing',position:12.5,duration:200,...extra});
+  assert.equal((await report({videoId:'short'})).status,400);
+  assert.equal((await report({event:'seeking'})).status,400);
+  assert.deepEqual(await (await report({epoch:epoch-1})).json(),{ok:true,ignored:'stale-epoch'});
+  assert.deepEqual(await (await report({videoId:'zzzzzzzzzzz'})).json(),{ok:true,ignored:'not-current'});
+  assert.deepEqual(await (await report({sequence:2})).json(),{ok:true});
+  assert.deepEqual(await (await report({sequence:2})).json(),{ok:true,ignored:'duplicate'});
+  const after=(await (await get('/api/state')).json()).playback;
+  assert.equal(after.duration,200);
+  assert.equal(after.paused,false);
+  assert.ok(after.position>=12.5&&after.position<20,`position ${after.position}`);
+  assert.equal((await send('PUT','/api/clients',{clients:[]})).status,200);
+});
