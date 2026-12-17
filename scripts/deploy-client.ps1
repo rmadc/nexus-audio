@@ -2,7 +2,7 @@
 # Windows PC. The installed files are never edited by hand. The renderer is the
 # one CI built from the same commit (get-build.ps1). The client folder and the
 # scheduled tasks must already exist.
-# Usage: pwsh scripts/deploy-client.ps1 -ClientId INTEL        (this PC)
+# Usage: pwsh scripts/deploy-client.ps1 -ClientId INTELI7        (this PC)
 #        pwsh scripts/deploy-client.ps1 -ClientId THINKPAD -Target <ssh host>
 #        If its name does not resolve: -Target <user>@<ip> -HostKeyAlias <ssh name>
 # Roll back the last install: add -Rollback.

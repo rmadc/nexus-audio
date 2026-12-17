@@ -9,7 +9,7 @@ machines before relying on this document.
 | Machine | Role | Network |
 |---|---|---|
 | `octopi` | Linux host: NixOS, Docker. Runs HOME and the clock | Wired, `192.168.1.81` |
-| INTEL | Speaker, development PC, Jenkins lab. Windows 11 Home | Wired, `192.168.1.37` |
+| INTELI7 | Speaker, development PC, Jenkins lab. Windows 11 Home | Wired, `192.168.1.37` |
 | THINKPAD | Speaker. Windows 11 Pro | Wi-Fi, `192.168.1.38` |
 | `raptop` | Speaker laptop, NixOS. In HOME as `RAPTOP` | Wi-Fi, `192.168.1.43` on 2026-11-30 |
 
@@ -25,7 +25,7 @@ server. It is kept for now.
 | 32129 | TCP | Client adapter |
 | 48790 | UDP | Clock server |
 | 32130 | TCP | Song store |
-| 3900 | TCP | S3 archive (Garage) on INTEL |
+| 3900 | TCP | S3 archive (Garage) on INTELI7 |
 
 ## Logs
 
@@ -41,29 +41,29 @@ it with `journalctl --utc`.
 | octopi | Saved event logs, copied before a HOME update | `~/nexus-audio/event-log-backups/` | As the dashboard events |
 | octopi | Song store container. It writes only `cached <id>` lines and no per-request log | `docker logs -t nexus-audio-song-store-1` | UTC from `-t` |
 | octopi | Clock server container. It logs no requests | `docker logs -t nexus-audio-clock-1` | UTC from `-t` |
-| INTEL, THINKPAD | Adapter output, audio source choice, exits, `TIMING` lines. Rolls over to `adapter.1.log` at 5 MB | `logs\adapter.log` | UTC. `TIMING` lines also carry epoch ms in `at` |
-| INTEL, THINKPAD | Renderer: telemetry, `GATE` mutes | `logs\renderer.log`, `renderer-b.log` | UTC |
-| INTEL, THINKPAD | Loop iterations after a synchronization mute | `logs\audio-incidents.log` | UTC |
-| INTEL, THINKPAD | Kept failures | `logs\renderer-errors.log` | UTC |
+| INTELI7, THINKPAD | Adapter output, audio source choice, exits, `TIMING` lines. Rolls over to `adapter.1.log` at 5 MB | `logs\adapter.log` | UTC. `TIMING` lines also carry epoch ms in `at` |
+| INTELI7, THINKPAD | Renderer: telemetry, `GATE` mutes | `logs\renderer.log`, `renderer-b.log` | UTC |
+| INTELI7, THINKPAD | Loop iterations after a synchronization mute | `logs\audio-incidents.log` | UTC |
+| INTELI7, THINKPAD | Kept failures | `logs\renderer-errors.log` | UTC |
 | RAPTOP | Adapter output, same lines as `adapter.log` | `journalctl --utc -u nexus-adapter` | UTC from the adapter, journal stamp local |
 | RAPTOP | Renderer and kept failures | `~/nexus-client/logs/` (`renderer.log`, `renderer-errors.log`) | UTC |
 
 The Windows logs are in `logs\` under the client folder
-(`C:\Users\Ra\Code\nexus-wasapi-lab` on INTEL). An install removes the old file names `m43-adapter.log` and
+(`C:\Users\Ra\Code\nexus-wasapi-lab` on INTELI7). An install removes the old file names `m43-adapter.log` and
 `m28-stream-<name>.log`.
 
 - Collection: the `nixos-config` repository, `containers/observability/`, runs
-  Loki, Grafana and Alloy on INTEL with Docker Desktop (pull request 18,
+  Loki, Grafana and Alloy on INTELI7 with Docker Desktop (pull request 18,
   merged on 2026-12-03). Grafana is at `http://localhost:3000`, with a Nexus
   start timing dashboard built on the `TIMING` lines. Loki keeps 30 days. Only
-  INTEL, THINKPAD, RAPTOP and octopi are collected (pull requests 19 and 20). Tested on 2026-12-03: with Loki stopped, lines written on RAPTOP arrived after it was started again. A change to a log name, a
+  INTELI7, THINKPAD, RAPTOP and octopi are collected (pull requests 19 and 20). Tested on 2026-12-03: with Loki stopped, lines written on RAPTOP arrived after it was started again. A change to a log name, a
   `TIMING` event name or the UTC stamp needs a matching change there.
 - `TIMING` lines come from the adapter. Each has an event name, `at` in epoch
   ms (the clock HOME's traces use) and, for some, a duration in `ms`. They show
   where the time between play and sound goes: `cmd` and `cmd-start`
   (`queueMs`), `source` (store or YouTube, and the check time), `load-sent`,
   `track-ready` (`sincePrepareMs`), `start-acked` and `cmd-done` or
-  `cmd-fail`. They were first installed on INTEL at `2030079`. A song that is
+  `cmd-fail`. They were first installed on INTELI7 at `2030079`. A song that is
   already loaded and held logs no `track-ready`, and a preloaded song logs its
   `source` and `load-sent` under the earlier `preload` command.
 - `startHomeNs` in `GATE` lines and incident entries is the clock server's own
@@ -85,7 +85,7 @@ It reaches nothing on the home network.
 
 | Artifact | For | Toolchain pin |
 | --- | --- | --- |
-| `nexus-windows-x64` | INTEL, THINKPAD | `windows-2025` runner; the C++ runtime is linked in |
+| `nexus-windows-x64` | INTELI7, THINKPAD | `windows-2025` runner; the C++ runtime is linked in |
 | `nexus-nixos-x86_64` | RAPTOP | nixpkgs revision in `client/linux/runtime.nix` |
 | `nexus-nixos-aarch64` | TAPEPI | the same revision |
 | `nexus-debian-armhf` | BEDDY | Debian image digest and snapshot date in `ci/build-debian.sh` |
@@ -147,7 +147,7 @@ HOME, the song store and the clock server are still built on their host.
   second renderer slot is `renderer-b.log`). Failures are kept in
   `logs\renderer-errors.log`. Adapter output and exits are in `logs\adapter.log`.
   See [Logs](#logs).
-- Windows diagnostics deployed to INTEL and THINKPAD at `d620674` on
+- Windows diagnostics deployed to INTELI7 and THINKPAD at `d620674` on
   2026-12-03: after a synchronization
   mute, `logs\audio-incidents.log` retains up to 32 recent loop iterations,
   including wait, device, rendering and telemetry timings. The background
@@ -167,10 +167,10 @@ HOME, the song store and the clock server are still built on their host.
   under load, inspect the incident log on the affected speaker.
 
 The HOME address, clock host and known client IDs are in
-`client/client-config.json`. Install the current commit, on INTEL:
+`client/client-config.json`. Install the current commit, on INTELI7:
 
 ```powershell
-pwsh scripts/deploy-client.ps1 -ClientId INTEL
+pwsh scripts/deploy-client.ps1 -ClientId INTELI7
 ```
 
 ```powershell
@@ -189,7 +189,7 @@ Add `-Rollback` to restore the files the last install replaced (kept in
 differs from the PC's current one. It stops the adapter and any
 running renderer, then restarts the adapter task.
 
-On 2026-12-03, stereo renderer `742dceb` was installed on INTEL and THINKPAD.
+On 2026-12-03, stereo renderer `742dceb` was installed on INTELI7 and THINKPAD.
 Both adapters reported ready; passive telemetry showed playback on both, and
 the user reported it looked fine. Sixteen Windows renderer tests passed, including
 left/right separation through timing corrections. Stereo separation and acoustic
@@ -210,7 +210,7 @@ It was added to HOME on 2026-11-30 while music was playing. It joined that song
 and followed a later song change. The user accepted the volume with `Master` at
 75%; `Master` is the first thing to check if `raptop` is very quiet. Its renderer
 logs showed no underrun and no gate mute in 37 telemetry lines. The user judged
-it in sync by ear with `RAPTOP` at delay 0, `INTEL` at 20 ms and `THINKPAD` at 0.
+it in sync by ear with `RAPTOP` at delay 0, `INTELI7` at 20 ms and `THINKPAD` at 0.
 That was a short listen; it was not measured.
 
 ```powershell
@@ -233,14 +233,14 @@ journal (`journalctl -u nexus-adapter`); renderer logs are in
 
 ## HOME
 
-On 2026-12-03 the faster cold-clock startup was deployed to INTEL and THINKPAD
+On 2026-12-03 the faster cold-clock startup was deployed to INTELI7 and THINKPAD
 at `9e61816` and RAPTOP at `ff6d8bc`. Installers reported ready and the user
 reported playback was good. RAPTOP's test phase was skipped at the user's
 request. See the [startup measurements](measurements/2026-12-03-store-direct.md)
 for the pre-deployment measurements and their limits.
 
 On 2026-12-03 HOME commit 4234818 was deployed healthy with first-ready
-speaker starts. Live logs showed INTEL receiving start before RAPTOP finished
+speaker starts. Live logs showed INTELI7 receiving start before RAPTOP finished
 preparing, followed by all three joining; the user reported playback was fine.
 Late speakers join the shared timeline and can miss the beginning. Clock
 calibration still requires ten accepted exchanges.
@@ -303,7 +303,7 @@ It does not start the cast library's DIAL server, so 3000/TCP and 1900/UDP are
 not used and the phone does not find HOME by itself.
 
 Checked on 2026-11-29: clean build, healthy with a pairing code, no error,
-`/data` identical after a container restart, dashboard reachable from INTEL, and
+`/data` identical after a container restart, dashboard reachable from INTELI7, and
 both adapters answered the container on 32129. About 75 MiB of memory when idle.
 The other containers kept their IDs and start times. The phone then paired with
 a TV code. The [first cast](measurements/2026-11-29-first-cast-home-container.md)
@@ -312,7 +312,7 @@ the deployment notes); host reboot recovery was not verified.
 
 Stop, on `octopi`: `docker stop nexus-audio-home-1`.
 
-The lab HOME on INTEL was run by hand. Its folders are now in
+The lab HOME on INTELI7 was run by hand. Its folders are now in
 `Code\multiroom_cleanup`; the command has not been run since the move. Do not use
 it together with the container:
 
@@ -346,7 +346,7 @@ Deployed from this repository to `octopi` on 2026-11-29 as the container
 playback needs it. [First measurement](measurements/2026-11-29-clock-on-octopi.md).
 Behavior after a reboot has not been tested.
 
-Deploy the current commit (`octoprint` is the SSH alias for `octopi` on INTEL;
+Deploy the current commit (`octoprint` is the SSH alias for `octopi` on INTELI7;
 use PowerShell, because Git Bash's SSH was refused):
 
 ```powershell
@@ -396,12 +396,12 @@ file with the highest age / (1 + log2(1 + completed plays)), using the storage
 date for songs never played. It keeps metadata and play history after eviction.
 Failures leave playback to the existing YouTube fallback.
 
-### Archive on INTEL
+### Archive on INTELI7
 
 A Garage node (`dxflrs/garage`, Compose project `nexus-s3archive`) keeps the
 store's songs and dated database copies in Docker volumes. Docker Desktop's disk
 is at `D:\Docker`, moved there on 2026-12-14. It
-runs only while INTEL is awake with Docker Desktop started; the store catches up
+runs only while INTELI7 is awake with Docker Desktop started; the store catches up
 afterwards. Install it from committed code, then restart the store:
 
 ```powershell
@@ -450,9 +450,9 @@ album, duration and artwork URL where available; artwork is not downloaded.
 Do not commit audio, metadata dumps, database files or logs.
 
 On 2026-12-03, song-store `b398805` was deployed healthy to Octopi and the
-same commit installed on INTEL and THINKPAD; both adapters reported ready.
+same commit installed on INTELI7 and THINKPAD; both adapters reported ready.
 The imported test song `Jl2Ef5BMiZg` returned HTTP 200 on both machines. A
-silent prepare logged the store as source on each: 2.97 s INTEL, 3.12 s
+silent prepare logged the store as source on each: 2.97 s INTELI7, 3.12 s
 THINKPAD. These are single measurements with no comparison. The user later
 reported that the track played fine; acoustic synchronization was not measured.
 The database and audio are not backed up.

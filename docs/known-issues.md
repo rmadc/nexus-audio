@@ -8,7 +8,7 @@ numbers are in the [historical issue log](history-known-issues-2026-12-02.md).
 
 - **Acoustic synchronization is unmeasured.** The user judged the group in sync
   by ear. A renderer's phase error is relative to its own target, not to what
-  the other speakers play. INTEL once had large, unexplained phase spikes
+  the other speakers play. INTELI7 once had large, unexplained phase spikes
   ([cast record](measurements/2026-11-29-first-cast-home-container.md)).
 - **Slow starts:** a new song can take several seconds, depending on the song,
   network and `yt-dlp` (historical item 4).

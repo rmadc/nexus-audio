@@ -169,7 +169,7 @@ it is delivered.
 ### S3 archive
 
 The store can copy itself to one or more S3 buckets, each with its own size
-limit. The one installed is a single Garage node on INTEL (`s3archive/`, 20 GiB).
+limit. The one installed is a single Garage node on INTELI7 (`s3archive/`, 20 GiB).
 This is replication by the store, not by Garage: each node is independent.
 
 After a download, and every 5 minutes, the store makes each archive hold the

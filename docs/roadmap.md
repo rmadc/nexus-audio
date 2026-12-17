@@ -28,7 +28,7 @@ Detailed earlier plans, ALSA tests and cache research are in the
   including decoder stderr and safe rotation while playback is active. Avoid a
   custom logging framework; container logging is configured separately.
 - **Song store:** measure preparation and reliability beyond the initial
-  INTEL and THINKPAD test. One group playback recorded one play; broader real
+  INTELI7 and THINKPAD test. One group playback recorded one play; broader real
   checks of pauses, seeks and retry remain. Automated tests cover the 80%
   threshold, pauses, seeks and retry deduplication.
   Test reference failover and measure stored-track preparation on all three

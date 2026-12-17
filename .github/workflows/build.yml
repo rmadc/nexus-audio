@@ -35,7 +35,7 @@ jobs:
       - run: pwsh scripts/check.ps1 -Only docs,node,clock
 
   windows-x64:
-    name: windows-x64 (INTEL, THINKPAD)
+    name: windows-x64 (INTELI7, THINKPAD)
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

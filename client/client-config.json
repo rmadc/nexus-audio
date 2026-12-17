@@ -3,7 +3,7 @@
   "storeUrl": "http://192.168.1.81:32130",
   "clockHost": "192.168.1.81",
   "clients": {
-    "windows": ["INTEL", "THINKPAD"],
+    "windows": ["INTELI7", "THINKPAD"],
     "linux": ["RAPTOP", "TAPEPI", "BEDDY"]
   },
   "ytDlp": {

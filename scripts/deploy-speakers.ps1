@@ -1,7 +1,7 @@
 # Installs the current commit's CI build on every speaker at the same time. A
 # speaker that fails does not stop the others.
-# Usage: pwsh scripts/deploy-speakers.ps1 [-Only INTEL,BEDDY]
-# Each speaker's SSH alias is its client ID in lower case; INTEL is this PC.
+# Usage: pwsh scripts/deploy-speakers.ps1 [-Only INTELI7,BEDDY]
+# Each speaker's SSH alias is its client ID in lower case; INTELI7 is this PC.
 [CmdletBinding()]
 param([string[]]$Only)
 $ErrorActionPreference = 'Stop'
