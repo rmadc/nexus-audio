@@ -5,9 +5,9 @@
 
 ## 0. First instruction to the new session
 
-Do **not** create M52, modify the Buster container, or immediately deploy production HOME. Start by auditing the available source and runtime systems. Propose and then create a proper Git monorepo with a clean application boundary, reproducible builds, tests, CI and deployable artifacts. Preserve the known-working native playback and the current Chromium setup as rollback baselines. Work in short, reviewable commits and validate on real systems only when evidence is required. Do not confuse passing mocks with production integration.
+Do **not** create M52, modify the legacy container, or immediately deploy production HOME. Start by auditing the available source and runtime systems. Propose and then create a proper Git monorepo with a clean application boundary, reproducible builds, tests, CI and deployable artifacts. Preserve the known-working native playback and the current Chromium setup as rollback baselines. Work in short, reviewable commits and validate on real systems only when evidence is required. Do not confuse passing mocks with production integration.
 
-**Important shift:** Legacy Debian Buster is no longer the target environment. It survives as a legacy `systemd-nspawn` container; the user has migrated many other workloads into independent Docker containers under NixOS. The exact current **host hardware, topology, Docker backend and HOME deployment location must be inventoried rather than inferred** from old notes. The user expressly wants a **clean containerized HOME Core**, not a containerized WASAPI renderer. The Raspberry Pi is **not** an audio speaker in this phase. ALSA may be considered later.
+**Important shift:** The legacy system is no longer the target environment. It survives as a legacy `systemd-nspawn` container; the user has migrated many other workloads into independent Docker containers under NixOS. The exact current **host hardware, topology, Docker backend and HOME deployment location must be inventoried rather than inferred** from old notes. The user expressly wants a **clean containerized HOME Core**, not a containerized WASAPI renderer. The Raspberry Pi is **not** an audio speaker in this phase. ALSA may be considered later.
 
 ## 1. Product and target architecture
 
@@ -16,7 +16,7 @@ Nexus is a YouTube Music / ReVanced-controlled multiroom playback system. Phone 
 - **HOME Core:** Linux-hosted Docker application (NixOS host; confirm actual machine). Node/JS is the known HOME runtime. Runs the phone/TV-code receiver integration, API, UI, orchestration, state and **authoritative monotonic HOME clock**. Is containerized because it has no direct physical audio endpoint. Prefer Linux host networking initially for the UDP clock and LAN control, but test rather than assuming it fixes all latency. Persist state and pairing in clearly defined volumes. No privileged container without specific justification.
 - **Native Audio backend (primary):** HOME prepares all selected clients, waits for READY, establishes one HOME timeline/start epoch, sends per-client scheduling information, monitors observations and can STOP/adjust volume. **Native clients run their own continuous PLL/clock estimator** and hardware output scheduling. HOME must not run the Chromium observation-driven playback-rate/seek correction servo on these clients.
 - **WASAPI clients:** Native Windows C++ process in the **interactive user's audio session**, with resident PowerShell control agent and Node HTTP adapter (currently). Stay native, not Dockerized: Windows Docker does not provide a straightforward WASAPI interactive audio endpoint; forcing an audio bridge could undermine timing. Install/update as versioned Windows package(s) with proper scheduled-task lifecycle, dependency checks and rollback. Eventually consolidate agent/adapter if justified, but do not rewrite working audio prematurely.
-- **Chromium backend (secondary/optional):** Preserve existing working Chromium HOME service and code as a reference and rollback. Do not make its old Buster runtime the foundation of the new HOME. Can be reintroduced under one HOME Core if still needed; HOME manages its browser clients' rate and seek servo. A mixed Chromium/native group should be rejected until explicitly supported and tested.
+- **Chromium backend (secondary/optional):** Preserve existing working Chromium HOME service and code as a reference and rollback. Do not make its old runtime the foundation of the new HOME. Can be reintroduced under one HOME Core if still needed; HOME manages its browser clients' rate and seek servo. A mixed Chromium/native group should be rejected until explicitly supported and tested.
 - **Future Linux audio clients:** ALSA/PipeWire driver may be introduced beneath the *platform-neutral native synchronization core* later. Not part of initial HOME container deployment; the Pi is not currently intended to be a speaker.
 
 **Fixed acoustic delay is not drift:** HOME stores a manually calibrated, fixed, per-client correction for intrinsic device-to-speaker latency. Apply exactly once in scheduling/output; don't feed it into PLL/drift estimates. Runtime sync variation is corrected locally by the native PLL.
@@ -27,7 +27,7 @@ Nexus is a YouTube Music / ReVanced-controlled multiroom playback system. Phone 
 
 - **INTEL:** Windows PC, historically `192.168.1.37`, development/build machine, native WASAPI renderer + adapter + resident agent. Lab directory: `C:\Users\Ra\Code\nexus-wasapi-lab` (or `$HOME\Code\nexus-wasapi-lab`).
 - **THINKPAD:** Windows laptop, **Wi-Fi**, historically `192.168.1.35`, native WASAPI renderer + adapter + resident agent. Windows hostnames have caused IPv6 timeout even when IPv4 works. Prefer explicit configured IPv4 or properly fixed dual-stack discovery rather than embedding permanent IP addresses throughout code.
-- **Pi / HOME:** Historically `octoprint` / `192.168.1.80`, home of old HOME v2 and coordinator. Exact new NixOS machine/host placement **must be verified**, especially the user's note that NixOS and legacy Buster have been reorganized. A migrated `systemd-nspawn` Buster container remains, not the intended new deployment target. Some workloads already Dockerized.
+- **Pi / HOME:** Historically `octoprint` / `192.168.1.80`, home of old HOME v2 and coordinator. Exact new NixOS machine/host placement **must be verified**, especially the user's note that NixOS and the legacy system have been reorganized. A migrated `systemd-nspawn` legacy container remains, not the intended new deployment target. Some workloads already Dockerized.
 - **Historically used ports:** native clients `32129` (HTTP adapter), Chromium client receiver `32128`, legacy coordinator `32124` and admin `32125`, experimental isolated HOME `32127` **on INTEL**. Older Pi admin port may also have been `32127`; bind conflicts are per-host. UDP native HOME clock **48790**. Do not reserve or publish any port until live services are inventoried.
 - **Phone:** ReVanced/YouTube Music TV-code pairing to HOME. Existing production pairing must not be overwritten while migrating.
 
@@ -154,7 +154,7 @@ This is a **proposal**, not a mandate to split the working C++ renderer immediat
 
 ## 10. First concrete ask for the new session
 
-> I want a clean Nexus monorepo and reproducible dev/deployment workflow. First inspect the attached latest cumulative M51 ZIP and the known-working M42.1/M43 pieces, plus the current HOME source. Confirm the real NixOS/Docker host topology, clock broadcaster and running services before modifying anything. Produce a concise inventory, risk register, architecture ADR, repo layout, and a first small set of Git commits that imports existing functionality **without rewriting the proven WASAPI player**. Add one-command local builds/tests and CI. Then implement a staging HOME Docker container. Keep legacy Buster and production Chromium untouched until a measured cutover. Don't create M52 or another manual ZIP patch. If an input is missing, identify exactly what is needed and why.
+> I want a clean Nexus monorepo and reproducible dev/deployment workflow. First inspect the attached latest cumulative M51 ZIP and the known-working M42.1/M43 pieces, plus the current HOME source. Confirm the real NixOS/Docker host topology, clock broadcaster and running services before modifying anything. Produce a concise inventory, risk register, architecture ADR, repo layout, and a first small set of Git commits that imports existing functionality **without rewriting the proven WASAPI player**. Add one-command local builds/tests and CI. Then implement a staging HOME Docker container. Keep the legacy container and production Chromium untouched until a measured cutover. Don't create M52 or another manual ZIP patch. If an input is missing, identify exactly what is needed and why.
 
 ## 11. Evidence/status ledger for migration
 
@@ -168,7 +168,7 @@ This is a **proposal**, not a mandate to split the working C++ renderer immediat
 | M50 isolated HOME | Real dependency install + admin UI startup succeeded | Good starting HOME source baseline |
 | M51 isolated native route | Automated tests only, not real native-enabled launch | Port carefully, verify with real clients |
 | Production Chromium HOME | Existing functioning system | Do not disturb before rollback/cutover |
-| Buster nspawn | Legacy environment | Archive/inventory, not new target |
+| Legacy nspawn | Legacy environment | Archive/inventory, not new target |
 | NixOS Docker host | Migration target; topology needs live confirmation | Build declaratively with staging Compose/NixOS |
 
 **Bottom line:** Keep what is experimentally proven; discard the ZIP-driven workflow and compatibility scaffolding as default architecture. The deliverable is a Git-managed, reproducibly built HOME container plus real native Windows clients, with one HOME/Core timeline and an auditable deployment history.
@@ -202,10 +202,10 @@ These boundaries govern all code changes. Do not add temporary solutions that mu
 4. **Manual acoustic delay** is HOME configuration per device. It stays independent of dynamic sync (see section 1).
 5. **M51 isolated HOME on INTEL is a temporary integration test only.** It is not a permanent HOME.
 6. **Integration target:** once Native Audio works, merge it into the existing Pi HOME Core. Keep Chromium functionality and the existing admin interface.
-7. **Pi NixOS/Buster** is a deployment concern. It must not drive a HOME redesign or a second HOME copy.
+7. **Pi NixOS and legacy container** is a deployment concern. It must not drive a HOME redesign or a second HOME copy.
 
 **Conflict with sections 1 and 8, to resolve:**
-- Section 1 says HOME Core runs on a NixOS Docker host, and Buster is legacy. This section says HOME runs on the Pi, with the Pi's NixOS/Buster as a deployment detail. Confirm the actual HOME host (section 2 says verify live).
+- Section 1 says HOME Core runs on a NixOS Docker host, and the old container is legacy. This section says HOME runs on the Pi, with the Pi's NixOS and legacy container as a deployment detail. Confirm the actual HOME host (section 2 says verify live).
 - Section 1 treats Chromium as optional. This section says Chromium is retained. Confirm whether Chromium is required in the new baseline.
 
 ## 14. Direction change: Chromium optional, fresh containerized HOME (latest user directive)
@@ -217,7 +217,7 @@ These boundaries govern all code changes. Do not add temporary solutions that mu
 | Adapt old HOME deployment | Fresh containerized HOME |
 | Preserve Chromium implementation throughout | Native Audio first; Chromium optional, preserve or reintegrate later |
 | Experimental HOME running on INTEL | HOME running on Linux host |
-| Buster compatibility concerns | Modern Node.js container runtime |
+| Legacy-system compatibility concerns | Modern Node.js container runtime |
 | Many offline integration patches | One coherent application |
 | Deploy Windows clients via SSH | Independently installed Windows services |
 | Native playback plus legacy controller layers | HOME directly orchestrates native clients |
@@ -232,12 +232,12 @@ These boundaries govern all code changes. Do not add temporary solutions that mu
 - This is full development. No one depends on Nexus. Its services may be stopped and restarted at any time.
 - Scope is Nexus only. Do not disturb other containers or workloads on octopi where possible.
 - The `octopi-buster` nspawn container is **not to be deleted yet**. Old and new HOME do not need to run at the same time. This supersedes the parallel-isolation, production-protection and reversible-cutover requirements in sections 0, 7.8 and 8, and the "temporary isolated HOME on INTEL" setup.
-- The Chromium HOME lives inside the Buster container (confirmed by user).
+- The Chromium HOME lives inside the legacy container (confirmed by user).
 - HOME Core and the clock server run in Docker on octopi (NixOS). This resolves the open host question in sections 13 and 14.
 - Clock server networking: user asked for "bridge mode" first to minimize jitter, then "regular networking" later to compare. **Open:** in Docker, `bridge` is the default NAT network. Confirm whether the intent is `host` or a LAN-attached `ipvlan`/`macvlan` network.
 
 ### Verified over SSH (read-only)
-- octopi: NixOS 26.05, aarch64, kernel 6.18.63, wired `end0` 192.168.1.81. 4 CPUs, 1.8 GiB RAM, no swap, 9.4 GB free on `/`. Docker 29.9.3, Compose 5.6.1. Clocksource `arch_sys_counter`, governor `schedutil`.
+- octopi: NixOS, aarch64, wired `end0` 192.168.1.81. 4 CPUs, 1.8 GiB RAM, no swap, 9.4 GB free on `/`. Docker and Compose installed. Clocksource `arch_sys_counter`, governor `schedutil`.
 - SSH aliases on the Windows PC used for this check: `octoprint` (NixOS, user `ra`) and `octoprint-buster` (guest, port 2222, user `pi`). Aliases `octopi` and `octopi-buster` did not resolve.
 - `octopi-buster.service` is enabled and active. It starts `systemd-nspawn` without private networking, so the guest shares the host network namespace.
 - No listener on UDP 48790 at check time. No Node or Nexus processes seen in the guest. No Nexus autostart entry found in the checks run.
@@ -275,7 +275,7 @@ Nothing was started, stopped or changed. THINKPAD was **not** inspected.
 - Chain: adapter task -> `start-nexus-adapter.ps1` -> `node home-v2-adapter.mjs` (TCP 32129). Agent task -> `nexus-agent.ps1` -> `play-youtube-stream.ps1` -> `bin\nexus-live-wasapi.exe`.
 - `/preflight`: `readyForIntegration=true`, agent `IDLE`, observation forwarding enabled. No renderer process at check time.
 - `start-nexus-adapter.ps1` hardcodes the HOME observation URL `http://192.168.1.37:32127/api/observation` and client ID `INTEL`.
-- Media tools come from WinGet on PATH: `yt-dlp` 2026.10.26, `ffmpeg` 9.0.1. `lab\tools` is empty. Node 24.21.0.
+- Media tools come from WinGet on PATH: `yt-dlp` and `ffmpeg`. `lab\tools` is empty.
 - Isolated HOME: `node start-isolated-home.mjs C:\Users\Ra\Code\nexus-home-isolated-m51 --native`, child `server.mjs` on TCP 32127, started 16:19:04, still running.
 - Native clients in `home-config.json`: `INTEL` `192.168.1.37:32129`, `THINKPAD` `192.168.1.38:32129` (section 2 lists `.35`). Both selected, `delayMs=0`.
 
@@ -315,7 +315,7 @@ The clock server on octopi is stopped (no listener on UDP 48790 when checked). N
 - GitHub repository: **public** (user decision). Before the first push, review all files and history for secrets, pairing state, logs and unwanted personal or network details.
 - CI: **Jenkins**, reusing the existing controller (user decision). Deployment stays a manual script at first.
 - Basic playback, dashboard and delay scope: the defaults proposed in chat apply. Cast from phone, synchronized start, stop, song switch, automatic next queued song, volume. Dashboard requires only speaker status, selection and volume. Per-speaker delay is a config value that must be verified. No pause, resume or seek.
-- Windows build agent: run natively on INTEL. INTEL runs Windows 11 Home (`EditionID` = `Core`). Per Docker's install page, Home runs Linux containers only. Microsoft's container base image EULA lists no Home host, and limits client-OS use to test and development.
+- Windows build agent: run natively on INTEL. INTEL runs a Home edition of Windows (`EditionID` = `Core`). Per Docker's install page, Home runs Linux containers only. Microsoft's container base image EULA lists no Home host, and limits client-OS use to test and development.
 - ThinkPad: not yet inspected. Needs user approval and an SSH alias.
 
 ## 20. THINKPAD client and cross-client comparison (read-only over `ssh thinkpad`, 2026-11-29)
@@ -323,10 +323,10 @@ The clock server on octopi is stopped (no listener on UDP 48790 when checked). N
 Nothing was started, stopped or changed on THINKPAD. One earlier attempt that piped a script over SSH stdin hung, was stopped, and returned no output.
 
 ### THINKPAD as installed
-- Windows 11 Professional, user `ra`, Wi-Fi `192.168.1.38`. Output device `Speakers (Realtek(R) Audio)`, 48 kHz, 2 channels.
+- Windows (Pro edition), user `ra`, Wi-Fi `192.168.1.38`. Output device `Speakers (Realtek(R) Audio)`, 48 kHz, 2 channels.
 - Tasks `NexusNativeSyncAdapter` and `NexusNativeSyncAgent`: running, interactive, logon trigger. `/preflight`: ready, agent `IDLE`, observation forwarding enabled. Client ID `THINKPAD`, clock host `192.168.1.81`.
 - Also registered, not running, no triggers listed: `NexusNativeSyncPlay` and `Nexus MPV Lab ThinkPad` (older experiments).
-- Node 26.13.0 (INTEL: 24.21.0). `yt-dlp` 2026.10.26; `yt-dlp` and `ffmpeg` resolve through WinGet links. `lab\tools` empty. No `.git`.
+- `yt-dlp` and `ffmpeg` resolve through WinGet links. `lab\tools` empty. No `.git`.
 - Against INTEL: 26 compared files identical, including `bin\nexus-live-wasapi.exe`, `home-v2-adapter.mjs`, `nexus-agent.ps1` and `play-youtube-stream.ps1`. Different: both installer scripts, `native-http-session.mjs`, `run-native-session.mjs` (INTEL has today's timeout edits) and `start-nexus-adapter.ps1`.
 
 ### Same playback, both clients (logs ending about 16:12:19)
