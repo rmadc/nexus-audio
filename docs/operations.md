@@ -9,11 +9,11 @@ machines before relying on this document.
 | Machine | Role | Network |
 |---|---|---|
 | `octopi` | Linux host: NixOS, Docker. Runs HOME and the clock | Wired, `192.168.1.81` |
-| INTELI7 | Speaker, development PC. Windows 11 Home | Wired, `192.168.1.37` |
-| THINKPAD | Speaker. Windows 11 Pro | Wi-Fi, `192.168.1.38` |
+| INTELI7 | Speaker, development PC. Windows | Wired, `192.168.1.37` |
+| THINKPAD | Speaker. Windows | Wi-Fi, `192.168.1.38` |
 | `raptop` | Speaker laptop, NixOS x86_64. In HOME as `RAPTOP` | Wi-Fi, `192.168.1.43` |
 | TAPEPI | Speaker, NixOS aarch64 | `192.168.1.45` |
-| BEDDY | Speaker, Raspberry Pi 2 B, Debian armhf | `192.168.1.47` |
+| BEDDY | Speaker, Raspberry Pi 2 B, 32-bit Arm | `192.168.1.47` |
 
 Nexus shares `octopi` with unrelated Docker services. Do not disturb them.
 The old `octopi-buster` nspawn container holds the earlier HOME and clock
@@ -90,7 +90,7 @@ It reaches nothing on the home network.
 | `nexus-windows-x64` | INTELI7, THINKPAD | `windows-2025` runner; the C++ runtime is linked in |
 | `nexus-nixos-x86_64` | RAPTOP | nixpkgs revision in `client/linux/runtime.nix` |
 | `nexus-nixos-aarch64` | TAPEPI | the same revision |
-| `nexus-debian-armhf` | BEDDY | Debian image digest and snapshot date in `ci/build-debian.sh` |
+| `nexus-debian-armhf` | BEDDY | Base image digest and snapshot date in `ci/build-debian.sh` |
 
 The Windows runner image is updated by GitHub, so its compiler is not pinned.
 Each artifact records its commit and file hashes, and GitHub keeps it for 90
@@ -183,9 +183,9 @@ imports CI's store paths, and `apply-client.sh` checks the hashes, installs into
 `~/nexus-client` of the service's user and restarts `nexus-adapter`.
 `installed.json` records the commit, hashes and Nix store path. Add `-Rollback`
 to restore the previous install. The service and other system settings come
-from [NixOS settings](raptop-nixos.md). A speaker without Nix (BEDDY, Raspberry
-Pi OS) gets `apply-client-debian.sh` instead, with the renderer built for Debian
-and the system's Node, FFmpeg and Python. Every installer fails unless the
+from [NixOS settings](raptop-nixos.md). A speaker without Nix (BEDDY)
+gets `apply-client-debian.sh` instead, with the renderer built for its own
+distribution and the system's Node, FFmpeg and Python. Every installer fails unless the
 running adapter reports the installed commit.
 Without the service, an install only copies files. The adapter logs to the
 journal (`journalctl -u nexus-adapter`); renderer logs are in

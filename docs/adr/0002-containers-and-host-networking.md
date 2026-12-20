@@ -3,7 +3,7 @@
 Status: accepted, 2026-11-29
 
 ## Context
-The old HOME and clock ran in a legacy Debian Buster container.
+The old HOME and clock ran in a legacy container.
 
 ## Decision
 HOME and the clock server run as separate Docker containers on the Linux host.

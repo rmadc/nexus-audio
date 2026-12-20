@@ -1,7 +1,7 @@
 # Testing with the phone
 
 How to drive and observe YouTube Music ReVanced over ADB. Seen on 2026-12-08
-with app 8.40.54 on Android 16. Recheck after an app or Android update.
+with the app and Android release current then. Recheck after an app or Android update.
 
 ```powershell
 $adb = "$HOME\Code\ADB-platform-tools\adb.exe"
