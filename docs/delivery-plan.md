@@ -18,7 +18,7 @@ left as it is.
   it over SSH, verify hashes and start it. This is push-based delivery.
 - Server parts (HOME, clock, song store, HTTPS) are built from source on octopi
   by `docker compose build` during `deploy-server.ps1`.
-- naked (Dell Latitude E6330, Debian 13, Core i5-3340M with 2 cores and 4
+- naked (Dell Latitude E6330, Core i5-3340M with 2 cores and 4
   threads, 12 GB, 238 GB SSD, about 5 W idle) runs k3s and Argo CD, set up by an
   Ansible playbook kept on that machine (`~/naked.yml`, not in any repository).
 
@@ -44,7 +44,7 @@ Repositories, named after what they hold:
   build, CI proposes an image tag bump in `apps/nexus/overlays/`; test merges
   automatically, prod needs a manual merge and a manual sync. `main` is
   protected, so nothing is pushed to it directly.
-- **homelab-ansible** (private): inventory, roles (base Debian, k3s node, Argo
+- **homelab-ansible** (private): inventory, roles (base system, k3s node, Argo
   CD, Nexus speaker) and naked's playbook. Secrets stay in Ansible Vault or AWX
   credentials.
 - **homelab-compose** (private): the Docker Compose stacks now in
@@ -140,7 +140,7 @@ Decided 2026-12-20, not built.
   Argo-managed app in `homelab-k8s` is a later step.
 - Linux x86_64 builds: an agent on naked.
 - arm64 and armhf builds: an agent on octopi. A Pi 4 with a 64-bit kernel can
-  usually run 32-bit code natively inside a Debian armhf container; this is not
+  usually run 32-bit code natively inside a 32-bit container; this is not
   yet verified on octopi. QEMU emulation on naked is too slow (naked's CPU is a
   2013 dual core). The risk of an out-of-memory kill on octopi during a build
   is accepted. Builds should be memory-capped so that a build, not Nexus, is
