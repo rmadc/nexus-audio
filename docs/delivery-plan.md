@@ -98,8 +98,7 @@ Git or encrypted in it (Sealed Secrets or SOPS).
 ## Names (DNS)
 
 Decided 2026-12-20, built and cut over 2026-12-21. naked's side is the `dns`
-role in **homelab-ansible**; octopi's is kept in **nixos-config** and is not on
-its `main` yet, so deploying octopi from `main` turns its DHCP off.
+role in **homelab-ansible**; octopi's is in **nixos-config**.
 
 - DHCP is served by naked and octopi, each with its own dynamic range, instead
   of the router, whose table holds only 20 reservations. Reservations live next
