@@ -18,8 +18,8 @@ Detailed earlier plans, ALSA tests and cache research are in the
   through a song. Record what was actually heard and what was measured.
 - Verify host reboot recovery and the receiver restart after an internet outage.
 - Keep builds and deployments repeatable; the existing scripts record commits
-  and hashes. Jenkins checks and automated deployment remain later work unless
-  current CI inspection shows otherwise.
+  and hashes. Automated deployment (Argo CD for the containers, Ansible for the
+  speakers) is planned in [delivery plan](delivery-plan.md).
 
 ## Wanted next
 
