@@ -1,8 +1,9 @@
 # Delivery plan: Argo CD for the containers, Ansible for the speakers
 
-Status: planned, revised 2026-12-20 (first decided 2026-12-19). Nothing below is
-built except the CI workflow and the Argo CD hub on naked. This is a learning
-and portfolio exercise, so it is deliberately larger than Nexus needs.
+Status: planned, revised 2026-12-21 (first decided 2026-12-19). Built so far:
+the CI workflow, the Argo CD hub on naked, and the local DNS and DHCP under
+"Names". This is a learning and portfolio exercise, so it is deliberately larger
+than Nexus needs.
 
 The first version of this plan made octopi the production node and kept naked
 as hub and test only. That changed when naked turned out to have the RAM, a
@@ -19,8 +20,8 @@ left as it is.
 - Server parts (HOME, clock, song store, HTTPS) are built from source on octopi
   by `docker compose build` during `deploy-server.ps1`.
 - naked (Dell Latitude E6330, Core i5-3340M with 2 cores and 4
-  threads, 12 GB, 238 GB SSD, about 5 W idle) runs k3s and Argo CD, set up by an
-  Ansible playbook kept on that machine (`~/naked.yml`, not in any repository).
+  threads, 12 GB, 238 GB SSD, about 5 W idle) runs k3s and Argo CD, set up by
+  `playbooks/naked.yml` in **homelab-ansible**.
 
 ## Target
 
@@ -96,8 +97,15 @@ Git or encrypted in it (Sealed Secrets or SOPS).
 
 ## Names (DNS)
 
-Decided 2026-12-20, not built.
+Decided 2026-12-20, built and cut over 2026-12-21. naked's side is the `dns`
+role in **homelab-ansible**; octopi's is kept in **nixos-config** and is not on
+its `main` yet, so deploying octopi from `main` turns its DHCP off.
 
+- DHCP is served by naked and octopi, each with its own dynamic range, instead
+  of the router, whose table holds only 20 reservations. Reservations live next
+  to the records in **homelab-ansible**. After a change, run naked's playbook
+  and copy the files to octopi.
+- Failover with naked down is **not tested**.
 - Local names live under `ra.mad`. It is not a delegated top-level domain
   (checked against 1.1.1.1), so nothing leaks and nothing clashes today. The
   local resolver must answer for it and never forward it upstream. A trusted
@@ -119,26 +127,23 @@ Decided 2026-12-20, not built.
 - The floating address is `192.168.1.10`. The router (O2 RTF8115VW) has three
   DHCP pools: 33 to 199 (the default, where our devices are), 200 to 223 (label
   IAL, its own DNS) and 230 to 250 (label TEF_IOT). `.10` is outside all three,
-  and nothing answered for it (ping, ARP and `arping -U` all empty). Only the
-  default pool's DNS is changed, to the floating address alone, with no second
-  entry; the other two pools keep the operator's DNS. The default pool has an
-  editable DNS field.
+  and nothing answered for it before it was taken (ping, ARP and `arping -U` all
+  empty). Our DHCP hands out the floating address as the only DNS server.
 - Tested 2026-12-20, wired only: naked and octopi can each hold `.10` and a PC
   resolves it to the holder's MAC, so the router accepts two IPs on one MAC and
   the address moving between MACs. Not tested: overwriting a fresh stale ARP
   entry, Wi-Fi clients, the router's own table.
-- naked gets its address by DHCP, so reserve `192.168.1.48` for its MAC in the
-  router (or make it static). octopi is already static. Neither machine uses
-  the floating address for its own lookups, so a reboot of both at once does
-  not leave them asking an address nobody holds.
+- naked has a static address, `192.168.1.48`, because a DHCP server cannot lease
+  its own. octopi is static too. Neither machine uses the floating address for
+  its own lookups, so a reboot of both at once does not leave them asking an
+  address nobody holds.
 - `keepalived` runs with a health check on the resolver, so the address also
   moves when only the DNS service dies. naked has the higher VRRP priority.
 
 ## Jenkins
 
-- Controller on naked, as plain Docker Compose first. Running it as an
-  Argo-managed app in `homelab-k8s` is a later step.
-- Linux x86_64 builds: an agent on naked.
+- Controller on the k3s cluster as an Argo-managed app in `homelab-k8s`, with a
+  throwaway pod per Linux x86_64 build (in an open pull request there).
 - arm64 and armhf builds: an agent on octopi. A Pi 4 with a 64-bit kernel can
   usually run 32-bit code natively inside a 32-bit container; this is not
   yet verified on octopi. QEMU emulation on naked is too slow (naked's CPU is a
