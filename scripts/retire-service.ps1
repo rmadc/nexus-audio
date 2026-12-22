@@ -1,6 +1,7 @@
-# Removes the container of a Linux service that the current commit no longer has,
-# and records that commit in deployments.log. Volumes, images, release folders
-# and certificates stay, so an earlier commit can deploy the service again.
+# Removes a Linux service that the current commit no longer has: its container,
+# images, release folders and its folder under ~/nexus-audio (certificates and
+# keys). Records that commit in deployments.log. Volumes stay. An earlier commit
+# can deploy the service again, with new certificates.
 # Usage: pwsh scripts/retire-service.ps1 -Service <name> -Target <ssh host>
 [CmdletBinding()]
 param(
@@ -9,6 +10,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+if ($Service -in 'releases', 'event-log-backups') { throw "$Service is not a service" }
 
 function Assert-Success([string]$What) {
   if ($LASTEXITCODE -ne 0) { throw "$What failed with exit code $LASTEXITCODE" }
@@ -22,8 +24,16 @@ if (git -C $root ls-tree --name-only $commit -- "$Service/compose.yaml") {
   throw "$Service is still part of this commit. Deploy it instead."
 }
 
-$container = "nexus-audio-$Service-1"
-ssh -o BatchMode=yes $Target "docker rm -f $container && echo `"`$(date -Is) retired-$Service $commit`" >> nexus-audio/deployments.log"
-Assert-Success "Retiring $container"
+$remove = @(
+  'set -e'
+  'cd "$HOME/nexus-audio"'
+  "docker rm -f nexus-audio-$Service-1 >/dev/null 2>&1 || true"
+  "docker images nexus-$Service --format '{{.Repository}}:{{.Tag}}' | xargs -r docker rmi"
+  "rm -rf -- releases/$Service $Service"
+  "echo `"`$(date -Is) retired-$Service $commit`" >> deployments.log"
+) -join "`n"
+# PowerShell ends piped text with CRLF, so the last line is a comment.
+"$remove`n#" | ssh -o BatchMode=yes $Target 'sh -s'
+Assert-Success "Retiring $Service"
 ssh -o BatchMode=yes $Target "docker ps --filter label=com.docker.compose.project=nexus-audio --format '{{.Names}} {{.Image}} {{.Status}}'"
 Assert-Success 'Listing the remaining services'
