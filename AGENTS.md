@@ -30,6 +30,8 @@ other documents win. Do not read it unless the task needs history.
 
 ## Rules
 
+- Before proposing or making a change, say what else it affects and where it
+  breaks these rules or common practice. Say it without being asked.
 - Priority is working basic playback, organized and documented. Keep the
   process small, do not carry legacy code forward, and ask when unsure.
 - Native playback comes first. Chromium is optional. Each client has one
