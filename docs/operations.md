@@ -349,7 +349,7 @@ Do not commit audio, metadata dumps, database files or logs.
 
 ## Dashboard over HTTPS
 
-`pwsh scripts/deploy-server.ps1 -Service https -Target octoprint` serves the dashboard at
-`https://192.168.1.81`. A phone trusts it after installing the host's
-`~/nexus-audio/https/ca.crt` as a CA certificate; Chrome can then install the
-dashboard as an app. The certificate lasts five years.
+HTTPS is not part of this repository. The `gateway` stack in
+[homelab-compose](https://github.com/rmadc/homelab-compose) serves the dashboard
+at `https://nexus.ra.mad` and passes requests to HOME on port 32127. HOME accepts
+changes only from its own page, so the gateway must keep the `Host` header.
