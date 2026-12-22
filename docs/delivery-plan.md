@@ -17,7 +17,7 @@ left as it is.
   each speaker binary with its commit and hashes.
 - `scripts/deploy-*.ps1` run on INTELI7. They fetch the CI build with `gh`, copy
   it over SSH, verify hashes and start it. This is push-based delivery.
-- Server parts (HOME, clock, song store, HTTPS) are built from source on octopi
+- Server parts (HOME, clock, song store) are built from source on octopi
   by `docker compose build` during `deploy-server.ps1`.
 - naked (Dell Latitude E6330, Core i5-3340M with 2 cores and 4
   threads, 12 GB, 238 GB SSD, about 5 W idle) runs k3s and Argo CD, set up by
@@ -29,7 +29,7 @@ left as it is.
 |---|---|---|
 | Build, test, publish images | GitHub Actions in this repository | CI |
 | Same build as a second pipeline | Jenkins on naked, a `Jenkinsfile` here | CI |
-| HOME, clock, song store, HTTPS | Argo CD applying manifests from Git | Pull-based (GitOps) |
+| HOME, clock, song store | Argo CD applying manifests from Git | Pull-based (GitOps) |
 | Speaker clients | Ansible, later AWX | Push-based |
 
 GitHub Actions keeps gating pull requests. The Jenkins pipeline builds the same
@@ -158,9 +158,9 @@ role in **homelab-ansible**; octopi's is in **nixos-config**.
 
 ## Order
 
-1. CI builds and pushes images for HOME, clock, song store and HTTPS (aarch64
+1. CI builds and pushes images for HOME, clock and song store (aarch64
    and amd64) to GHCR, tagged with the commit. Done when one green build
-   publishes all four.
+   publishes all three.
 2. Add the Nexus manifests to **homelab-k8s** (created, with a README and a
    protected `main`, but no app yet): the base, `nexus-test` and `nexus-prod`.
    Done when Argo on naked runs the virtual test copy and its smoke Job passes.
@@ -200,8 +200,8 @@ things, and because they explain why it was not chosen for k3s:
   staying powered too.
 - Can two HOMEs with different names run on one network, as the test copy would
   need if it ever gets a real speaker? Not checked.
-- HOME, song store and HTTPS keep state in volumes (`home-config.json`, pairing,
-  the event log, song data, the certificate key). Plan where these live on
+- HOME and song store keep state in volumes (`home-config.json`, pairing,
+  the event log, song data). Plan where these live on
   naked and how to copy them from octopi.
 - A trusted certificate for the lab web interfaces is optional. Chrome refuses
   to fill saved passwords on self-signed pages; Firefox does not. A free

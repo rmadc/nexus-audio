@@ -341,8 +341,7 @@ Main parts of `home/server.mjs`, by name, to search for (the routes are in `home
 | `song-store/probe.mjs`, `song-store/store.mjs` | Metadata and loudness lookup, and the database |
 | `song-store/import.mjs` | Adds a song from a file, run by hand in the container |
 | `clock/src/main.cpp` | The clock server |
-| `scripts/https-cert.sh` | Makes the dashboard's certificate on the host and deletes its CA key |
-| `https/` | Caddy, which serves the dashboard over HTTPS on port 443 |
+| `scripts/retire-service.ps1` | Removes a service that the current commit no longer has, with its images and files |
 | `scripts/component-version.ps1` | Which paths build each part, and its version: the commit count up to their last change |
 | `.github/workflows/build.yml`, `ci/` | Builds and tests every platform from a commit, and keeps the binaries with their hashes |
 | `scripts/get-build.ps1` | Fetches and verifies what CI built from a commit, for the deploy scripts |
