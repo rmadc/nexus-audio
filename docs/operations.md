@@ -4,6 +4,12 @@ HOME, the clock server and the speakers' client files come from this repository.
 The speaker folders began as an earlier **lab installation**. Inspect the
 machines before relying on this document.
 
+`pwsh scripts/status.ps1`, run in PowerShell, shows the deployed commits and
+how they differ from HEAD. It only reads.
+
+Nexus has no users yet, so its services may restart at any time. A test that
+leaves audio playing must stop it.
+
 ## Machines
 
 | Machine | Role | Network |
