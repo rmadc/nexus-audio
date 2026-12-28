@@ -19,7 +19,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 service=nexus-adapter
-managed='home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json tools/yt-dlp.txt installed.json version.json'
+managed='home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json tools/yt-dlp.txt installed.json version.json nexus-files.alloy'
 fail() { echo "$1" >&2; exit 1; }
 
 # Points the client folder at a runtime, and keeps Nix from collecting it.
@@ -33,7 +33,7 @@ if [ -n "$rollback" ]; then
   backup=$(ls -d "$lab"/nexus-backups/[0-9]*[0-9] 2>/dev/null | sort | tail -n 1)
   [ -n "$backup" ] || fail 'Nothing to roll back'
   for name in $managed; do
-    if [ -e "$backup/$name" ]; then cp -p "$backup/$name" "$lab/$name"; else rm -f "$lab/$name"; fi
+    if [ -e "$backup/$name" ]; then cp -p "$backup/$name" "$lab/$name"; elif [ "$name" != nexus-files.alloy ]; then rm -f "$lab/$name"; fi
   done
   use_runtime "$(cat "$backup/runtime.path")"
   mv "$backup" "$backup-restored"
@@ -67,7 +67,7 @@ else
     readlink -f "$lab/runtime" > "$save/runtime.path"
     echo "Previous files saved in $save"
   fi
-  for name in home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json version.json; do
+  for name in home-v2-adapter.mjs renderer-process.mjs start-nexus-adapter.sh client.json version.json nexus-files.alloy; do
     cp "$release/$name" "$lab/$name"
     cmp -s "$release/$name" "$lab/$name" || fail "Copy does not match: $name"
   done
@@ -88,6 +88,8 @@ else
 fi
 
 [ -n "$restart" ] || exit 0
+# Alloy reads nexus-files.alloy from this folder, and only when it starts.
+if systemctl is-active --quiet alloy.service; then sudo -n systemctl restart alloy.service; fi
 # 4. The service comes from the machine's NixOS configuration.
 if ! systemctl cat "$service.service" >/dev/null 2>&1; then
   echo "The files are installed, but there is no $service service (see docs/raptop-nixos.md)"

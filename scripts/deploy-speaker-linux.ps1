@@ -48,6 +48,7 @@ $config = Get-Content (Join-Path $source 'client/client-config.json') -Raw | Con
 if ($ClientId -cnotin $config.clients.linux) { throw "Unknown Linux client ID. Known: $($config.clients.linux -join ', ')" }
 Get-ChildItem (Join-Path $source 'client/linux'), (Join-Path $source 'client/adapter') -File |
   Copy-Item -Destination $release
+Copy-Item -LiteralPath (Join-Path $source 'client/nexus-files.alloy') -Destination $release
 Remove-Item -LiteralPath $archive, $source -Recurse -Force
 
 # The pinned yt-dlp, from its official release: the platform-independent file,

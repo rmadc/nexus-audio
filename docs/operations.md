@@ -60,11 +60,12 @@ The Windows logs are in `logs\` under the client folder
 (`C:\Users\Ra\Code\nexus-wasapi-lab` on INTELI7). An install removes the old file names `m43-adapter.log` and
 `m28-stream-<name>.log`.
 
-- Collection: the `nixos-config` repository, `containers/observability/`, runs
-  Loki, Grafana and Alloy on INTELI7 with Docker Desktop (pull request 18,
-  merged on 2026-12-03). Grafana is at `http://localhost:3000`, with a Nexus
-  start timing dashboard built on the `TIMING` lines. Loki keeps 30 days. Only
-  INTELI7, THINKPAD, RAPTOP and octopi are collected (pull requests 19 and 20). Tested on 2026-12-03: with Loki stopped, lines written on RAPTOP arrived after it was started again. A change to a log name, a
+- Collection: Alloy on each speaker sends these files to Loki in the cluster
+  (the `homelab-k8s` repository); Grafana is at
+  <https://grafana.clusterfuck.ra.mad>. `client/nexus-files.alloy` says which
+  files are read. A Linux speaker deploy installs it; on a Windows speaker run
+  `client/windows/install-alloy-windows.ps1 -LogHost <name>` once from an
+  elevated PowerShell, and again after changing the config. A change to a log name, a
   `TIMING` event name or the UTC stamp needs a matching change there.
 - `TIMING` lines come from the adapter. Each has an event name, `at` in epoch
   ms (the clock HOME's traces use) and, for some, a duration in `ms`. They show
