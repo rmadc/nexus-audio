@@ -282,7 +282,7 @@ docker stop nexus-audio-clock-1
 The old server in `octopi-buster` must stay stopped: both use UDP 48790 on the
 host network.
 
-NixOS settings, including the firewall, belong to the separate `nixos-config`
+NixOS settings, including the firewall, belong to the separate `homelab-nixos`
 repository.
 
 ## Song store
