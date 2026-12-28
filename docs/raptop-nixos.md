@@ -1,14 +1,14 @@
 # NixOS settings for a Linux speaker
 
-These belong to the `nixos-config` repository, not to this one. This page records
+These belong to the `homelab-nixos` repository, not to this one. This page records
 what the Nexus client needs and the module that provides it. The module is in
-`nixos-config` as `hosts/raptop/nexus-speaker.nix` (pull request 17, merge
+`homelab-nixos` as `hosts/raptop/nexus-speaker.nix` (pull request 17, merge
 `8da1072`) and `raptop` was switched to it on 2026-11-30. That repository is the
 source; this summary may fall behind.
 
 ## Module
 
-The owning file is `hosts/raptop/nexus-speaker.nix` in the `nixos-config`
+The owning file is `hosts/raptop/nexus-speaker.nix` in the `homelab-nixos`
 repository. It defines the adapter service, audio group and priority, TCP
 32129, sleep and Wi-Fi power settings, ALSA persistence and `alsa-utils`.
 The client files are installed separately by `scripts/deploy-speaker-linux.ps1`

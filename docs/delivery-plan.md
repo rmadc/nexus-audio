@@ -49,10 +49,10 @@ Repositories, named after what they hold:
   CD, Nexus speaker) and naked's playbook. Secrets stay in Ansible Vault or AWX
   credentials.
 - **homelab-compose** (private): the Docker Compose stacks now in
-  `nixos-config/containers/`, deployed by Dockhand. Split out last, because it
+  `homelab-nixos/containers/`, deployed by Dockhand. Split out last, because it
   needs a history-preserving move.
-- **nixos-config**: host configurations and modules only, once the Compose
-  stacks have left. It is renamed **homelab-nixos** at the end, to match the
+- **homelab-nixos**: host configurations and modules only, once the Compose
+  stacks have left. Renamed from `nixos-config` on 2026-12-28, to match the
   others.
 
 Public repositories need no read credential for Argo CD. Pushing the tag bump,
@@ -98,7 +98,7 @@ Git or encrypted in it (Sealed Secrets or SOPS).
 ## Names (DNS)
 
 Decided 2026-12-20, built and cut over 2026-12-21. naked's side is the `dns`
-role in **homelab-ansible**; octopi's is in **nixos-config**.
+role in **homelab-ansible**; octopi's is in **homelab-nixos**.
 
 - DHCP is served by naked and octopi, each with its own dynamic range, instead
   of the router, whose table holds only 20 reservations. Reservations live next
