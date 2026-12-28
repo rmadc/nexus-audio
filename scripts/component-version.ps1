@@ -6,7 +6,7 @@ $Components = [ordered]@{
   'song-store'     = @('song-store')
   'clock'          = @('clock')
   'client-windows' = @('client/adapter', 'client/renderer', 'client/windows', 'client/client-config.json')
-  'client-linux'   = @('client/adapter', 'client/renderer', 'client/linux', 'client/client-config.json')
+  'client-linux'   = @('client/adapter', 'client/renderer', 'client/linux', 'client/client-config.json', 'client/nexus-files.alloy')
 }
 
 function Get-ComponentVersion([string]$Root, [string]$Component, [string]$Commit = 'HEAD') {

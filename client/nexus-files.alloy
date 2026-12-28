@@ -1,0 +1,61 @@
+// Reads the Nexus log files of one speaker and sends them to Loki. The same
+// file serves every speaker; the environment tells it where they are:
+//   NEXUS_LOGS_DIR  the logs folder of the client
+//   LOG_HOST        the machine name, the host label
+//   LOKI_URL        where Loki takes pushes, for example https://loki.clusterfuck.ra.mad/loki/api/v1/push
+// The names and the UTC line stamp are described in the Logs section of
+// docs/operations.md in the nexus-audio repository.
+
+local.file_match "nexus" {
+  path_targets = [
+    {__path__ = sys.env("NEXUS_LOGS_DIR") + "/adapter.log", host = sys.env("LOG_HOST"), role = "adapter"},
+    {__path__ = sys.env("NEXUS_LOGS_DIR") + "/renderer.log", host = sys.env("LOG_HOST"), role = "renderer"},
+    {__path__ = sys.env("NEXUS_LOGS_DIR") + "/renderer-b.log", host = sys.env("LOG_HOST"), role = "renderer"},
+    {__path__ = sys.env("NEXUS_LOGS_DIR") + "/renderer-errors.log", host = sys.env("LOG_HOST"), role = "renderer-errors"},
+    {__path__ = sys.env("NEXUS_LOGS_DIR") + "/audio-incidents.log", host = sys.env("LOG_HOST"), role = "incidents"},
+  ]
+}
+
+loki.source.file "nexus" {
+  targets    = local.file_match.nexus.targets
+  forward_to = [loki.process.nexus.receiver]
+  // Read a file from its start when it is new to Alloy. After that, the
+  // position is kept, so a restart does not send a line twice.
+  tail_from_end = false
+}
+
+loki.process "nexus" {
+  // The incident log has a header line and rows under it. A line that does
+  // not begin with a stamp belongs to the line before it.
+  stage.multiline {
+    firstline     = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z "
+    max_wait_time = "3s"
+  }
+  // Lines from before the UTC stamp have no stamp, or a local one without a Z.
+  // Their time is unknown, so they are not sent.
+  stage.match {
+    selector = "{host=~\".+\"} !~ \"^\\\\d{4}-\\\\d{2}-\\\\d{2}T\\\\d{2}:\\\\d{2}:\\\\d{2}\\\\.\\\\d{3}Z \""
+    action   = "drop"
+  }
+  // Use the stamp in the line as the time of the entry.
+  stage.regex {
+    expression = "^(?P<stamp>\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z) "
+  }
+  stage.timestamp {
+    source = "stamp"
+    format = "2006-01-02T15:04:05.000Z"
+  }
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = sys.env("LOKI_URL")
+  }
+  // Keep what Loki has not taken on disk, so a Loki that is off (INTELi7 asleep)
+  // gets the lines when it is back.
+  wal {
+    enabled         = true
+    max_segment_age = "720h"
+  }
+}
