@@ -241,7 +241,7 @@ These boundaries govern all code changes. Do not add temporary solutions that mu
 - SSH aliases on the Windows PC used for this check: `octoprint` (NixOS, user `ra`) and `octoprint-buster` (guest, port 2222, user `pi`). Aliases `octopi` and `octopi-buster` did not resolve.
 - `octopi-buster.service` is enabled and active. It starts `systemd-nspawn` without private networking, so the guest shares the host network namespace.
 - No listener on UDP 48790 at check time. No Node or Nexus processes seen in the guest. No Nexus autostart entry found in the checks run.
-- Non-Nexus Docker containers running: Erika (2), Telegram (3), OctoPrint (TCP 80), Portainer (9443), Dockgraph (7800). Other listeners: TCP 22, 2222, 9100.
+- Non-Nexus Docker containers running: Erika (2), Telegram (3), OctoPrint (TCP 80), Portainer (9443). Other listeners: TCP 22, 2222, 9100.
 - Source in guest `/home/pi` (no `.git` seen in the file listing; many manual backup copies):
   - `youtube-music-home-v2/` : existing HOME (`home-server.mjs`, `ui/`). `.home-state/` holds receiver identity, pairing context and logs. Do not commit it.
   - `youtube-music-coordinator/` : legacy coordinator.
